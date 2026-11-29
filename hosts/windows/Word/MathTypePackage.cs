@@ -24,7 +24,7 @@ internal static class MathTypePackage
     /// The package for the app's answer; <paramref name="displayTab"/> puts a tab before the object (a display equation
     /// on MathType's centre tab).
     /// </summary>
-    public static XDocument Build(MathTypeFormula edited, bool displayTab)
+    public static XDocument Build(MathTypeFormula edited, bool displayTab, NumberFormat? number = null)
     {
         var objectBytes = Decode(edited.Object, "object");
         var picture = Decode(edited.Picture, "picture");
@@ -57,7 +57,9 @@ internal static class MathTypePackage
                 new XAttribute(R + "id", "rId2")));
         var paragraph = new XElement(W + "p",
             displayTab ? new XElement(W + "r", new XElement(W + "tab")) : null,
-            new XElement(W + "r", wordObject));
+            new XElement(W + "r", wordObject),
+            number is not null ? new XElement(W + "r", new XElement(W + "tab")) : null,
+            number is { } numbered ? MathTypeNumber.Runs(numbered) : null);
         var document = new XElement(W + "document",
             new XAttribute(XNamespace.Xmlns + "w", W),
             new XAttribute(XNamespace.Xmlns + "r", R),

@@ -2,7 +2,10 @@
 //! per connection, messages framed as core/protocol says. The pipe's default security lets only this user (and
 //! administrators) write to it; remote clients are refused.
 
-use super::{convert_equations, edit_equation, latex_to_equations, set_insert_format, settings};
+use super::{
+    convert_equations, edit_equation, latex_to_equations, number_equations, set_insert_format,
+    settings,
+};
 use protocol::{
     decode_request, encode_response, frame, welcome, ErrorCode, Request, RequestBody, Response,
     ResponseBody, MAX_MESSAGE_BYTES,
@@ -125,6 +128,7 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
             RequestBody::SetInsertFormat { format } => set_insert_format(app, format),
             RequestBody::ConvertEquations(request) => convert_equations(app, request).await,
             RequestBody::LatexToEquations(request) => latex_to_equations(app, request).await,
+            RequestBody::NumberEquations(request) => number_equations(request).await,
             RequestBody::EditEquation(edit) => {
                 let mut probe = [0u8; 1];
                 tokio::select! {

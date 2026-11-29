@@ -45,10 +45,15 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
     /// <summary>An item the app could not make: listed, the document is not touched.</summary>
     public void Skip(string reason) => failures.Add(reason);
 
-    /// <summary>Writes the items and tells the user how it went; <paramref name="noneFound"/> when nothing was there to write.</summary>
-    public void Run(string? noneFound = null)
+    /// <summary>
+    /// Writes the items and tells the user how it went; <paramref name="noneFound"/> when nothing was there to write.
+    /// <paramref name="before"/> and <paramref name="after"/> change the document in the same undo entry, before the
+    /// items and after them (numbering: chapter breaks, MathType numbers, the number update); in WPS each is an entry of
+    /// its own, as every item is there.
+    /// </summary>
+    public void Run(string? noneFound = null, Action? before = null, Action? after = null)
     {
-        if (entries.Count == 0)
+        if (entries.Count == 0 && before is null && after is null)
         {
             Feedback.Summary(word, 0, failures, noneFound);
             return;
@@ -65,6 +70,7 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
         var written = 0;
         if (OfficeHost.IsWps)
         {
+            Alone(before);
             for (var index = entries.Count - 1; index >= 0; index--)
             {
                 bool done, stop;
@@ -73,18 +79,41 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
                 if (done) written++;
                 if (stop) break;
             }
+            Alone(after);
         }
         else
         {
-            using var write = new DocumentWrite(word, undoName, entries[0].Target);
+            using var write = entries.Count > 0 ? new DocumentWrite(word, undoName, entries[0].Target) : AtSelection();
+            before?.Invoke();
             for (var index = entries.Count - 1; index >= 0; index--)
             {
                 var (done, stop) = Guarded(entries[index]);
                 if (done) written++;
                 if (stop) break;
             }
+            after?.Invoke();
         }
-        Feedback.Summary(word, written, failures);
+        if (entries.Count > 0 || failures.Count > 0) Feedback.Summary(word, written, failures);
+    }
+
+    private void Alone(Action? change)
+    {
+        if (change is null) return;
+        using var write = AtSelection();
+        change();
+    }
+
+    // An undo entry with the selection left where it is.
+    private DocumentWrite AtSelection()
+    {
+        var selection = word.Selection;
+        var range = selection.Range;
+        try { return new DocumentWrite(word, undoName, range); }
+        finally
+        {
+            ComObjects.Release(range);
+            ComObjects.Release(selection);
+        }
     }
 
     // One item under the guard: (written, stop the batch).

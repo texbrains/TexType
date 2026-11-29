@@ -96,7 +96,8 @@ internal static class EquationXml
         SingleParagraphPackage(new XElement(W + "r",
             new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), text)));
 
-    private static XDocument SingleParagraphPackage(params XElement?[] content)
+    /// <summary>A package holding one paragraph with <paramref name="content"/> (runs or an equation).</summary>
+    public static XDocument SingleParagraphPackage(params XElement?[] content)
     {
         XNamespace relationships = "http://schemas.openxmlformats.org/package/2006/relationships";
         XElement Part(string name, string contentType, XElement xml) =>

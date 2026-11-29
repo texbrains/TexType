@@ -6,9 +6,10 @@ namespace TexType.Word;
 
 /// <summary>
 /// The TexType tab: inline equation, display equation, edit equation, the format new equations are inserted in (a menu
-/// whose label shows the current one), the conversions between Word equations and MathType (one menu), and LaTeX both
-/// ways: LaTeX in the text to equations and equations to LaTeX text (one menu). Each menu acts on the selection or the
-/// whole document. WPS Writer gets its own variant: WPS shows a large button's label on
+/// whose label shows the current one); numbering (a numbered display equation, update numbers); the conversions
+/// between Word equations and MathType (one menu), and LaTeX both ways: LaTeX in the text to equations and equations to
+/// LaTeX text (one menu). Each conversion menu acts on the selection or the whole document. WPS Writer gets its own
+/// variant: WPS shows a large button's label on
 /// one line unless the button says enableLineBreak (Word's schema does not allow it), it has its own icon for editing
 /// an equation, and its own equations are called WPS equations.
 /// </summary>
@@ -20,6 +21,14 @@ internal static class Ribbon
     public const string InsertFormatMenu = "InsertFormat";
     public const string HostFormatToggle = "InsertHostEquation";
     public const string MathTypeToggle = "InsertMathType";
+    public const string NumberedButton = "NumberedEquation";
+    public const string UpdateNumbersButton = "UpdateNumbers";
+    public const string NumberSelectedButton = "NumberSelected";
+    public const string NumberAllButton = "NumberAll";
+    public const string RemoveNumbersButton = "RemoveNumbers";
+    public const string ChapterBreakButton = "ChapterBreak";
+    public const string SectionBreakButton = "SectionBreak";
+    private const string NumberFormatPrefix = "NumberFormat.";
     private const string ConvertPrefix = "Convert";
     private const string LatexPrefix = "LatexToEquations";
 
@@ -46,6 +55,24 @@ internal static class Ribbon
                                 new XAttribute("getLabel", nameof(IRibbonCallbacks.GetLabel)),
                                 Toggle(HostFormatToggle, Texts.HostEquationFormat(wps)),
                                 Toggle(MathTypeToggle, Texts.MathTypeFormat))),
+                        new XElement(Ui + "group",
+                            new XAttribute("id", "TexTypeNumbering"),
+                            new XAttribute("label", Texts.Numbering),
+                            Button(NumberedButton, Texts.NumberedEquation, Texts.NumberedEquationWps, "CaptionInsert", wps),
+                            Button(UpdateNumbersButton, Texts.UpdateNumbers, Texts.UpdateNumbersWps, "RefreshAll", wps),
+                            new XElement(Ui + "menu",
+                                new XAttribute("id", "NumberMenu"),
+                                new XAttribute("label", Texts.Numbering),
+                                new XAttribute("size", "large"),
+                                new XAttribute("imageMso", "NumberingGallery"),
+                                Item(NumberSelectedButton, Texts.NumberSelected),
+                                Item(NumberAllButton, Texts.NumberAll),
+                                Item(RemoveNumbersButton, Texts.RemoveNumbers),
+                                new XElement(Ui + "menuSeparator", new XAttribute("id", "NumberFormatTitle"), new XAttribute("title", Texts.NumberFormatTitle)),
+                                NumberFormatToggles(),
+                                new XElement(Ui + "menuSeparator", new XAttribute("id", "BreaksTitle"), new XAttribute("title", Texts.BreaksTitle)),
+                                Item(ChapterBreakButton, Texts.ChapterBreak),
+                                Item(SectionBreakButton, Texts.SectionBreak))),
                         new XElement(Ui + "group",
                             new XAttribute("id", "TexTypeConversions"),
                             new XAttribute("label", Texts.Convert),
@@ -115,6 +142,22 @@ internal static class Ribbon
             new XAttribute("id", id),
             new XAttribute("label", label),
             new XAttribute("onAction", nameof(IRibbonCallbacks.OnAction)));
+
+    /// <summary>The number format a toggle of the numbering menu stands for.</summary>
+    public static NumberFormat? NumberFormatOf(string controlId) =>
+        controlId.StartsWith(NumberFormatPrefix, StringComparison.Ordinal)
+        && Enum.TryParse<NumberFormat>(controlId.Substring(NumberFormatPrefix.Length), out var format)
+            ? format
+            : null;
+
+    private static XElement[] NumberFormatToggles() =>
+    [
+        Toggle(NumberFormatPrefix + NumberFormat.Continuous, "(1)"),
+        Toggle(NumberFormatPrefix + NumberFormat.ChapterDot, "(1.1)"),
+        Toggle(NumberFormatPrefix + NumberFormat.ChapterDash, "(1-1)"),
+        Toggle(NumberFormatPrefix + NumberFormat.SectionDot, "(1.1.1)"),
+        Toggle(NumberFormatPrefix + NumberFormat.SectionDash, "(1.1-1)"),
+    ];
 
     /// <summary>The menu's label: the format new equations are inserted in.</summary>
     public static string InsertFormatLabel(EquationFormat format, bool wps) =>

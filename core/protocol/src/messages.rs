@@ -2,8 +2,8 @@
 //! AppleScriptTask with files, loopback HTTP) carries exactly these.
 
 use serde::{Deserialize, Serialize};
-pub use settings::EquationFormat;
 use settings::UserSettings;
+pub use settings::{EquationFormat, NumberFormat};
 
 /// Version of the app <-> add-in protocol. A peer with another version is refused with a clear message instead of
 /// being half understood.
@@ -33,6 +33,25 @@ pub enum RequestBody {
     /// Turns LaTeX written in a document's text into equations of the format the user inserts in: answered with
     /// `latexConverted`, the formulas found in each paragraph and their equations.
     LatexToEquations(LatexToEquations),
+    /// Numbers Word equations again from their own OMML, never through LaTeX: each gets `number`, or loses its number
+    /// when it is none. Answered with `equationsConverted`, one result per equation, in order.
+    NumberEquations(NumberEquations),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NumberEquations {
+    pub equations: Vec<NumberEquation>,
+    pub number: Option<EquationNumbering>,
+    pub math_font: String,
+}
+
+/// One Word equation to number: its export (as in `editEquation`) and its size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NumberEquation {
+    pub word_open_xml: String,
+    pub font_size_pt: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,11 +159,24 @@ pub struct EditEquation {
     pub format: Option<EquationFormat>,
     /// A display equation (its own paragraph) rather than inline.
     pub display: bool,
+    /// A numbered Word equation: its series and format (the add-in reads them from the document). None for an
+    /// unnumbered equation, and for a MathType object, whose number is fields the add-in writes beside it.
+    #[serde(default)]
+    pub number: Option<EquationNumbering>,
     /// The document's math font: the result names it on every mathematical run.
     pub math_font: String,
     /// The equation's size in points: the edited equation's, or the text's where a new one goes. (A MathType
     /// equation's own size is in its data; the app reads it from there.)
     pub font_size_pt: f64,
+}
+
+/// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, 公式 /
+/// Equation, or the one the document already uses) and the document's number format.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EquationNumbering {
+    pub label: String,
+    pub format: NumberFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

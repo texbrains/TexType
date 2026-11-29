@@ -33,7 +33,18 @@
 //! them unless the reader ignores them), and CDATA sections become text.
 
 mod converter;
+mod numbered;
 mod projection;
+
+pub use numbered::build_numbered_equation;
+
+/// An element written as the converter writes its OMML.
+pub(crate) fn element_to_string(
+    doc: &crate::omml::dotnet::dom::Doc,
+    element: crate::omml::dotnet::dom::NodeId,
+) -> Result<String, String> {
+    xml_writer::to_string_disable_formatting(doc, element)
+}
 mod xml_reader;
 mod xml_writer;
 

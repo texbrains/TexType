@@ -1,3 +1,4 @@
+using System;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -8,10 +9,11 @@ namespace TexType.Word;
 /// <summary>What goes into a target: a Word equation, a MathType object, or plain text (an equation turned into LaTeX).</summary>
 internal abstract class WriteItem
 {
-    public static WriteItem Of(Formula formula) => formula switch
+    /// <summary>The item for the app's formula; <paramref name="number"/> numbers a MathType object (a Word equation's number is in its OMML).</summary>
+    public static WriteItem Of(Formula formula, NumberFormat? number = null) => formula switch
     {
         WordEquationFormula equation => new EquationItem(EquationXml.Parse(equation.Omml), equation.FontSizePt),
-        MathTypeFormula mathType => new MathTypeItem(mathType),
+        MathTypeFormula mathType => new MathTypeItem(mathType, number),
         _ => throw new ProtocolException($"the app sent a formula of type {formula.GetType().Name}"),
     };
 }
@@ -23,9 +25,11 @@ internal sealed class EquationItem(XElement omml, double fontSizePt) : WriteItem
     public double FontSizePt { get; } = fontSizePt;
 }
 
-internal sealed class MathTypeItem(MathTypeFormula formula) : WriteItem
+/// <summary>A MathType object; with <see cref="Number"/>, MathType's number field after it (a numbered display equation).</summary>
+internal sealed class MathTypeItem(MathTypeFormula formula, NumberFormat? number = null) : WriteItem
 {
     public MathTypeFormula Formula { get; } = formula;
+    public NumberFormat? Number { get; } = number;
 }
 
 internal sealed class TextItem(string text) : WriteItem
@@ -86,12 +90,19 @@ internal static class FormulaWriter
     public static MathTypeLayout.Plan? Prepare(Range target, WriteItem item, Placement placement, MathTypeLayout.Plan? earlier = null) =>
         item is MathTypeItem && placement.Shape == Shape.Display ? MathTypeLayout.Read(target, earlier) : null;
 
-    /// <summary>One formula, as one undo entry; the caret placed as <paramref name="placement"/> says.</summary>
-    public static void WriteOne(WordApplication word, string undoName, Range target, WriteItem item, Placement placement)
+    /// <summary>
+    /// One formula, as one undo entry; the caret placed as <paramref name="placement"/> says. <paramref name="before"/>
+    /// and <paramref name="after"/> run inside the same undo entry, before the write and after it (with the written
+    /// range): a numbered equation's chapter breaks and number update.
+    /// </summary>
+    public static void WriteOne(WordApplication word, string undoName, Range target, WriteItem item, Placement placement,
+        Action? before = null, Action<Range>? after = null)
     {
         var plan = Prepare(target, item, placement);
         using var write = new DocumentWrite(word, undoName, target);
+        before?.Invoke();
         var written = Write(target, item, placement, plan);
+        after?.Invoke(written);
         var selection = word.Selection;
         try
         {
@@ -128,7 +139,7 @@ internal static class FormulaWriter
                 Shape.Inline => WdOMathType.wdOMathInline,
                 _ => null,
             }),
-            MathTypeItem mathType => MathTypeWriter.Write(target, mathType.Formula, plan),
+            MathTypeItem mathType => MathTypeWriter.Write(target, mathType.Formula, plan, mathType.Number),
             TextItem text => TextWriter.Write(target, text.Text),
             _ => throw new System.ArgumentException($"no writer for {item.GetType().Name}"),
         };

@@ -10,6 +10,10 @@ pipe_name = "textype"
 # The Word and WPS Writer add-in (a COM add-in): its class name and class identifier.
 word_addin_progid = "TexType.WordAddIn"
 word_addin_clsid = "3BCA64E4-A161-4DBB-8020-FA0E1A6DE1BC"
+# Word equation numbers: the prefix of the bookmark a reference points at, and the document variable that remembers a
+# document's number format until its first number.
+word_bookmark_prefix = "TexTypeEq_"
+word_number_format_variable = "TexTypeNumberFormat"
 # The formula format (docs/FORMULA-FORMAT.md): the record's format name and the OLE object's streams.
 formula_format = "textype.formula"
 ole_stream_record = "TexType.Formula"

@@ -22,6 +22,7 @@ the background service the add-ins talk to.
 | A10 | TexType is a desktop product. There is no web version. |
 | A11 | There is one conversion interface for all formula formats. |
 | A12 | TexType's own OLE formula has a complete, mature data format. |
+| A13 | A document made with TexType stays workable for people without TexType: their own tools (Word's, and MathType's for MathType formulas) update and continue its equation numbers and references in the same order. |
 
 ## B. Formulas made by the two earlier products
 

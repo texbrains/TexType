@@ -16,7 +16,7 @@ mod formulas;
 #[cfg(windows)]
 mod pipe;
 
-pub use conversions::{convert_equations, latex_to_equations};
+pub use conversions::{convert_equations, latex_to_equations, number_equations};
 
 #[cfg(windows)]
 pub use pipe::start;
@@ -102,6 +102,7 @@ fn inserted(
             format,
             math_font: &request.math_font,
             original: original.as_deref(),
+            number: request.number.as_ref(),
         },
     )?;
     Ok(ResponseBody::FormulaEdited { formula })
@@ -189,6 +190,7 @@ pub fn command(args: &[String]) -> Result<bool> {
             format,
             math_font: &math_font,
             original: None,
+            number: None,
         };
         match produce(app, &wanted)? {
             Formula::WordEquation { omml, .. } => println!("{omml}"),
