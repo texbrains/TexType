@@ -39,7 +39,8 @@ internal sealed class ExistingEquation : IEquationEdit
             range = math.Range;
             var display = math.Type == WdOMathType.wdOMathDisplay;
             var request = new EditEquation(
-                Export(range), display, EquationLayout.MathFont(range), EquationLayout.EquationSize(range));
+                Export(range), EquationFormat.WordEquation, display, EquationLayout.MathFont(range),
+                EquationLayout.EquationSize(range));
             var equation = new ExistingEquation(word, range, display, request);
             range = null;
             return equation;
@@ -52,8 +53,10 @@ internal sealed class ExistingEquation : IEquationEdit
         }
     }
 
-    public void Apply(EquationEdited edited)
+    public void Apply(ResponseBody answer)
     {
+        if (answer is not EquationEdited edited)
+            throw new ProtocolException($"the app answered a Word equation edit with {answer.GetType().Name}");
         var equation = EquationXml.Parse(edited.Omml);
         EnsureStillThere();
         using var write = new DocumentWrite(word, Texts.UndoEditEquation, range);

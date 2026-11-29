@@ -1,6 +1,6 @@
 // TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (Chrome DevTools Protocol
 // into its WebView2, input sent to the page only), the document read back through COM. Stops at the first failure.
-//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo]
+//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype]
 // See README.md for what each mode checks and what has to be set up first.
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,8 +12,9 @@ const run = promisify(execFile);
 const HOST = process.argv[2] ?? "word";
 const MODE = process.argv[3] ?? "full";
 const WPS = HOST === "wps";
-if (!["word", "wps"].includes(HOST) || !["full", "inserts", "edge", "source", "file-undo"].includes(MODE)) {
-  console.error("usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo]");
+const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype"];
+if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
+  console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
 }
 // WPS Writer's Ribbon buttons, in physical pixels relative to its window; measured on a 1020x1360 window
@@ -417,6 +418,100 @@ async function fileUndo() {
   check(e.length === 1 && e[0].text === "a+b", "one undo restores the file's a+b");
 }
 
+// MathType objects: the Ribbon's insert format, inline and display inserts, edits, Undo and Redo, save and reopen.
+// Word only for now (the WPS Ribbon's menu has no UI Automation names).
+async function mathtype() {
+  if (WPS) throw new Error("the mathtype mode runs in Word");
+  const menu = (item) => ps("ribbon.ps1", ["-Menu", b64("插入为"), ...(item ? ["-Item", b64(item)] : [])]);
+  const format = async (item) => {
+    log(await menu(item));
+    await waitFor(`insert format ${item}`, async () => (await menu()).endsWith(item));
+    check(true, `the menu now reads ${await menu()}`);
+  };
+  const snapshot = async () => {
+    const s = await state();
+    return JSON.stringify({ p: s.paragraphs, o: (s.objects ?? []).map((x) => [x.progId, x.paragraph, x.position, x.style]), e: s.equations.length });
+  };
+  const objects = async () => (await state()).objects ?? [];
+  const undoRedo = async (name, before, after) => {
+    log(await word("undo"));
+    check((await snapshot()) === before, `${name}: one undo restores the document exactly`);
+    log(await word("redo"));
+    check((await snapshot()) === after, `${name}: redo restores it`);
+  };
+  const reads = async (n, expected) => {
+    log(await word("select-object", { Index: n }));
+    const value = await openEditor("编辑公式");
+    await finish(CANCEL);
+    check(value === expected, `object ${n} opens as ${expected}: ${value}`);
+  };
+
+  await format("Word 公式");
+  await format("MathType");
+
+  log(await word("caret", { Where: "end" }));
+  let before = await snapshot();
+  check((await openEditor("行内公式")) === "", "new inline formula opens empty");
+  await page.type("a+b");
+  await finish(INSERT);
+  let after = await snapshot();
+  let o = await objects();
+  log("objects", JSON.stringify(o));
+  check(o.length === 1 && o[0].progId === "Equation.DSMT4" && o[0].paragraph === 1, "an inline MathType object is in the first paragraph");
+  check((await state()).equations.length === 0, "and no Word equation");
+  check(o[0].position < 0, `it is lowered onto the baseline (${o[0].position} pt)`);
+  await undoRedo("inline MathType insert", before, after);
+  await reads(1, "a+b");
+
+  log(await word("caret-after-object", { Index: 1 }));
+  before = await snapshot();
+  check((await openEditor("行间公式")) === "", "new display formula opens empty");
+  await page.type("c=d");
+  await finish(INSERT);
+  after = await snapshot();
+  o = await objects();
+  log("objects", JSON.stringify(o), "paragraphs", JSON.stringify((await state()).paragraphs));
+  check(o.length === 2 && o[1].paragraph === 2 && o[1].style === "MTDisplayEquation", "the display object has its own MTDisplayEquation paragraph");
+  check((await state()).paragraphs[1].startsWith("\t"), "after a tab on the centre stop");
+  await undoRedo("display MathType insert", before, after);
+
+  log(await word("select-object", { Index: 1 }));
+  before = await snapshot();
+  check((await openEditor("编辑公式")) === "a+b", "the inline object opens as a+b");
+  await page.end();
+  await page.type("+e");
+  await finish(INSERT);
+  after = await snapshot();
+  o = await objects();
+  check(o.length === 2 && o[0].paragraph === 1 && o[0].progId === "Equation.DSMT4", "the edited object is still a MathType object in its place");
+  await reads(1, "a+b+e");
+  await undoRedo("MathType edit", before, await snapshot());
+
+  log(await word("save"));
+  log(await word("reopen"));
+  await sleep(1500);
+  o = await objects();
+  check(o.length === 2 && o.every((x) => x.progId === "Equation.DSMT4"), "both objects survive save and reopen");
+  await reads(1, "a+b+e");
+  log(await word("select-object", { Index: 2 }));
+  check((await openEditor("编辑公式")) === "c=d", "the display object opens as c=d");
+  await page.end();
+  await page.type("+g");
+  await finish(INSERT);
+  o = await objects();
+  check(o[1].style === "MTDisplayEquation" && o[1].paragraph === 2, "the edited display object keeps its paragraph");
+  await reads(2, "c=d+g");
+
+  await format("Word 公式");
+  log(await word("caret-last"));
+  await openEditor("行内公式");
+  await page.type("x");
+  await finish(INSERT);
+  check((await state()).equations.length === 1 && (await objects()).length === 2, "with Word equations chosen again, a new equation is a Word equation");
+  log(await word("save"));
+  log("final", JSON.stringify(await state()));
+}
+
 // ---------- the run ----------
 let failed = null;
 try {
@@ -458,7 +553,7 @@ try {
   if (WPS) { log(await word("connect")); await sleep(1500); }
   log("document", JSON.stringify(await state()));
 
-  await { full, inserts, edge, source, "file-undo": fileUndo }[MODE]();
+  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);

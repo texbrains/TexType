@@ -16,4 +16,4 @@ mod file;
 mod user;
 
 pub use file::{read, write, Error, SCHEMA_VERSION};
-pub use user::{StyleDefaults, UserSettings};
+pub use user::{EquationFormat, StyleDefaults, UserSettings};

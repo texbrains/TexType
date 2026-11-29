@@ -10,11 +10,8 @@ namespace TexType.Word;
 /// The commands: insert an inline or display equation, edit the selected or double-clicked one. The document is read
 /// when the command starts; the app's editor is awaited off Word's UI thread; the answer is written back on it.
 /// </summary>
-internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui)
+internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui, Hello hello)
 {
-    private readonly Hello hello = new(
-        Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
-
     public void Insert(bool display) => Start(NewEquation.AtSelection(word, display));
 
     public void EditSelected()
@@ -22,7 +19,7 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
         var selection = word.Selection;
         try
         {
-            Start(ExistingEquation.At(word, selection) ?? throw new InvalidOperationException(Texts.NoEquationSelected));
+            Start(Existing(selection) ?? throw new InvalidOperationException(Texts.NoEquationSelected));
         }
         finally
         {
@@ -30,14 +27,25 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
         }
     }
 
-    /// <summary>Opens the editor for the equation <paramref name="selection"/> is in; false when it is in none.</summary>
-    public bool EditAt(Selection selection)
+    /// <summary>
+    /// Opens the editor for the equation <paramref name="selection"/> is in (a double-click); false when it is in none,
+    /// or when it is a MathType object that MathType itself is to open.
+    /// </summary>
+    public bool EditAt(Selection selection, SettingsView settings)
     {
-        var edit = ExistingEquation.At(word, selection);
+        var edit = Existing(selection);
         if (edit is null) return false;
+        if (edit is ExistingMathType && !settings.MathTypeDoubleClickOpensEditor && MathTypeObjects.MathTypeInstalled())
+        {
+            edit.Dispose();
+            return false;
+        }
         Start(edit);
         return true;
     }
+
+    private IEquationEdit? Existing(Selection selection) =>
+        (IEquationEdit?)ExistingMathType.At(word, selection) ?? ExistingEquation.At(word, selection);
 
     private void Start(IEquationEdit edit) => _ = RunAsync(edit);
 
@@ -45,15 +53,16 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
     {
         try
         {
-            switch (await AppClient.SendAsync(hello, edit.Request).ConfigureAwait(false))
+            var answer = await AppClient.SendAsync(hello, edit.Request).ConfigureAwait(false);
+            switch (answer)
             {
-                case EquationEdited edited:
-                    await ui.InvokeAsync(() => edit.Apply(edited)).ConfigureAwait(false);
+                case EquationEdited or MathTypeEdited:
+                    await ui.InvokeAsync(() => edit.Apply(answer)).ConfigureAwait(false);
                     break;
                 case Cancelled:
                     break;
-                case var other:
-                    throw new ProtocolException($"the app answered editEquation with {other.GetType().Name}");
+                default:
+                    throw new ProtocolException($"the app answered editEquation with {answer.GetType().Name}");
             }
         }
         catch (Exception error)
@@ -72,6 +81,6 @@ internal interface IEquationEdit : IDisposable
 {
     EditEquation Request { get; }
 
-    /// <summary>Writes the edited equation into the document; on Word's UI thread.</summary>
-    void Apply(EquationEdited edited);
+    /// <summary>Writes the edited equation (a Word equation or a MathType object) into the document; on Word's UI thread.</summary>
+    void Apply(ResponseBody edited);
 }

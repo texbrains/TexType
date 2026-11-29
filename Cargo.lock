@@ -455,6 +455,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 name = "convert"
 version = "0.0.0"
 dependencies = [
+ "cfb",
  "encoding_rs",
  "formula-format",
  "quick-xml 0.41.0",
@@ -463,6 +464,7 @@ dependencies = [
  "serde_json",
  "skrifa",
  "unicode-segmentation",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 

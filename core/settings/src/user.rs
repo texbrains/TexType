@@ -1,4 +1,5 @@
-//! The user's defaults: the style a new formula gets, and how a MathType equation's double-click is handled.
+//! The user's defaults: the style a new formula gets, the format a new Word or WPS Writer equation is inserted in,
+//! and how a MathType equation's double-click is handled.
 
 use formula_format::{Faces, Style};
 use serde::{Deserialize, Serialize};
@@ -8,9 +9,22 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", default)]
 pub struct UserSettings {
     pub style: StyleDefaults,
+    /// The format the Word and WPS Writer add-in inserts a new equation in (its ribbon's "Insert as").
+    pub insert_format: EquationFormat,
     /// Double-clicking a MathType equation opens our editor; when false, MathType opens it while MathType is
     /// installed (without MathType our editor always opens).
     pub mathtype_double_click_opens_editor: bool,
+}
+
+/// A format of a Word or WPS Writer equation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EquationFormat {
+    /// The host's own equation (OMML).
+    #[default]
+    WordEquation,
+    /// A MathType object (Equation.DSMT4).
+    MathType,
 }
 
 /// The style of a new formula. The sizes follow the surrounding text unless set.
@@ -30,6 +44,7 @@ impl Default for UserSettings {
     fn default() -> Self {
         UserSettings {
             style: StyleDefaults::default(),
+            insert_format: EquationFormat::WordEquation,
             mathtype_double_click_opens_editor: true,
         }
     }

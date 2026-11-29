@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# the MathType object's storage (an OLE compound file); the same crates core/formula-format reads ours with
+cfb = "0.14"
+uuid = "1"
 encoding_rs = "0.8"
 formula-format = { path = "../formula-format" }
 quick-xml = "0.41"

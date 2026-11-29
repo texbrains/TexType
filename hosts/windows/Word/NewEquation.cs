@@ -7,10 +7,12 @@ using WordApplication = Microsoft.Office.Interop.Word.Application;
 namespace TexType.Word;
 
 /// <summary>
-/// A new equation: it goes where the selection ends when the command starts (a selection is not replaced). An inline
-/// equation goes into the text there and takes the type Word gives it (alone in its paragraph Word makes it display);
-/// a display equation gets its own centred paragraph, and the caret moves to the paragraph after it. With the caret inside an equation, the new content joins that equation at the caret, and the
-/// joined equation is selected.
+/// A new equation: it goes where the selection ends when the command starts (a selection is not replaced), in the
+/// format the user inserts in (the app decides from its settings). An inline Word equation goes into the text there
+/// and takes the type Word gives it (alone in its paragraph Word makes it display); a display equation gets its own
+/// paragraph (a Word equation's is centred, a MathType object's has MathType's display layout), and the caret moves
+/// to the paragraph after it. With the caret inside a Word equation, the new content joins that equation at the caret
+/// (always as a Word equation), and the joined equation is selected.
 /// </summary>
 internal sealed class NewEquation : IEquationEdit
 {
@@ -43,7 +45,9 @@ internal sealed class NewEquation : IEquationEdit
             caret = selection.Range;
             caret.Collapse(WdCollapseDirection.wdCollapseEnd);
             around = EquationLocator.Around(caret);
-            var request = new EditEquation(null, display, EquationLayout.MathFont(caret), EquationLayout.TextSize(caret));
+            var request = new EditEquation(
+                null, around is null ? null : EquationFormat.WordEquation, display, EquationLayout.MathFont(caret),
+                EquationLayout.TextSize(caret));
             var equation = new NewEquation(word, caret, display, around?.Range,
                 around?.Type == WdOMathType.wdOMathDisplay, request);
             caret = null;
@@ -57,14 +61,27 @@ internal sealed class NewEquation : IEquationEdit
         }
     }
 
-    public void Apply(EquationEdited edited)
+    public void Apply(ResponseBody answer)
+    {
+        switch (answer)
+        {
+            case EquationEdited edited when joined is not null:
+                Join(joined, edited, EquationXml.Parse(edited.Omml));
+                break;
+            case EquationEdited edited:
+                WriteEquation(edited);
+                break;
+            case MathTypeEdited mathType when joined is null:
+                WriteMathType(mathType);
+                break;
+            default:
+                throw new ProtocolException($"the app answered a new equation with {answer.GetType().Name}");
+        }
+    }
+
+    private void WriteEquation(EquationEdited edited)
     {
         var equation = EquationXml.Parse(edited.Omml);
-        if (joined is not null)
-        {
-            Join(joined, edited, equation);
-            return;
-        }
         using var write = new DocumentWrite(word, Texts.UndoInsertEquation, caret);
         if (display) EquationLayout.IsolateDisplayParagraph(caret);
         var range = EquationWriter.Write(caret, equation, display ? WdOMathType.wdOMathDisplay : null);
@@ -81,6 +98,25 @@ internal sealed class NewEquation : IEquationEdit
             {
                 selection.SetRange(range.End, range.End);
             }
+        }
+        finally
+        {
+            ComObjects.Release(selection);
+            ComObjects.Release(range);
+        }
+    }
+
+    private void WriteMathType(MathTypeEdited edited)
+    {
+        var plan = display ? MathTypeLayout.Read(caret) : null;
+        using var write = new DocumentWrite(word, Texts.UndoInsertEquation, caret);
+        if (plan is not null) EquationLayout.IsolateDisplayParagraph(caret);
+        var range = MathTypeWriter.Write(caret, edited, plan);
+        var selection = word.Selection;
+        try
+        {
+            if (plan is not null) EquationLayout.CaretAfterDisplay(selection, range);
+            else selection.SetRange(range.End, range.End);
         }
         finally
         {

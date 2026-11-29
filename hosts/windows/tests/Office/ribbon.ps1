@@ -1,12 +1,15 @@
 # Presses a button of the TexType Ribbon tab without global input. ASCII only; names may be passed as b64:<utf-8>.
 #   ribbon.ps1 -Name <button>              Word: the tab is selected and the button invoked through UI Automation
+#   ribbon.ps1 -Menu <prefix> [-Item <n>]  Word: prints the label of the menu whose label starts with <prefix>; with
+#                                          -Item, opens the menu and clicks its item <n>
 #   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: its large Ribbon buttons have no UI Automation name, so the
 #                                          tab is selected through UI Automation and a click is posted to the
 #                                          window under the point (physical pixels relative to the WPS window)
-param([string]$Name = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0)
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-if ($Name -like 'b64:*') { $Name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Name.Substring(4))) }
+function Dec($s) { if ($s -like 'b64:*') { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s.Substring(4))) } else { $s } }
+$Name = Dec $Name; $Menu = Dec $Menu; $Item = Dec $Item
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $AE = [Windows.Automation.AutomationElement]
 $TS = [Windows.Automation.TreeScope]
@@ -23,6 +26,30 @@ if (-not $Wps) {
   if (-not $tab) { throw 'TexType tab not found (add-in not loaded?)' }
   $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   Start-Sleep -Milliseconds 600
+  if ($Menu) {
+    # the menu itself: the element of that label that opens (a group may carry the same label)
+    $found = $null
+    foreach ($e in $main.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+      $expand = $null
+      if ($e.Current.Name.StartsWith($Menu) -and $e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) { $found = $e; break }
+    }
+    if (-not $found) { throw ('menu not found: ' + $Menu) }
+    if (-not $Item) { return $found.Current.Name }
+    $found.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Start-Sleep -Milliseconds 800
+    # the open menu is a window of its own under the desktop
+    # the item that can be clicked (other elements may carry the same name: the text inside it, other tabs' controls)
+    $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Item)
+    $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
+    foreach ($w in $roots) {
+      foreach ($hit in $w.FindAll($TS::Descendants, $itemCond)) {
+        $pattern = $null
+        if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $pattern.Toggle(); return 'toggled menu item ' + $Item }
+        if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); return 'invoked menu item ' + $Item }
+      }
+    }
+    throw ('no clickable menu item: ' + $Item)
+  }
   $cond = New-Object Windows.Automation.AndCondition(
     (New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::Button)),
     (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))

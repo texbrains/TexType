@@ -35,6 +35,10 @@ relied on. A proposal becomes a decision only when the owner says yes; it then k
 | 2026-11-26 | A stretched glyph's font width (a wide tilde, hat or arc MathType stretches sideways) may differ from MathType's by one unit and still pass: the difference is invisible even at 1200 dpi. Unstretched texts keep exact font widths. |
 | 2026-11-26 | On Windows the MathType picture engine measures glyphs with Windows' own rasterizer (GDI GetGlyphOutline at 64 ppem, through `windows-sys`), as MathType does: Windows hints some glyphs a pixel apart from other TrueType interpreters. Other systems keep TexType's own hinting and raster. |
 | 2026-11-27 | A MathType picture also passes when its characters are grouped into texts differently from MathType's, as long as every character has the same font, size and position as MathType's (within a pixel): the grouping is not visible. |
+| 2026-11-28 | The Word and WPS Writer ribbon keeps one button each for inline, display and edit; the format a new equation is inserted in (the host's own equation or MathType) is chosen in one "Insert as" menu and kept in the settings (`insertFormat`). |
+| 2026-11-28 | VisualTeX's formula size boxes, OMML font menu, bulk import and repair buttons are not part of the Word add-in for now. |
+| 2026-11-28 | Chapter and section numbers of equations follow separators: hidden chapter breaks in MathType's own form, which TexType places at every paragraph of outline level 1 (chapter) or 2 (section), whatever its style; the user can add or remove one, and updating the numbers checks them again. Word section breaks are not used. Chapters start from 1: equations before the first chapter heading count as chapter 1 and continue into it. |
+| 2026-11-28 | Reference targets are bookmarks named `TexTypeEq_...`; the document's equation number format is the document variable `TexTypeNumberFormat` (both in `product.toml`). |
 
 ## Earlier proposals, decided by the owner on 2026-11-24
 

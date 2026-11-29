@@ -5,10 +5,12 @@
 #                                   the inline equation a+b, written in the file)
 #   start | quit | save | reopen    start the host with the document; close it (Word: quit Word); save; close + open
 #   connect                         connect the add-in (WPS does not connect a newly registered add-in by itself)
-#   state                           JSON: equations, paragraphs, hyperlinks, content controls, revisions (Word, COM)
+#   state                           JSON: equations, MathType objects, paragraphs, hyperlinks, content controls,
+#                                   revisions (Word, COM)
 #   xstate                          the same read from the saved file (out-of-process COM sees no equations in WPS)
 #   caret -Where end|after-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
-#   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n
+#   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
+#   caret-after-object -Index n
 #   setup-edge | add-table | track -Where on|off
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
@@ -103,10 +105,20 @@ switch ($Action) {
       $short = $omml -replace '<w:rPr>.*?</w:rPr>', '' -replace '<m:rPr>.*?</m:rPr>', '' -replace '<m:(\w+)Pr>.*?</m:\1Pr>', '' -replace '<m:ctrlPr>.*?</m:ctrlPr>', ''
       $eqs += @{ text = $m.Range.Text; display = ($m.Type -eq 0); size = $m.Range.Font.Size; xml = $short }
     }
+    # embedded objects: ProgID, paragraph, vertical position, size, the paragraph's style
+    $objects = @()
+    for ($i = 1; $i -le $d.InlineShapes.Count; $i++) {
+      $s = $d.InlineShapes.Item($i)
+      if ($s.Type -ne 1) { continue }
+      $r = $s.Range
+      $para = $d.Range(0, $r.Start).Paragraphs.Count
+      $objects += @{ progId = $s.OLEFormat.ProgID; paragraph = $para; position = $r.Font.Position; width = $s.Width; height = $s.Height
+        style = $r.Paragraphs.Item(1).Style.NameLocal }
+    }
     $paras = @(); foreach ($p in $d.Paragraphs) { $paras += $p.Range.Text }
     $links = $d.Hyperlinks.Count
     $ccs = $d.ContentControls.Count
-    Out-Json @{ equations = $eqs; paragraphs = $paras; links = $links; ccs = $ccs; revs = $d.Revisions.Count
+    Out-Json @{ equations = $eqs; objects = $objects; paragraphs = $paras; links = $links; ccs = $ccs; revs = $d.Revisions.Count
       linkMath = $(if ($links) { $d.Hyperlinks.Item(1).Range.OMaths.Count } else { 0 })
       ccMath = $(if ($ccs) { $d.ContentControls.Item(1).Range.OMaths.Count } else { 0 }) }
   }
@@ -203,6 +215,19 @@ switch ($Action) {
     $d.Application.Activate()
     $d.OMaths.Item($Index).Range.Select()
     'selected equation ' + $Index
+  }
+  'select-object' {
+    $d = Get-Doc
+    $d.Activate()
+    $d.Application.Activate()
+    $d.InlineShapes.Item($Index).Range.Select()
+    'selected object ' + $Index
+  }
+  'caret-after-object' {
+    $d = Get-Doc
+    $d.Activate()
+    $r = $d.InlineShapes.Item($Index).Range; $r.Collapse(0); $r.Select()
+    'caret after object ' + $Index
   }
   'setup-edge' {
     # paragraph 3: a hyperlink "link text"; paragraph 4: a rich text content control "cc text"; paragraph 5: text
