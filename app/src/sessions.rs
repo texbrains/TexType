@@ -8,10 +8,11 @@
 //! Today: the Windows named pipe, the settings requests and the Word equation request. A connection starts with
 //! `hello`; an `editEquation` opens the editor and is answered when the user cancels or inserts a formula that
 //! converts (one that does not stays in the editor, which says why). If the add-in goes away meanwhile (Word closes,
-//! the pipe drops), the formula is cancelled and the editor closes. A Word equation is answered as OMML, a MathType
-//! equation as the object and picture to insert.
+//! the pipe drops), the formula is cancelled and the editor closes. Every formula an answer carries is made in
+//! `formulas` (`produce`), whichever request asked for it.
 
 mod conversions;
+mod formulas;
 #[cfg(windows)]
 mod pipe;
 
@@ -22,11 +23,9 @@ pub use pipe::start;
 
 use crate::editor_window::{self, EditError, EditorInput};
 use anyhow::{anyhow, Result};
-use convert::mathtype::equation::{self, Drawn};
-use convert::mathtype::picture::Fonts;
-use protocol::{EditEquation, EquationFormat, ErrorCode, ResponseBody};
+use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
+use protocol::{EditEquation, EquationFormat, ErrorCode, Formula, ResponseBody};
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 
 /// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
@@ -80,7 +79,7 @@ pub async fn edit_equation(app: &AppHandle, request: EditEquation) -> ResponseBo
     }
 }
 
-/// The answer for the inserted LaTeX: the Word equation or the MathType object to write.
+/// The answer for the inserted LaTeX: the formula to write (an edited MathType equation keeps its other records).
 fn inserted(
     app: &AppHandle,
     request: &EditEquation,
@@ -88,88 +87,24 @@ fn inserted(
     latex: &str,
     font_size_pt: f64,
 ) -> Result<ResponseBody> {
-    match format {
-        EquationFormat::WordEquation => Ok(ResponseBody::EquationEdited {
-            omml: equation_omml(app, latex, request.display, &request.math_font)?,
-            font_size_pt,
-        }),
-        EquationFormat::MathType => {
-            let mathml = crate::render::mathml(app, latex, request.display)?;
-            let fonts = mathtype_fonts().map_err(|error| anyhow!(error.clone()))?;
-            let drawn = match &request.word_open_xml {
-                None => equation::new(&mathml, request.display, font_size_pt, fonts),
-                Some(xml) => mathtype_object(xml).and_then(|original| {
-                    equation::edited(&original, &mathml, request.display, font_size_pt, fonts)
-                }),
-            }
-            .map_err(|error| anyhow!(error))?;
-            Ok(mathtype_edited(drawn, font_size_pt))
+    let original = match (&request.word_open_xml, format) {
+        (Some(xml), EquationFormat::MathType) => {
+            Some(mathtype_object(xml).map_err(|error| anyhow!(error))?)
         }
-    }
-}
-
-fn mathtype_edited(drawn: Drawn, font_size_pt: f64) -> ResponseBody {
-    ResponseBody::MathTypeEdited {
-        object: convert::base64::encode(&drawn.object),
-        picture: convert::base64::encode(&drawn.picture),
-        width_pt: drawn.width_pt,
-        height_pt: drawn.height_pt,
-        depth_pt: drawn.depth_pt,
-        font_size_pt,
-    }
-}
-
-/// A Word equation (its range's WordOpenXML) as the LaTeX the editor opens.
-fn equation_latex(word_open_xml: &str, display: bool) -> Result<String, String> {
-    let mathml = convert::omml::omml_to_mathml(word_open_xml, display)?;
-    convert::omml::word_equation_latex(&mathml)
-}
-
-/// The MathType object in a range's export.
-fn mathtype_object(word_open_xml: &str) -> Result<Vec<u8>, String> {
-    let object = convert::mathtype::word::exported_object(word_open_xml)?;
-    if !convert::mathtype::word::is_mathtype(&object.prog_id) {
-        return Err(format!(
-            "the object is a {}, not a MathType equation",
-            object.prog_id
-        ));
-    }
-    Ok(object.bytes)
-}
-
-/// A MathType equation (the export of the run holding it) as the LaTeX the editor opens, and its size.
-fn mathtype_latex(word_open_xml: &str) -> Result<(String, f64), String> {
-    let read = equation::read(&mathtype_object(word_open_xml)?)?;
-    Ok((
-        convert::omml::word_equation_latex(&read.mathml)?,
-        read.size_pt,
-    ))
-}
-
-/// MathType's fonts, measured from the bundled files (loaded once).
-fn mathtype_fonts() -> Result<&'static Fonts, &'static String> {
-    static FONTS: OnceLock<Result<Fonts, String>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| Fonts::with_mathtype_fonts(&fonts_dir()))
-        .as_ref()
-}
-
-/// The bundled fonts: `resources/fonts` beside the installed program; in a development build, the repository's.
-fn fonts_dir() -> PathBuf {
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("resources").join("fonts")));
-    match installed {
-        Some(dir) if dir.join("index.txt").is_file() => dir,
-        _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../resources/fonts")),
-    }
-}
-
-/// The edited LaTeX as the m:oMath to import, naming the document's math font. Waits for the render page.
-fn equation_omml(app: &AppHandle, latex: &str, display: bool, math_font: &str) -> Result<String> {
-    let mathml = crate::render::mathml(app, latex, display)?;
-    let omml = convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
-    convert::omml::insertion_omml(&omml, math_font).map_err(|error| anyhow!(error))
+        _ => None,
+    };
+    let formula = produce(
+        app,
+        &Wanted {
+            latex,
+            display: request.display,
+            size_pt: font_size_pt,
+            format,
+            math_font: &request.math_font,
+            original: original.as_deref(),
+        },
+    )?;
+    Ok(ResponseBody::FormulaEdited { formula })
 }
 
 /// The answer to `getSettings`.
@@ -243,23 +178,43 @@ pub fn command(args: &[String]) -> Result<bool> {
         }
     }
     crate::shell::run_task(move |app| {
-        let Some((size, stem)) = mathtype else {
-            println!("{}", equation_omml(app, &latex, display, &math_font)?);
-            return Ok(());
+        let (format, size) = match mathtype {
+            Some((size, _)) => (EquationFormat::MathType, size),
+            None => (EquationFormat::WordEquation, 12.0),
         };
-        let mathml = crate::render::mathml(app, &latex, display)?;
-        let fonts = mathtype_fonts().map_err(|error| anyhow!(error.clone()))?;
-        let drawn = equation::new(&mathml, display, size, fonts).map_err(|error| anyhow!(error))?;
-        std::fs::write(stem.with_extension("bin"), &drawn.object)?;
-        std::fs::write(stem.with_extension("wmf"), &drawn.picture)?;
-        println!(
-            "object {} bytes, picture {} bytes, {} x {} pt, depth {} pt",
-            drawn.object.len(),
-            drawn.picture.len(),
-            drawn.width_pt,
-            drawn.height_pt,
-            drawn.depth_pt
-        );
+        let wanted = Wanted {
+            latex: &latex,
+            display,
+            size_pt: size,
+            format,
+            math_font: &math_font,
+            original: None,
+        };
+        match produce(app, &wanted)? {
+            Formula::WordEquation { omml, .. } => println!("{omml}"),
+            Formula::MathType {
+                object,
+                picture,
+                width_pt,
+                height_pt,
+                depth_pt,
+                ..
+            } => {
+                let stem = mathtype
+                    .as_ref()
+                    .map(|(_, stem)| stem)
+                    .ok_or_else(|| anyhow!(USAGE))?;
+                let object = convert::base64::decode(&object).map_err(|error| anyhow!(error))?;
+                let picture = convert::base64::decode(&picture).map_err(|error| anyhow!(error))?;
+                std::fs::write(stem.with_extension("bin"), &object)?;
+                std::fs::write(stem.with_extension("wmf"), &picture)?;
+                println!(
+                    "object {} bytes, picture {} bytes, {width_pt} x {height_pt} pt, depth {depth_pt} pt",
+                    object.len(),
+                    picture.len(),
+                );
+            }
+        }
         Ok(())
     })?;
     Ok(true)

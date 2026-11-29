@@ -12,7 +12,7 @@
 #   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
 #   setup-edge | add-table | track -Where on|off | set-text -Name <text, paragraphs split by LF>
-#   select-paragraph -Index n
+#   select-paragraph -Index n | lock-text -Name <text>
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
 param(
@@ -257,6 +257,15 @@ switch ($Action) {
     $d.Activate()
     $r = $d.Paragraphs.Item($Index).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
     'selected paragraph ' + $Index
+  }
+  'lock-text' {
+    # the first occurrence of the text in a rich text content control whose contents cannot be changed
+    $d = Get-Doc
+    $r = $d.Content
+    if (-not $r.Find.Execute($Name)) { throw ('text not found: ' + $Name) }
+    $cc = $d.ContentControls.Add(0, $r)
+    $cc.LockContents = $true
+    'locked ' + $Name
   }
   'add-table' {
     # a one-row, two-cell table after the last paragraph ("cell" | ""), and a paragraph after it

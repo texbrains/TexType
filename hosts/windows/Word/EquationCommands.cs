@@ -56,8 +56,8 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
             var answer = await AppClient.SendAsync(hello, edit.Request).ConfigureAwait(false);
             switch (answer)
             {
-                case EquationEdited or MathTypeEdited:
-                    await ui.InvokeAsync(() => edit.Apply(answer)).ConfigureAwait(false);
+                case FormulaEdited edited:
+                    await ui.InvokeAsync(() => edit.Apply(edited.Formula)).ConfigureAwait(false);
                     break;
                 case Cancelled:
                     break;
@@ -81,6 +81,6 @@ internal interface IEquationEdit : IDisposable
 {
     EditEquation Request { get; }
 
-    /// <summary>Writes the edited equation (a Word equation or a MathType object) into the document; on Word's UI thread.</summary>
-    void Apply(ResponseBody edited);
+    /// <summary>Writes the edited formula into the document (through <see cref="FormulaWriter"/>); on Word's UI thread.</summary>
+    void Apply(Formula formula);
 }

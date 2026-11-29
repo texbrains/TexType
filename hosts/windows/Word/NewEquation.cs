@@ -61,88 +61,26 @@ internal sealed class NewEquation : IEquationEdit
         }
     }
 
-    public void Apply(ResponseBody answer)
+    public void Apply(Formula formula)
     {
-        switch (answer)
+        if (joined is not null)
         {
-            case EquationEdited edited when joined is not null:
-                Join(joined, edited, EquationXml.Parse(edited.Omml));
-                break;
-            case EquationEdited edited:
-                WriteEquation(edited);
-                break;
-            case MathTypeEdited mathType when joined is null:
-                WriteMathType(mathType);
-                break;
-            default:
-                throw new ProtocolException($"the app answered a new equation with {answer.GetType().Name}");
+            Join(joined, formula as WordEquationFormula
+                ?? throw new ProtocolException($"the app answered an equation join with a {formula.GetType().Name}"));
+            return;
         }
-    }
-
-    private void WriteEquation(EquationEdited edited)
-    {
-        var equation = EquationXml.Parse(edited.Omml);
-        using var write = new DocumentWrite(word, Texts.UndoInsertEquation, caret);
-        if (display) EquationLayout.IsolateDisplayParagraph(caret);
-        var range = EquationWriter.Write(caret, equation, display ? WdOMathType.wdOMathDisplay : null);
-        var selection = word.Selection;
-        try
-        {
-            EquationLayout.ApplySize(range, edited.FontSizePt);
-            if (display)
-            {
-                EquationLayout.CenterDisplayParagraph(range);
-                EquationLayout.CaretAfterDisplay(selection, range);
-            }
-            else
-            {
-                selection.SetRange(range.End, range.End);
-            }
-        }
-        finally
-        {
-            ComObjects.Release(selection);
-            ComObjects.Release(range);
-        }
-    }
-
-    private void WriteMathType(MathTypeEdited edited)
-    {
-        var plan = display ? MathTypeLayout.Read(caret) : null;
-        using var write = new DocumentWrite(word, Texts.UndoInsertEquation, caret);
-        if (plan is not null) EquationLayout.IsolateDisplayParagraph(caret);
-        var range = MathTypeWriter.Write(caret, edited, plan);
-        var selection = word.Selection;
-        try
-        {
-            if (plan is not null) EquationLayout.CaretAfterDisplay(selection, range);
-            else selection.SetRange(range.End, range.End);
-        }
-        finally
-        {
-            ComObjects.Release(selection);
-            ComObjects.Release(range);
-        }
+        var placement = new Placement(display ? Shape.Display : Shape.Auto, ownParagraph: display,
+            caret: display ? CaretPlace.AfterDisplay : CaretPlace.AfterFormula);
+        FormulaWriter.WriteOne(word, Texts.UndoInsertEquation, caret, WriteItem.Of(formula), placement);
     }
 
     // The equation is written again with the new content where the caret is, as an edit writes it.
-    private void Join(Range equationRange, EquationEdited edited, XElement equation)
+    private void Join(Range equationRange, WordEquationFormula edited)
     {
         var marker = "TTM" + Guid.NewGuid().ToString("N");
-        var merged = EquationXml.Splice(ExportWithMarker(equationRange, marker), marker, equation);
-        using var write = new DocumentWrite(word, Texts.UndoInsertEquation, equationRange);
-        var range = EquationWriter.Write(
-            equationRange, merged, joinedDisplay ? WdOMathType.wdOMathDisplay : WdOMathType.wdOMathInline);
-        try
-        {
-            EquationLayout.ApplySize(range, edited.FontSizePt);
-            if (joinedDisplay) EquationLayout.CenterDisplayParagraph(range);
-            range.Select();
-        }
-        finally
-        {
-            ComObjects.Release(range);
-        }
+        var merged = EquationXml.Splice(ExportWithMarker(equationRange, marker), marker, EquationXml.Parse(edited.Omml));
+        FormulaWriter.WriteOne(word, Texts.UndoInsertEquation, equationRange, new EquationItem(merged, edited.FontSizePt),
+            new Placement(joinedDisplay ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula));
     }
 
     // The equation's export with a marker where the caret is: the marker is typed, the equation exported and the

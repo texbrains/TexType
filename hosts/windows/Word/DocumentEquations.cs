@@ -19,18 +19,6 @@ internal sealed class FoundEquation(Range range, EquationFormat format, bool dis
             ? new ConvertEquation(ExistingEquation.Export(Range), Format, Display, EquationLayout.EquationSize(Range))
             : new ConvertEquation(Range.WordOpenXML, Format, Display, 12);
 
-    /// <summary>
-    /// The range a converted display equation replaces: a Word equation's own, a MathType object's whole paragraph but
-    /// its mark (the tab before the object, and spaces, go with it).
-    /// </summary>
-    public Range DisplayContent()
-    {
-        if (Format == EquationFormat.WordEquation) return Range.Duplicate;
-        var paragraph = RangeQueries.ParagraphOf(Range);
-        try { return RangeQueries.At(Range, paragraph.Start, paragraph.End - 1); }
-        finally { ComObjects.Release(paragraph); }
-    }
-
     public void Dispose() => ComObjects.Release(Range);
 }
 

@@ -22,9 +22,8 @@ pub enum RequestBody {
     Hello(Hello),
     /// The user's settings (requirement A5: add-ins keep none of their own).
     GetSettings,
-    /// Opens the editor for one Word equation. Answered when the user inserts it (`equationEdited` for a Word
-    /// equation, `mathTypeEdited` for a MathType object) or closes the editor (`cancelled`); the connection waits
-    /// meanwhile.
+    /// Opens the editor for one equation. Answered when the user inserts it (`formulaEdited`) or closes the editor
+    /// (`cancelled`); the connection waits meanwhile.
     EditEquation(EditEquation),
     /// Sets the format new Word and WPS Writer equations are inserted in. Answered with the settings.
     SetInsertFormat { format: EquationFormat },
@@ -93,17 +92,16 @@ pub struct FoundLatex {
     pub result: Converted,
 }
 
-/// One equation after a conversion, or why it was not converted (it stays as it is).
+/// A formula as the add-in writes it into a document: the same for an inserted, edited or converted one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Converted {
-    /// One m:oMath to import, at a size in points.
+#[serde(tag = "format", rename_all = "camelCase")]
+pub enum Formula {
+    /// One m:oMath to import; the add-in gives it this size in points.
     #[serde(rename_all = "camelCase")]
-    WordEquation {
-        omml: String,
-        font_size_pt: f64,
-    },
-    /// A MathType object and its picture, as in `mathTypeEdited`.
+    WordEquation { omml: String, font_size_pt: f64 },
+    /// A MathType object (an OLE compound file) and its picture (a placeable WMF), both base64, and the picture's
+    /// size. The add-in shows the picture at that size and lowers it by `depthPt` so the equation's baseline sits on
+    /// the text's. `fontSizePt` is the equation's full size, which the object carries itself.
     #[serde(rename_all = "camelCase")]
     MathType {
         object: String,
@@ -112,6 +110,15 @@ pub enum Converted {
         height_pt: f64,
         depth_pt: f64,
         font_size_pt: f64,
+    },
+}
+
+/// One equation after a conversion, or why it was not converted (it stays as it is).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Converted {
+    Formula {
+        formula: Formula,
     },
     /// The text to write in the equation's place.
     Latex {
@@ -178,25 +185,9 @@ pub enum ResponseBody {
     Settings {
         settings: UserSettings,
     },
-    /// The edited equation: one m:oMath to import into the document.
-    #[serde(rename_all = "camelCase")]
-    EquationEdited {
-        omml: String,
-        /// The size the user chose in the editor, in points: the add-in gives the equation this size.
-        font_size_pt: f64,
-    },
-    /// The edited equation as a MathType object: the object (an OLE compound file) and its picture (a placeable
-    /// WMF), both base64, and the picture's size. The add-in shows the picture at that size and lowers it by
-    /// `depthPt` so the equation's baseline sits on the text's.
-    #[serde(rename_all = "camelCase")]
-    MathTypeEdited {
-        object: String,
-        picture: String,
-        width_pt: f64,
-        height_pt: f64,
-        depth_pt: f64,
-        /// The size the user chose in the editor, in points (the equation's full size).
-        font_size_pt: f64,
+    /// The formula the user inserted in the editor, at the size chosen there.
+    FormulaEdited {
+        formula: Formula,
     },
     /// The answer to `convertEquations`.
     EquationsConverted {

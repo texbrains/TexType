@@ -115,8 +115,9 @@ internal static class EquationLayout
     }
 
     /// <summary>
-    /// A paragraph that held a MathType display equation and now holds something else: the document's body style (Normal)
-    /// instead of MathType's display style, centred without indents.
+    /// A paragraph that held a MathType display equation and now holds something else: the tabs and spaces of MathType's
+    /// layout around it removed, the document's body style (Normal) instead of MathType's display style, centred without
+    /// indents.
     /// </summary>
     public static void BodyDisplayParagraph(Range content)
     {
@@ -124,6 +125,8 @@ internal static class EquationLayout
         var format = paragraph.ParagraphFormat;
         try
         {
+            RemoveBlank(content, content.End, paragraph.End - 1);
+            RemoveBlank(content, paragraph.Start, content.Start);
             object normal = WdBuiltinStyle.wdStyleNormal;
             format.set_Style(ref normal);
         }
@@ -133,6 +136,16 @@ internal static class EquationLayout
             ComObjects.Release(paragraph);
         }
         CenterDisplayParagraph(content);
+    }
+
+    // Deletes the text between start and end when it is only tabs and spaces, and the line break Word puts between them
+    // and an equation it makes display there.
+    private static void RemoveBlank(Range story, int start, int end)
+    {
+        if (end <= start || RangeQueries.TextAt(story, start, end).Trim(' ', '\t', '\v').Length > 0) return;
+        var blank = RangeQueries.At(story, start, end);
+        try { blank.Delete(); }
+        finally { ComObjects.Release(blank); }
     }
 
     /// <summary>The caret after a display equation: the start of the next paragraph.</summary>

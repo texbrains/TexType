@@ -1,0 +1,103 @@
+//! Formulas in and out of a document, the one place for both: an equation an add-in exported read as the LaTeX the
+//! editor opens, and LaTeX made into the formula an add-in writes (`produce`). The editor's insert, the conversions,
+//! LaTeX in a document's text and the `app equation` command all make their formulas here, so the same LaTeX gives
+//! the same formula whichever command wrote it.
+
+use anyhow::{anyhow, Result};
+use convert::mathtype::equation;
+use convert::mathtype::picture::Fonts;
+use protocol::{EquationFormat, Formula};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use tauri::AppHandle;
+
+/// What to make: the LaTeX, inline or display, the size in points, the format, the document's math font (named on
+/// every run of a Word equation), and for an edited MathType equation the object it replaces (its records the edit
+/// does not change are kept).
+pub(super) struct Wanted<'a> {
+    pub latex: &'a str,
+    pub display: bool,
+    pub size_pt: f64,
+    pub format: EquationFormat,
+    pub math_font: &'a str,
+    pub original: Option<&'a [u8]>,
+}
+
+/// The formula an add-in writes for `wanted`. Waits for the render page (LaTeX to MathML).
+pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
+    let mathml = crate::render::mathml(app, wanted.latex, wanted.display)?;
+    match wanted.format {
+        EquationFormat::WordEquation => {
+            let omml = convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
+            Ok(Formula::WordEquation {
+                omml: convert::omml::insertion_omml(&omml, wanted.math_font)
+                    .map_err(|error| anyhow!(error))?,
+                font_size_pt: wanted.size_pt,
+            })
+        }
+        EquationFormat::MathType => {
+            let fonts = mathtype_fonts().map_err(|error| anyhow!(error.clone()))?;
+            let drawn = match wanted.original {
+                None => equation::new(&mathml, wanted.display, wanted.size_pt, fonts),
+                Some(original) => {
+                    equation::edited(original, &mathml, wanted.display, wanted.size_pt, fonts)
+                }
+            }
+            .map_err(|error| anyhow!(error))?;
+            Ok(Formula::MathType {
+                object: convert::base64::encode(&drawn.object),
+                picture: convert::base64::encode(&drawn.picture),
+                width_pt: drawn.width_pt,
+                height_pt: drawn.height_pt,
+                depth_pt: drawn.depth_pt,
+                font_size_pt: wanted.size_pt,
+            })
+        }
+    }
+}
+
+/// A Word equation (its range's WordOpenXML) as the LaTeX the editor opens.
+pub(super) fn equation_latex(word_open_xml: &str, display: bool) -> Result<String, String> {
+    let mathml = convert::omml::omml_to_mathml(word_open_xml, display)?;
+    convert::omml::word_equation_latex(&mathml)
+}
+
+/// The MathType object in a range's export.
+pub(super) fn mathtype_object(word_open_xml: &str) -> Result<Vec<u8>, String> {
+    let object = convert::mathtype::word::exported_object(word_open_xml)?;
+    if !convert::mathtype::word::is_mathtype(&object.prog_id) {
+        return Err(format!(
+            "the object is a {}, not a MathType equation",
+            object.prog_id
+        ));
+    }
+    Ok(object.bytes)
+}
+
+/// A MathType equation (the export of the run holding it) as the LaTeX the editor opens, and its size.
+pub(super) fn mathtype_latex(word_open_xml: &str) -> Result<(String, f64), String> {
+    let read = equation::read(&mathtype_object(word_open_xml)?)?;
+    Ok((
+        convert::omml::word_equation_latex(&read.mathml)?,
+        read.size_pt,
+    ))
+}
+
+/// MathType's fonts, measured from the bundled files (loaded once).
+fn mathtype_fonts() -> Result<&'static Fonts, &'static String> {
+    static FONTS: OnceLock<Result<Fonts, String>> = OnceLock::new();
+    FONTS
+        .get_or_init(|| Fonts::with_mathtype_fonts(&fonts_dir()))
+        .as_ref()
+}
+
+/// The bundled fonts: `resources/fonts` beside the installed program; in a development build, the repository's.
+fn fonts_dir() -> PathBuf {
+    let installed = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("resources").join("fonts")));
+    match installed {
+        Some(dir) if dir.join("index.txt").is_file() => dir,
+        _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../resources/fonts")),
+    }
+}

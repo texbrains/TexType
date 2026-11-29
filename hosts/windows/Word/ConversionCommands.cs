@@ -44,7 +44,7 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
                 ?? throw new ProtocolException($"the app answered convertEquations with {answer.GetType().Name}");
             if (converted.Length != equations.Count)
                 throw new ProtocolException($"the app converted {converted.Length} of {equations.Count} equations");
-            WriteConversions(equations, converted);
+            WriteConversions(equations, request.Equations, converted);
         });
     }
 
@@ -129,131 +129,56 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         }
     }
 
-    private void WriteConversions(List<FoundEquation> equations, Converted[] converted)
+    // Each equation's result over it, through one batch: an equation that did not convert, or whose write fails, stays
+    // as it is and is listed. An inline MathType object stays inline; LaTeX text takes the type Word gives an equation
+    // there; a MathType display equation's paragraph that gets something else gets the body style back.
+    private void WriteConversions(List<FoundEquation> equations, ConvertEquation[] requests, Converted[] converted)
     {
-        // what the writes need is read before the undo record starts
-        MathTypeLayout.Plan? first = null;
-        var plans = equations.Select((equation, index) =>
-            converted[index] is ConvertedMathType && equation.Display ? first = MathTypeLayout.Read(equation.Range, first) : null).ToList();
-        var failures = new List<string>();
-        var written = 0;
-        using (new DocumentWrite(word, Texts.UndoConvert, equations[0].Range))
+        using var batch = new FormulaBatch(word, Texts.UndoConvert);
+        for (var index = 0; index < equations.Count; index++)
         {
-            for (var index = equations.Count - 1; index >= 0; index--)
+            var (equation, result) = (equations[index], converted[index]);
+            if (result is ConversionFailed failed)
             {
-                var (equation, result) = (equations[index], converted[index]);
-                if (result is ConversionFailed failed)
-                {
-                    failures.Add(failed.Message);
-                    continue;
-                }
-                var target = equation.Display ? equation.DisplayContent() : equation.Range.Duplicate;
-                try
-                {
-                    WriteOne(target, result, equation.Display, equation.Format == EquationFormat.MathType, plans[index]);
-                    written++;
-                }
-                finally
-                {
-                    ComObjects.Release(target);
-                }
+                batch.Skip(failed.Message);
+                continue;
             }
+            var fromMathType = equation.Format == EquationFormat.MathType;
+            var shape = equation.Display ? Shape.Display : fromMathType ? Shape.Inline : Shape.Auto;
+            batch.Add(equation.Range.Duplicate, Item(result), new Placement(shape, leavesMathTypeDisplay: equation.Display && fromMathType),
+                originalPackage: requests[index].WordOpenXml);
         }
-        Feedback.Summary(word, written, failures);
+        batch.Run();
     }
 
-    // One equation's result over its range. A display MathType paragraph that becomes something else gets the
-    // document's body style back, centred as a display equation's paragraph.
-    private static void WriteOne(Range target, Converted result, bool display, bool fromMathType, MathTypeLayout.Plan? plan)
+    private static WriteItem Item(Converted result) => result switch
     {
-        Range? written = null;
-        try
-        {
-            switch (result)
-            {
-                case ConvertedLatex latex:
-                    written = WriteText(target, latex.Text);
-                    break;
-                case ConvertedWordEquation equation:
-                    // an inline MathType object stays inline; LaTeX text takes the type Word gives an equation there
-                    written = EquationWriter.Write(target, EquationXml.Parse(equation.Omml),
-                        display ? WdOMathType.wdOMathDisplay : fromMathType ? WdOMathType.wdOMathInline : null);
-                    EquationLayout.ApplySize(written, equation.FontSizePt);
-                    break;
-                case ConvertedMathType mathType:
-                    written = MathTypeWriter.Write(target, mathType.AsEdited(), plan);
-                    break;
-                default:
-                    throw new ProtocolException($"the app's result is {result.GetType().Name}");
-            }
-            if (display && fromMathType && result is not ConvertedMathType) EquationLayout.BodyDisplayParagraph(written);
-            else if (display && result is ConvertedWordEquation) EquationLayout.CenterDisplayParagraph(written);
-        }
-        finally
-        {
-            ComObjects.Release(written);
-        }
-    }
+        ConvertedFormula formula => WriteItem.Of(formula.Formula),
+        ConvertedLatex latex => new TextItem(latex.Text),
+        _ => throw new ProtocolException($"the app's result is {result.GetType().Name}"),
+    };
 
-    // Plain text in an equation's place, imported as the equation was (setting the range's text would leave it inside
-    // the math zone, as math). Returns the text's range.
-    private static Range WriteText(Range target, string text)
-    {
-        var start = target.Start;
-        using var pending = XmlImport.ReplaceRange(target, EquationXml.SingleTextPackage(text));
-        var range = RangeQueries.At(target, start, start + text.Length);
-        if (range.Text != text)
-            throw new InvalidOperationException("Word did not write the LaTeX text where the equation was.");
-        XmlImport.Finish(range, pending);
-        return range;
-    }
-
+    // The formulas found in the paragraphs' text over their LaTeX, through one batch; a display formula in running text
+    // gets a paragraph of its own. One that did not convert, or whose write fails, stays as text and is listed.
     private void WriteLatex(List<LatexParagraph> paragraphs, FoundLatex[][] found)
     {
-        var spans = new List<(LatexSpan Span, FoundLatex Found, MathTypeLayout.Plan? Plan)>();
-        var failures = new List<string>();
-        MathTypeLayout.Plan? first = null;
-        try
+        using var batch = new FormulaBatch(word, Texts.UndoLatexToEquations);
+        for (var index = 0; index < paragraphs.Count; index++)
         {
-            for (var index = 0; index < paragraphs.Count; index++)
+            foreach (var formula in found[index])
             {
-                foreach (var formula in found[index])
+                if (formula.Result is ConversionFailed failed)
                 {
-                    if (formula.Result is ConversionFailed failed)
-                    {
-                        failures.Add($"{formula.Source}: {failed.Message}");
-                        continue;
-                    }
-                    var span = paragraphs[index].Locate(formula);
-                    if (span is null) continue;
-                    var plan = formula.Result is ConvertedMathType && formula.Display ? first = MathTypeLayout.Read(span.Range, first) : null;
-                    spans.Add((span, formula, plan));
+                    batch.Skip($"{formula.Source}: {failed.Message}");
+                    continue;
                 }
+                using var span = paragraphs[index].Locate(formula);
+                if (span is null) continue;
+                var placement = new Placement(formula.Display ? Shape.Display : Shape.Auto,
+                    ownParagraph: formula.Display && !span.AloneInParagraph);
+                batch.Add(span.Range.Duplicate, Item(formula.Result), placement, label: formula.Source);
             }
-            if (spans.Count == 0)
-            {
-                Feedback.Summary(word, 0, failures, Texts.NoLatexFound);
-                return;
-            }
-            using (new DocumentWrite(word, Texts.UndoLatexToEquations, spans[0].Span.Range))
-            {
-                for (var index = spans.Count - 1; index >= 0; index--)
-                {
-                    var (span, formula, plan) = spans[index];
-                    if (formula.Display && !span.AloneInParagraph)
-                    {
-                        // a display formula in running text gets a paragraph of its own
-                        span.Range.Text = string.Empty;
-                        EquationLayout.IsolateDisplayParagraph(span.Range);
-                    }
-                    WriteOne(span.Range, formula.Result, formula.Display, fromMathType: false, plan);
-                }
-            }
-            Feedback.Summary(word, spans.Count, failures);
         }
-        finally
-        {
-            spans.ForEach(span => span.Span.Dispose());
-        }
+        batch.Run(Texts.NoLatexFound);
     }
 }

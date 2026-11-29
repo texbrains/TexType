@@ -47,15 +47,13 @@ internal sealed class ExistingMathType : IEquationEdit
         }
     }
 
-    public void Apply(ResponseBody edited)
+    public void Apply(Formula formula)
     {
-        if (edited is not MathTypeEdited mathType)
-            throw new ProtocolException($"the app answered a MathType edit with {edited.GetType().Name}");
+        if (formula is not MathTypeFormula)
+            throw new ProtocolException($"the app answered a MathType edit with a {formula.GetType().Name}");
         EnsureStillThere();
-        using var write = new DocumentWrite(word, Texts.UndoEditEquation, range);
-        var replaced = MathTypeWriter.Write(range, mathType, display: null);
-        try { replaced.Select(); }
-        finally { ComObjects.Release(replaced); }
+        FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
+            new Placement(Shape.Keep, caret: CaretPlace.OnFormula));
     }
 
     public void Dispose() => ComObjects.Release(range);

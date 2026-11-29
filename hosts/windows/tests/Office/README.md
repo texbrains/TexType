@@ -33,7 +33,7 @@ host and the editor. It stops at the first failure and ends with `RESULT: PASSED
 | `edge` | inside a hyperlink (insert and edit), at the start of its text and in front of it, inside a content control, a fraction and a join in its numerator, with Track Changes on |
 | `source` | the LaTeX source view's completion and command colours; an unknown command keeps the window open with the reason |
 | `file-undo` | an equation written in the file, edited and undone |
-| `convert` | Word only: LaTeX in the text to Word equations (a display formula in running text gets its own paragraph) and, with MathType chosen, to MathType objects; the whole document to MathType, back to Word equations and to LaTeX; the selection to LaTeX and back |
+| `convert` | Word only: LaTeX in the text to Word equations (a display formula in running text gets its own paragraph) and, with MathType chosen, to MathType objects; the whole document to MathType, back to Word equations and to LaTeX; the selection to LaTeX and back; formulas failing in the middle of a batch (one the app cannot convert, one in a locked content control) are listed and stay, the others are written, one Undo |
 | `mathtype` | Word only: the Ribbon's "Insert as" menu, an inline and a display MathType object (lowered onto the baseline; the display one in an MTDisplayEquation paragraph after a tab), edits of both, save and reopen, Word equations again after switching back |
 
 Every insert, edit and conversion in `inserts`, `edge`, `mathtype` and `convert` is followed by one Undo, which must give back exactly the
