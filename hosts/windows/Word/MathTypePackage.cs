@@ -24,7 +24,7 @@ internal static class MathTypePackage
     /// The package for the app's answer; <paramref name="displayTab"/> puts a tab before the object (a display equation
     /// on MathType's centre tab).
     /// </summary>
-    public static XDocument Build(MathTypeEdited edited, bool displayTab)
+    public static XDocument Build(MathTypeFormula edited, bool displayTab)
     {
         var objectBytes = Decode(edited.Object, "object");
         var picture = Decode(edited.Picture, "picture");

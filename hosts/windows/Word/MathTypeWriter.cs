@@ -16,7 +16,7 @@ internal static class MathTypeWriter
     /// Writes the app's object over <paramref name="at"/>; with <paramref name="display"/> as a new display equation in
     /// the empty paragraph there. Returns the object's range.
     /// </summary>
-    public static Range Write(Range at, MathTypeEdited edited, MathTypeLayout.Plan? display)
+    public static Range Write(Range at, MathTypeFormula edited, MathTypeLayout.Plan? display)
     {
         var start = at.Start;
         using var pending = XmlImport.ReplaceRange(at, MathTypePackage.Build(edited, displayTab: display is not null));

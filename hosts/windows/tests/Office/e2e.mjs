@@ -514,7 +514,7 @@ async function mathtype() {
 
 // The conversion commands: LaTeX in the text to equations (the whole document in both formats, and the selection), the
 // document's equations to MathType, to Word equations and to LaTeX, and the selection's to LaTeX; each with one Undo
-// and one Redo. Word only for now.
+// and one Redo; last, formulas that fail in the middle of a batch. Word only for now.
 async function convert() {
   if (WPS) throw new Error("the convert mode runs in Word");
   const menu = (prefix, item) => ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
@@ -565,6 +565,7 @@ async function convert() {
   r = await command("all to Word equations", all("全部转为 Word 公式"), true);
   check(r.s.o.length === 0 && r.s.e.length === 4 && r.s.e.filter((x) => x[1]).length === 2, "back to four Word equations, two display");
   check(r.s.e[2][0] === "c=d" || r.s.e.some((x) => x[0] === "c=d"), "c=d came back as itself");
+  check(!r.s.p.some((p) => /[\t\v]/.test(p)), "nothing of MathType's display layout (tab, line break) is left");
   await undoRedo("all to Word equations", r);
 
   log(await word("select-paragraph", { Index: 1 }));
@@ -587,6 +588,29 @@ async function convert() {
   check(r.s.o.length === 4 && r.s.e.length === 0, "with MathType chosen, LaTeX became four MathType objects");
   await undoRedo("LaTeX to MathType", r);
   await format("Word 公式");
+
+  // formulas that fail in the middle of a batch: one the app cannot convert (before any write) and one Word refuses to
+  // write (in a locked content control); the others are written, the failed ones stay as they were and are listed,
+  // and one Undo takes the command back
+  log(await word("set-text", { Name: "Good $a$ bad $\\nosuchcommand$ then $b$.\nLocked $c$ here and $d$." }));
+  log(await word("lock-text", { Name: "$c$" }));
+  log(await word("caret-last"));
+  const before = await snapshot();
+  log(await latex("全部 LaTeX 转公式")());
+  await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+  // the summary is a message box on Word's thread: read and closed before the document is read
+  const summary = await waitFor("summary", async () => (await popupList()).find((p) => /没有转换/.test(p.text)), 30000);
+  log("summary:", summary.text);
+  check(/nosuchcommand/.test(summary.text) && /\$c\$/.test(summary.text), "the summary lists the formula the app refused and the one Word refused");
+  log(JSON.stringify(await popupList("确定")));
+  await sleep(1200);
+  const after = await snapshot();
+  const s = JSON.parse(after);
+  log("failures in the middle:", after);
+  check(s.e.length === 3, "a, b and d became equations");
+  check(s.p[0].includes("$\\nosuchcommand$") && s.p[1].includes("$c$"), "the two failed formulas stay as their LaTeX");
+  log(await word("undo"));
+  check((await snapshot()) === before, "failures in the middle: one undo restores the document exactly");
   log(await word("save"));
   log("final", JSON.stringify(await state()));
 }

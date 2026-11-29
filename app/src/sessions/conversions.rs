@@ -4,10 +4,10 @@
 //! it in the editor and inserting it, whatever format it came from. One equation that does not convert is reported
 //! and left as it is; the others are converted.
 
-use super::{equation_latex, equation_omml, mathtype_fonts, mathtype_latex, read_settings};
+use super::formulas::{equation_latex, mathtype_latex, produce, Wanted};
+use super::read_settings;
 use anyhow::{anyhow, Result};
 use convert::latex_text;
-use convert::mathtype::equation;
 use protocol::{
     ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, ErrorCode,
     FoundLatex, LatexToEquations, ResponseBody,
@@ -107,28 +107,25 @@ fn written(
     target: ConvertTarget,
     math_font: &str,
 ) -> Result<Converted> {
-    Ok(match target {
-        ConvertTarget::Latex => Converted::Latex {
-            text: latex_text::written(latex, display),
-        },
-        ConvertTarget::WordEquation => Converted::WordEquation {
-            omml: equation_omml(app, latex, display, math_font)?,
-            font_size_pt: size_pt,
-        },
-        ConvertTarget::MathType => {
-            let mathml = crate::render::mathml(app, latex, display)?;
-            let fonts = mathtype_fonts().map_err(|error| anyhow!(error.clone()))?;
-            let drawn =
-                equation::new(&mathml, display, size_pt, fonts).map_err(|error| anyhow!(error))?;
-            Converted::MathType {
-                object: convert::base64::encode(&drawn.object),
-                picture: convert::base64::encode(&drawn.picture),
-                width_pt: drawn.width_pt,
-                height_pt: drawn.height_pt,
-                depth_pt: drawn.depth_pt,
-                font_size_pt: size_pt,
-            }
+    let format = match target {
+        ConvertTarget::Latex => {
+            return Ok(Converted::Latex {
+                text: latex_text::written(latex, display),
+            })
         }
+        ConvertTarget::WordEquation => EquationFormat::WordEquation,
+        ConvertTarget::MathType => EquationFormat::MathType,
+    };
+    let wanted = Wanted {
+        latex,
+        display,
+        size_pt,
+        format,
+        math_font,
+        original: None,
+    };
+    Ok(Converted::Formula {
+        formula: produce(app, &wanted)?,
     })
 }
 

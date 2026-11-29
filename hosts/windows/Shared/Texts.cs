@@ -58,6 +58,7 @@ public static class Texts
     public static string NothingToConvert => Pick("没有需要转换的公式。", "There is no equation to convert.");
     public static string NoLatexFound => Pick("没有找到 LaTeX 代码。", "No LaTeX code was found.");
     public static string ConvertedCount(int count) => Pick($"已转换 {count} 个公式。", $"{count} equation(s) converted.");
+    public static string BatchStopped => Pick("一个公式无法恢复原样，已停止，其余公式没有处理（撤销可还原全部）。", "A formula could not be put back as it was, so the rest were not processed (Undo restores everything).");
     public static string NotConverted(int count) => Pick($"{count} 个公式没有转换：", $"{count} equation(s) not converted:");
     public static string Failed(string reason) => Pick($"TexType：{reason}", $"TexType: {reason}");
 }

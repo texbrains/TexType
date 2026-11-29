@@ -46,8 +46,9 @@ Check("responses", bytes => JsonSerializer.SerializeToUtf8Bytes(Protocol.DecodeR
 // A response that leaves out a field or has null where the protocol has none is refused.
 foreach (var broken in new[]
 {
-    """{"id":4,"body":{"type":"equationEdited","fontSizePt":12.0}}""",
-    """{"id":4,"body":{"type":"equationEdited","omml":null,"fontSizePt":12.0}}""",
+    """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","fontSizePt":12.0}}}""",
+    """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","omml":null,"fontSizePt":12.0}}}""",
+    """{"id":4,"body":{"type":"formulaEdited","formula":null}}""",
     """{"id":4,"body":{"type":"formatDisk"}}""",
 })
 {

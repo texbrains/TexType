@@ -53,25 +53,13 @@ internal sealed class ExistingEquation : IEquationEdit
         }
     }
 
-    public void Apply(ResponseBody answer)
+    public void Apply(Formula formula)
     {
-        if (answer is not EquationEdited edited)
-            throw new ProtocolException($"the app answered a Word equation edit with {answer.GetType().Name}");
-        var equation = EquationXml.Parse(edited.Omml);
+        if (formula is not WordEquationFormula)
+            throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
-        using var write = new DocumentWrite(word, Texts.UndoEditEquation, range);
-        var replaced = EquationWriter.Write(
-            range, equation, display ? WdOMathType.wdOMathDisplay : WdOMathType.wdOMathInline);
-        try
-        {
-            EquationLayout.ApplySize(replaced, edited.FontSizePt);
-            if (display) EquationLayout.CenterDisplayParagraph(replaced);
-            replaced.Select();
-        }
-        finally
-        {
-            ComObjects.Release(replaced);
-        }
+        FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
+            new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula));
     }
 
     public void Dispose() => ComObjects.Release(range);
