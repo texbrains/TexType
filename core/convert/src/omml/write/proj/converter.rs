@@ -1,8 +1,8 @@
 //! Port of the WordOmmlFromMathMl.cs passes that run after the MathML
 //! preparation (s01..s12) in TransformMathMlToOmml, plus
 //! ReplaceExtendedIntegralsWithOfficePlaceholders (whose n-ary list feeds
-//! RestoreExtendedIntegralCharacters), IsBlockMathMl and
-//! BuildWordNativeNumberedOmml (WordOmmlEquationNumbers.cs).
+//! RestoreExtendedIntegralCharacters), IsBlockMathMl and the numbered host of
+//! BuildWordNativeNumberedOmml (WordOmmlEquationNumbers.cs; TexType's number is `numbered`).
 //!
 //! Each pass parses its input like the C# does (XDocument.Parse(...,
 //! LoadOptions.PreserveWhitespace) unless noted) and serializes with
@@ -26,10 +26,6 @@ pub const EXTENDED_INTEGRAL_CHARACTERS: &str = "∯∰∱∲∳⨋⨌⨍⨎⨏�
 
 fn invalid_data(message: &str) -> String {
     format!("InvalidDataException: {message}")
-}
-
-fn argument_error(message: &str, parameter: &str) -> String {
-    format!("ArgumentException: {message} (Parameter '{parameter}')")
 }
 
 /// A one-UTF-16-unit string whose unit is in `set` (`s.Length == 1 &&
@@ -873,153 +869,7 @@ pub fn finish_omml(
     normalize_generated_omml_argument_order(&omml)
 }
 
-// ---- BuildWordNativeNumberedOmml ---------------------------------------------------------------------
-
-fn has_field_control_character(value: &str) -> bool {
-    value
-        .chars()
-        .any(|c| matches!(c, '\r' | '\n' | '\u{0013}' | '\u{0014}' | '\u{0015}'))
-}
-
-/// BuildWordNativeNumberedOmml: the Word-native `#(SEQ)` equation-number
-/// host around a semantic OMML equation (no number bookmark).
-pub fn build_word_native_numbered_omml(
-    semantic_omml: &str,
-    sequence_name: &str,
-    restart_heading_level: u32,
-    heading_separator: &str,
-    initial_sequence_result: &str,
-    literal_heading_prefix: Option<&str>,
-    restart_sequence_value: Option<u32>,
-) -> Result<String, String> {
-    if is_null_or_white_space(semantic_omml) {
-        return Err(argument_error(
-            "The semantic OMML payload must not be empty.",
-            "semanticOmml",
-        ));
-    }
-    if is_null_or_white_space(sequence_name)
-        || len16(sequence_name) > 80
-        || has_field_control_character(sequence_name)
-    {
-        return Err(argument_error(
-            "The Word SEQ identifier is invalid.",
-            "sequenceName",
-        ));
-    }
-    if sequence_name.contains('"') || sequence_name.contains('\\') {
-        return Err(argument_error(
-            "The Word SEQ identifier contains field-syntax characters.",
-            "sequenceName",
-        ));
-    }
-    let sequence_token = if sequence_name.chars().any(is_white_space) {
-        format!("\"{sequence_name}\"")
-    } else {
-        sequence_name.to_string()
-    };
-    if restart_heading_level > 9 {
-        return Err("ArgumentOutOfRangeException: restartHeadingLevel".to_string());
-    }
-    if is_null_or_white_space(initial_sequence_result)
-        || has_field_control_character(initial_sequence_result)
-    {
-        return Err(argument_error(
-            "The initial SEQ result is invalid.",
-            "initialSequenceResult",
-        ));
-    }
-    if has_field_control_character(heading_separator) {
-        return Err(argument_error(
-            "The heading separator contains an invalid Word field-control character.",
-            "headingSeparator",
-        ));
-    }
-    if let Some(prefix) = literal_heading_prefix {
-        if restart_heading_level == 0
-            || is_null_or_white_space(prefix)
-            || len16(prefix) > 80
-            || prefix
-                .encode_utf16()
-                .any(|unit| unit < 0x20 || (0x7F..=0x9F).contains(&unit))
-        {
-            return Err(argument_error(
-                "A literal chapter prefix requires a valid heading scope and plain text.",
-                "literalHeadingPrefix",
-            ));
-        }
-    }
-
-    numbered_host(semantic_omml, |builder| {
-        let mut number_nodes: Vec<NodeId> = Vec::new();
-        styleref_number(
-            builder,
-            &mut number_nodes,
-            &sequence_token,
-            restart_heading_level,
-            heading_separator,
-            initial_sequence_result,
-            literal_heading_prefix,
-            restart_sequence_value,
-        )?;
-        Ok(number_nodes)
-    })
-}
-
-// The number of BuildWordNativeNumberedOmml: the heading's number (STYLEREF, or literal text) and the SEQ field.
-#[allow(clippy::too_many_arguments)]
-fn styleref_number(
-    builder: &mut NumberedBuilder,
-    number_nodes: &mut Vec<NodeId>,
-    sequence_token: &str,
-    restart_heading_level: u32,
-    heading_separator: &str,
-    initial_sequence_result: &str,
-    literal_heading_prefix: Option<&str>,
-    restart_sequence_value: Option<u32>,
-) -> Result<(), String> {
-    if restart_heading_level > 0 {
-        // STYLEREF reads an automatic paragraph number, not a number typed
-        // into heading text. Preserve a literal heading as native text.
-        match literal_heading_prefix {
-            None => {
-                let instruction = format!(" STYLEREF {restart_heading_level} \\w \\* MERGEFORMAT ");
-                number_nodes.extend(builder.native_field(&instruction, "1"));
-            }
-            Some(prefix) => {
-                let prefix_run = builder.text_run(prefix);
-                let normal = builder.math_element("nor");
-                let properties = builder.math_element("rPr");
-                builder.doc.append(properties, normal);
-                builder.doc.add_first(prefix_run, properties);
-                number_nodes.push(prefix_run);
-            }
-        }
-        if !heading_separator.is_empty() {
-            // A numbering delimiter is literal text, not a mathematical operator.
-            let separator_run = builder.text_run(heading_separator);
-            let normal = builder.math_element("nor");
-            let properties = builder.math_element("rPr");
-            builder.doc.append(properties, normal);
-            builder.doc.add_first(separator_run, properties);
-            number_nodes.push(separator_run);
-        }
-    }
-
-    if restart_sequence_value.is_some_and(|value| value < 1) {
-        return Err("ArgumentOutOfRangeException: restartSequenceValue".to_string());
-    }
-    let mut sequence_switch = String::new();
-    if let Some(value) = restart_sequence_value {
-        sequence_switch.push_str(&format!(" \\r {value}"));
-    }
-    if restart_heading_level > 0 {
-        sequence_switch.push_str(&format!(" \\s {restart_heading_level}"));
-    }
-    let instruction = format!(" SEQ {sequence_token}{sequence_switch} \\* ARABIC \\* MERGEFORMAT ");
-    number_nodes.extend(builder.native_field(&instruction, initial_sequence_result));
-    Ok(())
-}
+// ---- Numbered host (WordOmmlEquationNumbers.BuildWordNativeNumberedOmml) --------------------------------
 
 /// The Word-native numbered host around a semantic OMML equation: the formula, "#" and, in brackets, the number nodes
 /// `number` makes, in an equation array (maxDist 1). Shared by every numbered form.

@@ -27,6 +27,9 @@ pub enum RequestBody {
     EditEquation(EditEquation),
     /// Sets the format new Word and WPS Writer equations are inserted in. Answered with the settings.
     SetInsertFormat { format: EquationFormat },
+    /// Remembers the equation number format the user chose last: a document without numbers starts with it. Answered
+    /// with the settings.
+    SetNumberFormat { format: NumberFormat },
     /// Converts equations of a document to another format: answered with `equationsConverted`, one result per
     /// equation, in order.
     ConvertEquations(ConvertEquations),

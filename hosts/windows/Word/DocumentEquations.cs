@@ -6,21 +6,31 @@ using TexType.Shared;
 
 namespace TexType.Word;
 
-/// <summary>An equation found in a range: its range (Word moves it along with edits elsewhere), format and type.</summary>
+/// <summary>
+/// An equation found in a range: its range (Word moves it along with edits elsewhere), format, type, and its text when
+/// it was found (a command that waits for the app writes only over an equation that has not changed meanwhile).
+/// </summary>
 internal sealed class FoundEquation(Range range, EquationFormat format, bool display) : IDisposable
 {
+    private readonly string text = range.Text ?? string.Empty;
+
     public Range Range { get; } = range;
     public EquationFormat Format { get; } = format;
     public bool Display { get; } = display;
 
+    /// <summary>The user deleted or changed the equation since it was found.</summary>
+    public bool Changed => (Range.Text ?? string.Empty) != text;
+
+    /// <summary>The equation's export (read now, before any write): what is put back if its write fails.</summary>
+    public string Export() => Format == EquationFormat.WordEquation ? ExistingEquation.Export(Range) : Range.WordOpenXML;
+
     /// <summary>
-    /// What the app needs to convert it: its export (read now, before any write) and its size; <paramref name="number"/>
-    /// for a numbered equation that becomes a Word equation.
+    /// What the app needs to convert it, from its <paramref name="export"/>, and its size; <paramref name="number"/> for a
+    /// numbered equation that becomes a Word equation.
     /// </summary>
-    public ConvertEquation Request(EquationNumbering? number = null) =>
-        Format == EquationFormat.WordEquation
-            ? new ConvertEquation(ExistingEquation.Export(Range), Format, Display, EquationLayout.EquationSize(Range), number)
-            : new ConvertEquation(Range.WordOpenXML, Format, Display, 12, number);
+    public ConvertEquation Request(string export, EquationNumbering? number) =>
+        new(EquationXml.ForApp(export), Format, Display,
+            Format == EquationFormat.WordEquation ? EquationLayout.EquationSize(Range) : 12, number);
 
     public void Dispose() => ComObjects.Release(Range);
 }

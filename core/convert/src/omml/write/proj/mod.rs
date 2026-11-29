@@ -1,6 +1,6 @@
 //! MathML -> Word OMML writer, ported byte-exact from the Windows add-in's
 //! WordOmmlConverter.TransformMathMlToOmml (everything after the MathML
-//! preparation passes s01..s12) and WordOmmlEquationNumbers.BuildWordNativeNumberedOmml:
+//! preparation passes s01..s12), with the numbered host of WordOmmlEquationNumbers (TexType's number: `numbered`):
 //!
 //! ```text
 //! projection = MathMlOmmlProjection.Project(m)          -> project
@@ -66,29 +66,6 @@ pub fn finish_omml(
     is_block: bool,
 ) -> Result<String, String> {
     converter::finish_omml(projection, prepared_mathml, nary_characters, is_block)
-}
-
-/// WordOmmlEquationNumbers.BuildWordNativeNumberedOmml(semanticOmml, sequenceName,
-/// numberBookmarkName: null, restartHeadingLevel, headingSeparator,
-/// initialSequenceResult, literalHeadingPrefix, restartSequenceValue).
-pub fn build_word_native_numbered_omml(
-    semantic_omml: &str,
-    sequence_name: &str,
-    restart_heading_level: u32,
-    heading_separator: &str,
-    initial_sequence_result: &str,
-    literal_heading_prefix: Option<&str>,
-    restart_sequence_value: Option<u32>,
-) -> Result<String, String> {
-    converter::build_word_native_numbered_omml(
-        semantic_omml,
-        sequence_name,
-        restart_heading_level,
-        heading_separator,
-        initial_sequence_result,
-        literal_heading_prefix,
-        restart_sequence_value,
-    )
 }
 
 /// WordOmmlDocuments.ApplyExplicitTransferMathFont(omml, mathFontName).

@@ -83,6 +83,25 @@ internal static class EquationXml
         ?? throw new InvalidDataException("The package has no document part.");
 
     /// <summary>
+    /// The parts of a range's export the app reads: the document, its relationships, embedded objects and pictures.
+    /// Word's export also carries the styles, theme, settings and notes (about 50 KB per equation, Word 16, measured),
+    /// which would take a whole document's request past the message limit at a few hundred equations.
+    /// </summary>
+    public static string ForApp(string wordOpenXml)
+    {
+        var package = ParsePackage(wordOpenXml);
+        package.Root?.Elements(Package + "part")
+            .Where(part => !ReadByApp((string?)part.Attribute(Package + "name") ?? string.Empty))
+            .Remove();
+        return Write(package);
+    }
+
+    private static bool ReadByApp(string part) =>
+        part is "/_rels/.rels" or "/word/document.xml" or "/word/_rels/document.xml.rels"
+        || part.StartsWith("/word/embeddings/", StringComparison.Ordinal)
+        || part.StartsWith("/word/media/", StringComparison.Ordinal);
+
+    /// <summary>
     /// A package holding one paragraph with <paramref name="equation"/>, followed by <paramref name="trailingText"/>
     /// when there is one. The smallest package Word imports an equation from: the document part with an empty
     /// relationship part (a settings part would need the whole set of styles, theme and fonts in Word 2019/2021).

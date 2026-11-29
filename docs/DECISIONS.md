@@ -42,7 +42,8 @@ relied on. A proposal becomes a decision only when the owner says yes; it then k
 | 2026-11-28 | A display formula inside a table cell is never numbered: numbering all skips it, LaTeX to formulas writes it unnumbered, and the summary says how many were skipped (as VisualTeX). The centre and number tab stops of every other display formula come from the column the line is in (VisualTeX's rule: table cell, single column, equal columns, else the column under the paragraph). |
 | 2026-11-28 | Newspaper columns of different widths get no special handling: Word's own numbered equation keeps Word's layout there, and a tab-laid display equation takes the narrowest column's width (no layout query). |
 | 2026-11-28 | Numbering has one ribbon group, 编号: large buttons 编号公式 (a new numbered display formula in the "Insert as" format), 插入引用 and 更新编号, and a menu 编号 with numbering the selection or the document, removing a number, the five formats and the chapter / section breaks. The editor window has no numbering control: it edits the formula only, and a numbered formula keeps its number. |
-| 2026-11-28 | Reference targets are bookmarks named `TexTypeEq_...`; the document's equation number format is the document variable `TexTypeNumberFormat` (both in `product.toml`). |
+| 2026-11-28 | Reference targets are bookmarks named `TexTypeEq_...` (in `product.toml`). |
+| 2026-11-29 | The document's equation number format is kept only in MathType's custom document property `MTEquationNumber2` (no product document variable: it only duplicated the property). Word-equation numbers and MathType numbers count separately (their own series), by design. A document without numbers starts with the format the user chose last in the numbering menu (remembered in the settings). MathType number formats other than the five are not read or kept. |
 
 ## Earlier proposals, decided by the owner on 2026-11-24
 

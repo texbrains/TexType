@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
+using static TexType.Word.FieldRuns;
 
 namespace TexType.Word;
 
@@ -121,10 +122,4 @@ internal static class MathTypeNumber
         new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "noProof")), new XElement(W + "instrText", "1")),
         FieldChar("end"),
     ];
-
-    private static XElement FieldChar(string kind) =>
-        new(W + "r", new XElement(W + "fldChar", new XAttribute(W + "fldCharType", kind)));
-
-    private static XElement Instruction(string text) =>
-        new(W + "r", new XElement(W + "instrText", new XAttribute(XNamespace.Xml + "space", "preserve"), text));
 }

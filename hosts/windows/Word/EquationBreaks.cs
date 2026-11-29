@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
+using static TexType.Word.FieldRuns;
 
 namespace TexType.Word;
 
@@ -52,8 +54,9 @@ internal static class EquationBreaks
         return missing.Count;
     }
 
-    // After every break without a Word-series field (MathType's own break): the reset ours have, restarting; Retarget
-    // then sets it as the format needs.
+    // After every break without a field of the Word-equation series (MathType's own break, or one made when the
+    // document's Word equations counted in another series, such as Word's caption label in another language): the reset
+    // ours have, restarting; Retarget then sets it as the format needs.
     private static int AddSeriesResets(Document document, string series)
     {
         var ends = new List<int>();
@@ -71,7 +74,7 @@ internal static class EquationBreaks
                     var paragraph = RangeQueries.ParagraphOf(code);
                     try
                     {
-                        if (DocumentNumbering.SeriesIn(paragraph) is null) ends.Add(code.End + 1);
+                        if (!DocumentNumbering.SeriesNames(paragraph).Contains(series)) ends.Add(code.End + 1);
                     }
                     finally
                     {
@@ -209,20 +212,35 @@ internal static class EquationBreaks
         }
         var firstChapter = paragraphs.FindIndex(p => p.Level == WdOutlineLevel.wdOutlineLevel1);
         var firstChapterStart = firstChapter < 0 ? int.MaxValue : paragraphs[firstChapter].Start;
-        if (!breaks.Any(start => start < firstChapterStart)) missing.Add((0, Kind.Start));
+        // a break in the first heading's paragraph or before it starts chapter 1
+        if (!breaks.Any(start => start <= firstChapterStart)) missing.Add((0, Kind.Start));
+        // A heading's break may be in the paragraph after it (TexType's place), in the heading's own paragraph (MathType's
+        // Insert Next Chapter at the caret) or in the paragraph before it (the user's break command on the heading). Each
+        // break counts for one heading only: an empty chapter's break after its heading is not the next one's.
+        var used = new HashSet<int>();
+        bool HasBreak(int index)
+        {
+            foreach (var near in new[] { index + 1, index, index - 1 })
+            {
+                if (near < 0 || near >= paragraphs.Count || !breaks.Contains(paragraphs[near].Start)
+                    || !used.Add(paragraphs[near].Start)) continue;
+                return true;
+            }
+            return false;
+        }
         var sectionSeen = false;
         for (var index = 0; index < paragraphs.Count; index++)
         {
             var (_, end, level) = paragraphs[index];
-            var followedByBreak = index + 1 < paragraphs.Count && breaks.Contains(paragraphs[index + 1].Start);
             if (level == WdOutlineLevel.wdOutlineLevel1)
             {
                 sectionSeen = false;
-                if (index != firstChapter && !followedByBreak) missing.Add((end, Kind.Chapter));
+                if (index == firstChapter) used.Add(paragraphs[index].Start);
+                else if (!HasBreak(index)) missing.Add((end, Kind.Chapter));
             }
             else if (level == WdOutlineLevel.wdOutlineLevel2 && sections)
             {
-                if (sectionSeen && !followedByBreak) missing.Add((end, Kind.Section));
+                if (sectionSeen && !HasBreak(index)) missing.Add((end, Kind.Section));
                 sectionSeen = true;
             }
         }
@@ -276,7 +294,7 @@ internal static class EquationBreaks
                 style = styles[ref name];
                 return;
             }
-            catch (Exception)
+            catch (COMException)
             {
                 // the document has none yet
             }
@@ -387,10 +405,4 @@ internal static class EquationBreaks
 
     private static IEnumerable<XElement> HiddenField(string code) =>
         [FieldChar("begin"), Instruction(code), FieldChar("separate"), FieldChar("end")];
-
-    private static XElement FieldChar(string kind) =>
-        new(EquationXml.W + "r", new XElement(EquationXml.W + "fldChar", new XAttribute(EquationXml.W + "fldCharType", kind)));
-
-    private static XElement Instruction(string text) =>
-        new(EquationXml.W + "r", new XElement(EquationXml.W + "instrText", new XAttribute(XNamespace.Xml + "space", "preserve"), text));
 }

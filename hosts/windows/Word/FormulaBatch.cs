@@ -66,9 +66,6 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
         {
             entry.Plan = FormulaWriter.Prepare(entry.Target, entry.Item, entry.Placement, shared);
             shared = entry.Plan ?? shared;
-            entry.OriginalText = entry.Target.Text ?? string.Empty;
-            entry.Start = entry.Target.Start;
-            entry.Length = entry.Target.End - entry.Target.Start;
         }
         var written = 0;
         if (OfficeHost.IsWps)
@@ -122,6 +119,10 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
     // One item under the guard: (written, stop the batch).
     private (bool Done, bool Stop) Guarded(Entry entry)
     {
+        // read right before the write: the batch's before step and the later items change the text around it
+        entry.OriginalText = entry.Target.Text ?? string.Empty;
+        entry.Start = entry.Target.Start;
+        entry.Length = entry.Target.End - entry.Target.Start;
         var storyBefore = entry.Target.StoryLength;
         try
         {

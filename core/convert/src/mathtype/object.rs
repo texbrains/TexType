@@ -113,7 +113,12 @@ fn read_stream(storage: &mut CompoundFile<Cursor<Vec<u8>>>, path: &str) -> Resul
     let mut stream = storage
         .open_stream(path)
         .map_err(|error| format!("The object's {path} stream cannot be opened: {error}"))?;
-    let mut data = Vec::with_capacity(stream.len() as usize);
+    // the length is the file's claim: no stream of an object within MAX_OBJECT_BYTES is longer
+    let length = usize::try_from(stream.len()).unwrap_or(usize::MAX);
+    if length > MAX_OBJECT_BYTES {
+        return Err(format!("The object's {path} stream claims {length} bytes."));
+    }
+    let mut data = Vec::with_capacity(length);
     stream
         .read_to_end(&mut data)
         .map_err(|error| format!("The object's {path} stream cannot be read: {error}"))?;

@@ -40,12 +40,17 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         }
         ConvertEquations request;
         Numbered numbered;
+        string[] originals;
         try
         {
             numbered = ReadNumbers(equations, settings);
+            var exports = equations.Select(equation => equation.Export()).ToArray();
+            originals = equations.Select((equation, index) => numbered.Has[index] && equation.Format == EquationFormat.MathType
+                ? NumberedExport(equation.Range)
+                : exports[index]).ToArray();
             request = new ConvertEquations(
-                equations.Select((equation, index) =>
-                    equation.Request(numbered.Has[index] && target == ConvertTarget.WordEquation ? numbered.Numbering : null)).ToArray(),
+                equations.Select((equation, index) => equation.Request(exports[index],
+                    numbered.Has[index] && target == ConvertTarget.WordEquation ? numbered.Numbering : null)).ToArray(),
                 target, EquationLayout.MathFont(equations[0].Range));
         }
         catch
@@ -59,8 +64,23 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
                 ?? throw new ProtocolException($"the app answered convertEquations with {answer.GetType().Name}");
             if (converted.Length != equations.Count)
                 throw new ProtocolException($"the app converted {converted.Length} of {equations.Count} equations");
-            WriteConversions(equations, request.Equations, converted, numbered);
+            WriteConversions(equations, originals, converted, numbered);
         });
+    }
+
+    private static string NumberedExport(Range shape)
+    {
+        var range = WithNumber(shape);
+        try { return range.WordOpenXML; }
+        finally { ComObjects.Release(range); }
+    }
+
+    // A numbered MathType object with its number: the result replaces both (it brings its own number, or none).
+    private static Range WithNumber(Range shape)
+    {
+        var range = shape.Duplicate;
+        range.End = MathTypeNumber.EndOf(shape) ?? shape.End;
+        return range;
     }
 
     // Which equations are numbered display equations, with the reference bookmarks on their numbers; the document's
@@ -177,12 +197,13 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         }
     }
 
-    // Each equation's result over it, through one batch: an equation that did not convert, or whose write fails, stays
-    // as it is and is listed. An inline MathType object stays inline; LaTeX text takes the type Word gives an equation
-    // there; a MathType display equation's paragraph that gets something else gets the body style back. A numbered
-    // MathType object is replaced with its number (the result brings its own, or none); the reference bookmarks are put
-    // on the new number, the breaks the format needs placed, and every number updated.
-    private void WriteConversions(List<FoundEquation> equations, ConvertEquation[] requests, Converted[] converted, Numbered numbered)
+    // Each equation's result over it, through one batch: an equation that did not convert, that the user changed while
+    // the app worked, or whose write fails, stays as it is and is listed. An inline MathType object stays inline; LaTeX
+    // text takes the type Word gives an equation there; a MathType display equation's paragraph that gets something
+    // else gets the body style back. A numbered MathType object is replaced with its number (the result brings its own,
+    // or none); the reference bookmarks are put on the new number, the breaks the format needs placed, and every number
+    // updated, in the equations' document (not the active one: the user may have switched meanwhile).
+    private void WriteConversions(List<FoundEquation> equations, string[] originals, Converted[] converted, Numbered numbered)
     {
         using var batch = new FormulaBatch(word, Texts.UndoConvert);
         var bookmarks = new List<(List<string> Names, bool MathType)>();
@@ -194,25 +215,25 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
                 batch.Skip(failed.Message);
                 continue;
             }
+            if (equation.Changed)
+            {
+                batch.Skip(Texts.ChangedMeanwhile);
+                continue;
+            }
             var fromMathType = equation.Format == EquationFormat.MathType;
             var shape = equation.Display ? Shape.Display : fromMathType ? Shape.Inline : Shape.Auto;
-            var item = Item(result, numbered.Has[index] ? numbered.Numbering!.Format : null);
-            var target = equation.Range.Duplicate;
-            var original = requests[index].WordOpenXml;
-            if (numbered.Has[index] && fromMathType && MathTypeNumber.EndOf(equation.Range) is { } end)
-            {
-                target.End = end;
-                original = target.WordOpenXML;
-            }
+            var item = Item(result, numbered.Has[index] ? numbered.Numbering?.Format : null);
+            var target = numbered.Has[index] && fromMathType ? WithNumber(equation.Range) : equation.Range.Duplicate;
             bookmarks.Add((item is TextItem ? new List<string>() : numbered.Bookmarks[index], item is MathTypeItem));
-            batch.Add(target, item, new Placement(shape, leavesMathTypeDisplay: equation.Display && fromMathType), originalPackage: original);
+            batch.Add(target, item, new Placement(shape, leavesMathTypeDisplay: equation.Display && fromMathType),
+                originalPackage: originals[index]);
         }
         if (numbered.Numbering is not { } numbering)
         {
             batch.Run();
             return;
         }
-        var document = word.ActiveDocument;
+        var document = equations[0].Range.Document;
         try
         {
             var renames = new List<(string Old, string New)>();
@@ -246,13 +267,14 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         {
             foreach (var formula in found[index])
             {
+                // none: outside the selection, or no longer in the paragraph
+                using var span = paragraphs[index].Locate(formula);
+                if (span is null) continue;
                 if (formula.Result is ConversionFailed failed)
                 {
                     batch.Skip($"{formula.Source}: {failed.Message}");
                     continue;
                 }
-                using var span = paragraphs[index].Locate(formula);
-                if (span is null) continue;
                 var placement = new Placement(formula.Display ? Shape.Display : Shape.Auto,
                     ownParagraph: formula.Display && !span.AloneInParagraph);
                 batch.Add(span.Range.Duplicate, Item(formula.Result, null), placement, label: formula.Source);

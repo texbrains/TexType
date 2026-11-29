@@ -112,17 +112,26 @@ pub(super) fn mathtype_latex(word_open_xml: &str) -> Result<(String, f64), Strin
 fn mathtype_fonts() -> Result<&'static Fonts, &'static String> {
     static FONTS: OnceLock<Result<Fonts, String>> = OnceLock::new();
     FONTS
-        .get_or_init(|| Fonts::with_mathtype_fonts(&fonts_dir()))
+        .get_or_init(|| fonts_dir().and_then(|dir| Fonts::with_mathtype_fonts(&dir)))
         .as_ref()
 }
 
-/// The bundled fonts: `resources/fonts` beside the installed program; in a development build, the repository's.
-fn fonts_dir() -> PathBuf {
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("resources").join("fonts")));
-    match installed {
-        Some(dir) if dir.join("index.txt").is_file() => dir,
-        _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../resources/fonts")),
+/// The bundled fonts: `resources/fonts` beside the program; a development build without them there uses the
+/// repository's (a release build never names the build machine's folders).
+fn fonts_dir() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("the program's folder is unknown: {error}"))?;
+    let installed = exe
+        .parent()
+        .ok_or("the program has no folder")?
+        .join("resources")
+        .join("fonts");
+    #[cfg(debug_assertions)]
+    if !installed.join("index.txt").is_file() {
+        return Ok(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../resources/fonts"
+        )));
     }
+    Ok(installed)
 }

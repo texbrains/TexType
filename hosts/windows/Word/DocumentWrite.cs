@@ -15,6 +15,8 @@ namespace TexType.Word;
 /// rewritten with the caret inside it with its first characters emptied (WPS 12.1.0.29681).</item>
 /// <item>In WPS a failed call inside the record makes WPS roll back the whole record when it ends, so WPS paths
 /// must not call members that fail there.</item>
+/// <item>The undo record and the selection are the active window's, so the target's document is activated first:
+/// the user may have switched documents while the app worked.</item>
 /// </list>
 /// </summary>
 internal sealed class DocumentWrite : IDisposable
@@ -23,6 +25,9 @@ internal sealed class DocumentWrite : IDisposable
 
     public DocumentWrite(WordApplication word, string name, Range target)
     {
+        var document = target.Document;
+        try { document.Activate(); }
+        finally { ComObjects.Release(document); }
         target.Select();
         record = word.UndoRecord;
         record.StartCustomRecord(name);

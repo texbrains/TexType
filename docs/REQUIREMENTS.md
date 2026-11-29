@@ -64,6 +64,7 @@ the background service the add-ins talk to.
 | A9 | `core/mathcraft` is the partner's engine, unchanged. Its results are checked against the reference results of the original engine (`core/mathcraft/tests/parity.rs`). |
 | B1–B3 | `legacy-import/` (outside `core/`) is the only place that knows the old formats. Only `app/src/legacy.rs` uses it, behind an optional feature; the app is built without it on every check, so deleting it leaves everything else compiling. |
 | C1, C3, C4 | `core/convert` reads and writes MathType's equation data and keeps what it does not interpret. `hosts/windows/Word` handles MathType's own fields, bookmarks, character style and document property. |
+| A13 | `hosts/windows/Word` writes every number, break and reference as an ordinary Word field or bookmark in the form Word's and MathType's own tools write (`EquationBreaks`, `MathTypeNumber`, `EquationReferences`, `core/convert` `omml::numbered_equation`); the order follows position, so F9 and MathType's update renumber without TexType. |
 | C2 | `core/convert` draws the picture by MathType's rules and names MathType's fonts, as MathType does. Each structure is proven against genuine MathType pictures in `testing/corpus`. Structures not covered yet do not meet C2; how to handle them is open question 5. |
 | C5 | `testing/fixtures` is to hold documents made by MathType 6 and 7 (none yet); both are part of the acceptance tests (test T4). |
 | C6 | `core/convert` contains our own engine for MathType pictures. No MathType program or library is called or shipped. |

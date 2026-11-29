@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
@@ -28,7 +30,7 @@ internal sealed class ExistingEquation : IEquationEdit
     public EditEquation Request { get; }
 
     /// <summary>The equation <paramref name="selection"/> is in, or null when it is in none.</summary>
-    public static ExistingEquation? At(WordApplication word, Selection selection)
+    public static ExistingEquation? At(WordApplication word, Selection selection, NumberFormat numberFormat)
     {
         var selected = selection.Range;
         OMath? math = null;
@@ -40,7 +42,8 @@ internal sealed class ExistingEquation : IEquationEdit
             range = math.Range;
             var display = math.Type == WdOMathType.wdOMathDisplay;
             var request = new EditEquation(
-                Export(range), EquationFormat.WordEquation, display, Numbering(range), EquationLayout.MathFont(range),
+                EquationXml.ForApp(Export(range)), EquationFormat.WordEquation, display, Numbering(range, numberFormat),
+                EquationLayout.MathFont(range),
                 EquationLayout.EquationSize(range));
             var equation = new ExistingEquation(word, range, display, request);
             range = null;
@@ -73,12 +76,13 @@ internal sealed class ExistingEquation : IEquationEdit
             new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula), after: updateNumber);
     }
 
-    // A numbered equation's series and the document's number format; none for an equation without a number.
-    private static EquationNumbering? Numbering(Range equation)
+    // A numbered equation's series and the document's number format (the user's when the document has none); none for
+    // an equation without a number.
+    private static EquationNumbering? Numbering(Range equation, NumberFormat fallback)
     {
         if (!(equation.Text ?? string.Empty).Contains("#") || DocumentNumbering.SeriesIn(equation) is not { } series) return null;
         var document = equation.Document;
-        try { return new EquationNumbering(series, DocumentNumbering.Format(document, SettingsView.Default.NumberFormat)); }
+        try { return new EquationNumbering(series, DocumentNumbering.Format(document, fallback)); }
         finally { ComObjects.Release(document); }
     }
 
@@ -113,22 +117,24 @@ internal sealed class ExistingEquation : IEquationEdit
         }
     }
 
-    // How many equations of the paragraph come before the equation.
+    // How many equations of the paragraph come before the equation (as m:oMath elements of its export: Word also lists
+    // the rows of a matrix and other nested math zones, which are not counted).
     private static int EquationsBefore(Range paragraph, Range equation)
     {
         var maths = paragraph.OMaths;
         try
         {
-            var before = 0;
+            var zones = new List<(int Start, int End)>();
             for (var i = 1; i <= maths.Count; i++)
             {
                 var math = maths[i];
                 var range = math.Range;
-                if (range.Start < equation.Start) before++;
+                zones.Add((range.Start, range.End));
                 ComObjects.Release(range);
                 ComObjects.Release(math);
             }
-            return before;
+            return zones.Count(zone => zone.Start < equation.Start
+                && !zones.Any(other => other != zone && other.Start <= zone.Start && zone.End <= other.End));
         }
         finally
         {

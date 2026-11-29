@@ -14,7 +14,8 @@ pub struct UserSettings {
     /// Double-clicking a MathType equation opens our editor; when false, MathType opens it while MathType is
     /// installed (without MathType our editor always opens).
     pub mathtype_double_click_opens_editor: bool,
-    /// The number format a document gets with its first numbered equation (a document with numbers keeps its own).
+    /// The number format the user chose last (the add-in's numbering menu): a document gets it with its first numbered
+    /// equation (a document with numbers keeps its own).
     pub number_format: NumberFormat,
 }
 

@@ -95,7 +95,8 @@ internal sealed class NewEquation : IEquationEdit
                 ? new EquationNumbering(numbering.Series, numbering.Format)
                 : null;
             var format = numbering?.InsertFormat ?? (around is null ? null : EquationFormat.WordEquation);
-            var request = new EditEquation(null, format, display, number, EquationLayout.MathFont(caret), EquationLayout.TextSize(caret));
+            var request = new EditEquation(null, format, display, number, EquationLayout.MathFont(caret),
+                display ? EquationLayout.DisplayTextSize(caret) : EquationLayout.TextSize(caret));
             var equation = new NewEquation(word, caret, display, around?.Range,
                 around?.Type == WdOMathType.wdOMathDisplay, numbering, request);
             caret = null;
@@ -130,10 +131,14 @@ internal sealed class NewEquation : IEquationEdit
         {
             FormulaWriter.WriteOne(word, Texts.UndoInsertNumbered, caret, WriteItem.Of(formula, numbering.Format), placement,
                 before: () => DocumentNumbering.SetFormat(document, numbering.Format),
-                after: _ =>
+                after: written =>
                 {
-                    // breaks after the write: a paragraph inserted before the caret's would move it
+                    // breaks after the write: a paragraph inserted before the caret's would move it. One inserted right
+                    // before the written equation (at the document's start, after a heading) drags the range's start
+                    // along (Word 16), so the range is set back to the equation, which ends where it ended.
+                    var length = written.End - written.Start;
                     EquationBreaks.Ensure(document, numbering.Format, numbering.Series);
+                    written.Start = written.End - length;
                     NumberUpdate.All(document);
                 });
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
 
@@ -60,7 +61,7 @@ internal static class MathTypeLayout
                 style = styles[ref name];
                 exists = true;
             }
-            catch (Exception)
+            catch (COMException)
             {
                 // the document has none yet
             }

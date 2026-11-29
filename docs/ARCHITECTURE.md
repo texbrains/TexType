@@ -137,8 +137,8 @@ One file, defined in `core/settings`, edited in the app, read by the add-ins thr
 
 1. User defaults: the settings file. Exportable as presets. Includes the inline and display formula sizes (VisualTeX
    keeps these per user today).
-2. Document preferences: stored in the document: the equation number format (VisualTeX keeps it in a document
-   variable today).
+2. Document preferences: stored in the document: the equation number format, in MathType's custom document property
+   `MTEquationNumber2` (so MathType's Insert Number follows it); the user's setting only for a document without it.
 3. One formula's own style: stored with the formula (OLE payload, picture tags). Word's native equations follow
    the document.
 
@@ -153,8 +153,10 @@ A narrower scope wins over a wider one.
 - Structures the engine does not cover yet: drawn by our TeX engine in its Times setting for now, or not insertable as
   MathType until covered. Open question 5 in `DECISIONS.md`; the first option does not meet requirement C2.
 - Fonts: MathType's fonts are bundled in the installer and installed by `app/src/install.rs`, on Windows and macOS.
-- Numbering and document settings in MathType documents are MathType's own: fields (MTPlaceRef, MTEqn, MTChap,
-  MTSec), bookmarks, the character style MTEquationSection and the document property MTEqnNumsOnRight.
+- Numbering and document settings are MathType's own, for Word equations too: fields (MTPlaceRef, MTEqn, MTChap,
+  MTSec), the hidden chapter / section breaks (MACROBUTTON MTEditEquationSection2 in the character style
+  MTEquationSection), ZEqnNum bookmarks, and the document properties MTEquationNumber2 and MTEqnNumsOnRight. A Word
+  equation's number is Word's own numbered form whose chapter and section are MathType's counters (requirement A13).
 - Insertion (Windows): the object is packed into a Word or PowerPoint package and inserted from there, so no
   MathType program is needed. Both products do this today: VisualTeX `MathTypeWordOpenXml.cs` (Word) and a staged
   presentation in `PowerPointFormulaService.MathType.cs` (PowerPoint); LaTeXSnipper `MathTypeWordPackage.cs` and

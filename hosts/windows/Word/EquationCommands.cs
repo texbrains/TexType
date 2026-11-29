@@ -16,12 +16,12 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
 
     public void InsertNumbered(SettingsView settings) => Start(NewEquation.Numbered(word, settings));
 
-    public void EditSelected()
+    public void EditSelected(SettingsView settings)
     {
         var selection = word.Selection;
         try
         {
-            Start(Existing(selection) ?? throw new InvalidOperationException(Texts.NoEquationSelected));
+            Start(Existing(selection, settings) ?? throw new InvalidOperationException(Texts.NoEquationSelected));
         }
         finally
         {
@@ -35,7 +35,7 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
     /// </summary>
     public bool EditAt(Selection selection, SettingsView settings)
     {
-        var edit = Existing(selection);
+        var edit = Existing(selection, settings);
         if (edit is null) return false;
         if (edit is ExistingMathType && !settings.MathTypeDoubleClickOpensEditor && MathTypeObjects.MathTypeInstalled())
         {
@@ -46,8 +46,8 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
         return true;
     }
 
-    private IEquationEdit? Existing(Selection selection) =>
-        (IEquationEdit?)ExistingMathType.At(word, selection) ?? ExistingEquation.At(word, selection);
+    private IEquationEdit? Existing(Selection selection, SettingsView settings) =>
+        (IEquationEdit?)ExistingMathType.At(word, selection) ?? ExistingEquation.At(word, selection, settings.NumberFormat);
 
     private void Start(IEquationEdit edit) => _ = RunAsync(edit);
 

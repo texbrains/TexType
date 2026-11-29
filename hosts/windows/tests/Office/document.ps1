@@ -48,11 +48,15 @@ public static class Rot {
 }
 '@
 function Get-Doc {
-  $d = [Rot]::Find($Path)
-  if (-not $d) { throw ('not open: ' + $Path) }
   $want = if ($Wps) { '12*' } else { '16*' }
-  if ($d.Application.Version -notlike $want) { throw ('not the expected host: ' + $d.Application.Name + ' ' + $d.Application.Version) }
-  $d
+  # five tries: a host still busy with a command answers the first calls with nothing
+  for ($try = 1; $try -le 5; $try++) {
+    $d = [Rot]::Find($Path)
+    if ($d -and $d.Application.Version -like $want) { return $d }
+    Start-Sleep -Milliseconds 500
+  }
+  if (-not $d) { throw ('not open: ' + $Path) }
+  throw ('not the expected host: ' + $d.Application.Name + ' ' + $d.Application.Version)
 }
 function Get-Exe {
   $key = if ($Wps) { 'wps.exe' } else { 'Winword.exe' }
@@ -305,12 +309,35 @@ switch ($Action) {
     $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range.Delete() | Out-Null
     'deleted the paragraph of equation ' + $Index
   }
-  'delete-paragraph' {
+  'append' {
+    # a new last paragraph with the text, in the body style
+    $d = Get-Doc
+    $d.Content.InsertParagraphAfter()
+    $last = $d.Paragraphs.Last; $last.Style = -1
+    $r = $last.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Text = $Name
+    'appended ' + $Name
+  }
+  'heading-of' {
+    # the paragraph that starts with the text in a built-in heading style (Heading 1 = -2, ...)
     $d = Get-Doc
     foreach ($p in $d.Paragraphs) {
-      if ($p.Range.Text.StartsWith($Name)) { $p.Range.Delete() | Out-Null; return ('deleted ' + $Name) }
+      if ($p.Range.Text.StartsWith($Name)) { $p.Style = [int](-1 - [int]$Where); return ('heading ' + $Where + ': ' + $Name) }
     }
     throw ('no paragraph starts with ' + $Name)
+  }
+  'caret-start-of' {
+    $d = Get-Doc
+    $d.Activate()
+    foreach ($p in $d.Paragraphs) {
+      if ($p.Range.Text.StartsWith($Name)) { $r = $p.Range; $r.Collapse(1); $r.Select(); return ('caret before ' + $Name) }
+    }
+    throw ('no paragraph starts with ' + $Name)
+  }
+  'levels' {
+    # each paragraph's outline level (10: body text) and the start of its text
+    $d = Get-Doc
+    $out = @(); foreach ($p in $d.Paragraphs) { $t = $p.Range.Text; $out += ('{0}:{1}' -f $p.OutlineLevel, $t.Substring(0, [Math]::Min(12, $t.Length)).Trim()) }
+    Out-Json @($out)
   }
   'numbers' {
     $d = Get-Doc

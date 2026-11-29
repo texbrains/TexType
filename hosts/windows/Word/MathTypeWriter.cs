@@ -35,8 +35,6 @@ internal static class MathTypeWriter
     // object model sets the position in whole points (the file keeps half points).
     private static void Lower(Range range, double depthPt)
     {
-        if (depthPt is < 0 or > 1584)
-            throw new ProtocolException($"the app's MathType picture reaches {depthPt} pt below its baseline");
         var font = range.Font;
         try { font.Position = -(int)Math.Round(depthPt, MidpointRounding.AwayFromZero); }
         finally { ComObjects.Release(font); }

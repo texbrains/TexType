@@ -37,7 +37,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
         commands = new EquationCommands(word, dispatcher, hello);
         conversions = new ConversionCommands(word, dispatcher, hello);
-        numbering = new NumberingCommands(word, dispatcher, hello);
+        numbering = new NumberingCommands(word, dispatcher, hello, () => ribbon?.Invalidate());
         word.DocumentChange += OnDocumentChange;
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
@@ -81,13 +81,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             {
                 case Ribbon.InlineButton: edits.Insert(display: false); break;
                 case Ribbon.DisplayButton: edits.Insert(display: true); break;
-                case Ribbon.EditButton: edits.EditSelected(); break;
+                case Ribbon.EditButton: edits.EditSelected(settings!.Current); break;
                 case Ribbon.NumberedButton: edits.InsertNumbered(settings!.Current); break;
                 case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
                 case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
                 case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
-                case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
+                case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(); break;
                 case Ribbon.ChapterBreakButton: numbering!.InsertBreak(chapter: true, settings!.Current); break;
                 case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:
@@ -112,7 +112,9 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         // the active document's number format; none open: nothing pressed
         try
         {
-            if (word.Documents.Count == 0) return false;
+            var documents = word.Documents;
+            try { if (documents.Count == 0) return false; }
+            finally { ComObjects.Release(documents); }
             var document = word.ActiveDocument;
             try { return DocumentNumbering.Format(document, settings?.Current.NumberFormat ?? SettingsView.Default.NumberFormat) == numberFormat; }
             finally { ComObjects.Release(document); }
@@ -130,7 +132,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         Ribbon.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, OfficeHost.IsWps);
 
     // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it). A number
-    // format is the active document's: every number is rewritten in it.
+    // format is the active document's: every number is rewritten in it, and the next document without numbers starts
+    // with it.
     public void OnToggle(IRibbonControl control, bool pressed)
     {
         var app = word!;
@@ -139,7 +142,10 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             if (Ribbon.FormatOf(control.Id) is { } format)
                 settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
             else if (Ribbon.NumberFormatOf(control.Id) is { } numberFormat)
+            {
                 numbering!.ChangeFormat(numberFormat, settings!.Current);
+                settings!.SetNumberFormat(numberFormat, error => Feedback.Report(app, error));
+            }
         }
         catch (Exception error)
         {

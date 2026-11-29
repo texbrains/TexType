@@ -50,23 +50,6 @@ pub fn renumbered(
     insertion_omml(&omml, math_font)
 }
 
-/// How a numbered equation counts: the SEQ field and the chapter number in front of it.
-#[derive(Clone, Copy, Debug)]
-pub struct NumberStyle<'a> {
-    /// the SEQ field's name ("Equation")
-    pub sequence_name: &'a str,
-    /// 0: one count through the document; 1-9: the heading level whose number comes first
-    pub restart_heading_level: u32,
-    /// between the chapter number and the equation number ("." or "-")
-    pub heading_separator: &'a str,
-    /// the number Word shows until it updates the fields
-    pub initial_sequence_result: &'a str,
-    /// a chapter number written as text instead of a STYLEREF field
-    pub literal_heading_prefix: Option<&'a str>,
-    /// restart the count at this value (\r) when it starts a chapter
-    pub restart_sequence_value: Option<u32>,
-}
-
 /// One m:oMath for Presentation MathML (as MathJax writes it for our LaTeX).
 pub fn mathml_to_omml(mathml: &str) -> Result<String, String> {
     let prepared = write::prep::prepare_mathml_for_omml(mathml)?;
@@ -76,19 +59,6 @@ pub fn mathml_to_omml(mathml: &str) -> Result<String, String> {
         &prepared.mathml,
         &prepared.nary_characters,
         prepared.is_block,
-    )
-}
-
-/// The equation with Word's own number: the formula, "#" and the number in brackets as a SEQ field.
-pub fn numbered_omml(omml: &str, style: &NumberStyle) -> Result<String, String> {
-    write::proj::build_word_native_numbered_omml(
-        omml,
-        style.sequence_name,
-        style.restart_heading_level,
-        style.heading_separator,
-        style.initial_sequence_result,
-        style.literal_heading_prefix,
-        style.restart_sequence_value,
     )
 }
 
@@ -129,46 +99,7 @@ pub fn word_equation_latex(mathml: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::NumberStyle;
     use std::fmt::Write as _;
-
-    const STYLES: [(&str, NumberStyle); 5] = [
-        ("continuous", style("Equation", 0, "", "1", None, None)),
-        (
-            "h1dot-literal",
-            style("\u{516c}\u{5f0f}", 1, ".", "3", Some("2"), None),
-        ),
-        (
-            "h1dash-auto-restart",
-            style("Equation", 1, "-", "1", None, Some(1)),
-        ),
-        (
-            "h2dot-literal-spaced",
-            style("My Eq", 2, ".", "12", Some("2.3"), None),
-        ),
-        (
-            "h2dash-auto-restart",
-            style("\u{516c}\u{5f0f}", 2, "-", "1", None, Some(1)),
-        ),
-    ];
-
-    const fn style<'a>(
-        sequence_name: &'a str,
-        restart_heading_level: u32,
-        heading_separator: &'a str,
-        initial_sequence_result: &'a str,
-        literal_heading_prefix: Option<&'a str>,
-        restart_sequence_value: Option<u32>,
-    ) -> NumberStyle<'a> {
-        NumberStyle {
-            sequence_name,
-            restart_heading_level,
-            heading_separator,
-            initial_sequence_result,
-            literal_heading_prefix,
-            restart_sequence_value,
-        }
-    }
 
     /// Where two texts part, with 40 characters before and 80 after, counted in characters.
     fn first_difference(expected: &str, actual: &str) -> String {
@@ -205,8 +136,8 @@ mod tests {
         }
     }
 
-    /// MathML -> OMML for every row and, where the row has them, the numbered equation in the five number styles,
-    /// and what goes into the document for both.
+    /// MathML -> OMML for every row and what goes into the document. (The corpus's numbered columns are the reference
+    /// converter's heading-style numbers, which TexType replaced by the chapter breaks' numbers: `numbered`.)
     fn check_rows(rows: &[serde_json::Value]) -> (usize, Vec<String>) {
         let mut failures = Vec::new();
         let mut checked = 0;
@@ -222,34 +153,6 @@ mod tests {
                 omml,
                 super::mathml_to_omml(mathml),
             );
-            if let Some(numbered) = row.get("numbered") {
-                for (name, style) in &STYLES {
-                    let Some(expected) = numbered[name].as_str() else {
-                        continue;
-                    };
-                    compare(
-                        &mut failures,
-                        format!("{source} {name}"),
-                        expected,
-                        super::numbered_omml(omml, style),
-                    );
-                }
-            }
-            if let Some(insertions) = row.get("numberedInsertion") {
-                for (name, style) in &STYLES {
-                    let Some(expected) = insertions[name].as_str() else {
-                        continue;
-                    };
-                    let actual = super::numbered_omml(omml, style)
-                        .and_then(|numbered| super::insertion_omml(&numbered, "Cambria Math"));
-                    compare(
-                        &mut failures,
-                        format!("{source} {name} insertion"),
-                        expected,
-                        actual,
-                    );
-                }
-            }
             if let Some(expected) = row["insertion"].as_str() {
                 let actual = super::insertion_omml(omml, "Cambria Math");
                 compare(
@@ -360,18 +263,5 @@ mod tests {
         let again = super::renumbered(&plain, Some(&number(true, true, ".")), "Cambria Math")
             .expect("numbers");
         assert!(again.contains("MTSec") && again.contains("eqArr"));
-    }
-
-    #[test]
-    fn a_numbered_equation_holds_the_chapter_and_sequence_fields() {
-        let omml = super::mathml_to_omml(
-            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>",
-        )
-        .expect("converts");
-        let numbered = super::numbered_omml(&omml, &STYLES[2].1).expect("numbers");
-        let insertion = super::insertion_omml(&numbered, "Cambria Math").expect("inserts");
-        assert!(insertion.contains(" STYLEREF 1 \\w \\* MERGEFORMAT "));
-        assert!(insertion.contains(" SEQ Equation \\r 1 \\s 1 \\* ARABIC \\* MERGEFORMAT "));
-        assert!(insertion.contains("Cambria Math"));
     }
 }
