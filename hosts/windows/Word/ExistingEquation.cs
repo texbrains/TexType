@@ -76,10 +76,12 @@ internal sealed class ExistingEquation : IEquationEdit
 
     public void Dispose() => ComObjects.Release(range);
 
-    // A package holding the equation alone. Word exports an equation inside a hyperlink as plain text unless its whole
-    // paragraph is exported (Word 16, measured: a range one character wider does not always do), so there the
-    // equation is taken out of its paragraph's export.
-    private static string Export(Range equation)
+    /// <summary>
+    /// A package holding the equation alone. Word exports an equation inside a hyperlink as plain text unless its whole
+    /// paragraph is exported (Word 16, measured: a range one character wider does not always do), so there the
+    /// equation is taken out of its paragraph's export.
+    /// </summary>
+    public static string Export(Range equation)
     {
         var links = equation.Hyperlinks;
         try

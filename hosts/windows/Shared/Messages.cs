@@ -13,6 +13,8 @@ public sealed record Request(ulong Id, RequestBody Body);
 [JsonDerivedType(typeof(GetSettings), "getSettings")]
 [JsonDerivedType(typeof(EditEquation), "editEquation")]
 [JsonDerivedType(typeof(SetInsertFormat), "setInsertFormat")]
+[JsonDerivedType(typeof(ConvertEquations), "convertEquations")]
+[JsonDerivedType(typeof(LatexToEquations), "latexToEquations")]
 public abstract record RequestBody;
 
 /// <summary>The first message of every connection.</summary>
@@ -41,6 +43,50 @@ public enum EquationFormat
     [JsonStringEnumMemberName("mathType")] MathType,
 }
 
+/// <summary>Converts equations of a document; answered with one result per equation, in order.</summary>
+public sealed record ConvertEquations(ConvertEquation[] Equations, ConvertTarget Target, string MathFont) : RequestBody;
+
+/// <summary>One equation to convert: its export, format, type and size (a MathType equation's own size is read by the app).</summary>
+public sealed record ConvertEquation(string WordOpenXml, EquationFormat Format, bool Display, double FontSizePt);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ConvertTarget>))]
+public enum ConvertTarget
+{
+    [JsonStringEnumMemberName("wordEquation")] WordEquation,
+    [JsonStringEnumMemberName("mathType")] MathType,
+    [JsonStringEnumMemberName("latex")] Latex,
+}
+
+/// <summary>Turns LaTeX written in paragraphs' text into equations of the format the user inserts in.</summary>
+public sealed record LatexToEquations(TextParagraph[] Paragraphs, string MathFont) : RequestBody;
+
+/// <summary>One paragraph's text (its Range.Text) and the size of its text.</summary>
+public sealed record TextParagraph(string Text, double FontSizePt);
+
+/// <summary>A formula found in a paragraph's text: where (UTF-16 units of the text), the text there, its type, its equation.</summary>
+public sealed record FoundLatex(uint Start, uint End, string Source, bool Display, Converted Result);
+
+/// <summary>One equation after a conversion, or why it was not converted (it stays as it is).</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(ConvertedWordEquation), "wordEquation")]
+[JsonDerivedType(typeof(ConvertedMathType), "mathType")]
+[JsonDerivedType(typeof(ConvertedLatex), "latex")]
+[JsonDerivedType(typeof(ConversionFailed), "failed")]
+public abstract record Converted;
+
+public sealed record ConvertedWordEquation(string Omml, double FontSizePt) : Converted;
+
+public sealed record ConvertedMathType(string Object, string Picture, double WidthPt, double HeightPt, double DepthPt, double FontSizePt)
+    : Converted
+{
+    /// <summary>The same object as the editor's answer, for the writer.</summary>
+    public MathTypeEdited AsEdited() => new(Object, Picture, WidthPt, HeightPt, DepthPt, FontSizePt);
+}
+
+public sealed record ConvertedLatex(string Text) : Converted;
+
+public sealed record ConversionFailed(string Message) : Converted;
+
 [JsonConverter(typeof(JsonStringEnumConverter<Host>))]
 public enum Host
 {
@@ -57,6 +103,8 @@ public sealed record Response(ulong Id, ResponseBody Body);
 [JsonDerivedType(typeof(UserSettings), "settings")]
 [JsonDerivedType(typeof(EquationEdited), "equationEdited")]
 [JsonDerivedType(typeof(MathTypeEdited), "mathTypeEdited")]
+[JsonDerivedType(typeof(EquationsConverted), "equationsConverted")]
+[JsonDerivedType(typeof(LatexConverted), "latexConverted")]
 [JsonDerivedType(typeof(Cancelled), "cancelled")]
 [JsonDerivedType(typeof(AppError), "error")]
 public abstract record ResponseBody;
@@ -76,6 +124,12 @@ public sealed record EquationEdited(string Omml, double FontSizePt) : ResponseBo
 public sealed record MathTypeEdited(string Object, string Picture, double WidthPt, double HeightPt, double DepthPt, double FontSizePt)
     : ResponseBody;
 
+/// <summary>The answer to <see cref="ConvertEquations"/>.</summary>
+public sealed record EquationsConverted(Converted[] Equations) : ResponseBody;
+
+/// <summary>The answer to <see cref="LatexToEquations"/>: per paragraph, the formulas found in it.</summary>
+public sealed record LatexConverted(FoundLatex[][] Paragraphs) : ResponseBody;
+
 /// <summary>The user closed the editor without inserting.</summary>
 public sealed record Cancelled : ResponseBody;
 
@@ -91,4 +145,5 @@ public enum ErrorCode
     [JsonStringEnumMemberName("unreadable-equation")] UnreadableEquation,
     [JsonStringEnumMemberName("editor-failed")] EditorFailed,
     [JsonStringEnumMemberName("settings-unreadable")] SettingsUnreadable,
+    [JsonStringEnumMemberName("conversion-failed")] ConversionFailed,
 }

@@ -23,6 +23,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private WordApplication? word;
     private OfficeDispatcher? dispatcher;
     private EquationCommands? commands;
+    private ConversionCommands? conversions;
     private SettingsCache? settings;
     // Passed in by Office when the ribbon loads: kept, never released.
     private IRibbonUI? ribbon;
@@ -34,6 +35,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         dispatcher = new OfficeDispatcher();
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
         commands = new EquationCommands(word, dispatcher, hello);
+        conversions = new ConversionCommands(word, dispatcher, hello);
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
@@ -46,6 +48,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         word = null;
         dispatcher = null;
         commands = null;
+        conversions = null;
         settings = null;
         ribbon = null;
     }
@@ -71,6 +74,12 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.InlineButton: edits.Insert(display: false); break;
                 case Ribbon.DisplayButton: edits.Insert(display: true); break;
                 case Ribbon.EditButton: edits.EditSelected(); break;
+                default:
+                    if (Ribbon.ConversionOf(control.Id) is { } conversion)
+                        conversions!.Convert(conversion.Target, conversion.WholeDocument);
+                    else if (Ribbon.LatexToEquationsOf(control.Id) is { } wholeDocument)
+                        conversions!.LatexToEquations(wholeDocument);
+                    break;
             }
         }
         catch (Exception error)

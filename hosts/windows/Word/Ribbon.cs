@@ -6,8 +6,10 @@ namespace TexType.Word;
 
 /// <summary>
 /// The TexType tab: inline equation, display equation, edit equation, the format new equations are inserted in (a menu
-/// whose label shows the current one). WPS Writer gets its own variant: WPS shows a large button's label on one line
-/// unless the button says enableLineBreak (Word's schema does not allow it), it has its own icon for editing
+/// whose label shows the current one), the conversions between Word equations and MathType (one menu), and LaTeX both
+/// ways: LaTeX in the text to equations and equations to LaTeX text (one menu). Each menu acts on the selection or the
+/// whole document. WPS Writer gets its own variant: WPS shows a large button's label on
+/// one line unless the button says enableLineBreak (Word's schema does not allow it), it has its own icon for editing
 /// an equation, and its own equations are called WPS equations.
 /// </summary>
 internal static class Ribbon
@@ -18,6 +20,8 @@ internal static class Ribbon
     public const string InsertFormatMenu = "InsertFormat";
     public const string HostFormatToggle = "InsertHostEquation";
     public const string MathTypeToggle = "InsertMathType";
+    private const string ConvertPrefix = "Convert";
+    private const string LatexPrefix = "LatexToEquations";
 
     private static readonly XNamespace Ui = "http://schemas.microsoft.com/office/2009/07/customui";
 
@@ -41,8 +45,76 @@ internal static class Ribbon
                                 new XAttribute("id", InsertFormatMenu),
                                 new XAttribute("getLabel", nameof(IRibbonCallbacks.GetLabel)),
                                 Toggle(HostFormatToggle, Texts.HostEquationFormat(wps)),
-                                Toggle(MathTypeToggle, Texts.MathTypeFormat)))))))
+                                Toggle(MathTypeToggle, Texts.MathTypeFormat))),
+                        new XElement(Ui + "group",
+                            new XAttribute("id", "TexTypeConversions"),
+                            new XAttribute("label", Texts.Convert),
+                            new XElement(Ui + "menu",
+                                new XAttribute("id", "ConvertMenu"),
+                                new XAttribute("label", Texts.Convert),
+                                new XAttribute("size", "large"),
+                                new XAttribute("imageMso", "EquationLinearFormat"),
+                                ConvertItems(wholeDocument: false, wps),
+                                ConvertItems(wholeDocument: true, wps)),
+                            new XElement(Ui + "menu",
+                                new XAttribute("id", "LatexMenu"),
+                                new XAttribute("label", Texts.Latex),
+                                new XAttribute("size", "large"),
+                                new XAttribute("imageMso", wps ? "EquationTransferLaTex" : "EquationNormalText"),
+                                LatexItems(wholeDocument: false),
+                                LatexItems(wholeDocument: true)))))))
             .ToString(SaveOptions.DisableFormatting);
+
+    /// <summary>The conversion a menu item stands for: its target and whether it is for the whole document.</summary>
+    public static (ConvertTarget Target, bool WholeDocument)? ConversionOf(string controlId)
+    {
+        if (!controlId.StartsWith(ConvertPrefix, StringComparison.Ordinal)) return null;
+        var parts = controlId.Substring(ConvertPrefix.Length).Split('.');
+        return parts.Length == 2 && Enum.TryParse<ConvertTarget>(parts[1], out var target)
+            ? (target, parts[0] == Document)
+            : null;
+    }
+
+    /// <summary>Whether a LaTeX menu item turns LaTeX into equations, and for the whole document; null for other controls.</summary>
+    public static bool? LatexToEquationsOf(string controlId) => controlId switch
+    {
+        LatexPrefix + Selection => false,
+        LatexPrefix + Document => true,
+        _ => null,
+    };
+
+    private const string Selection = "Selection";
+    private const string Document = "Document";
+
+    private static XElement[] ConvertItems(bool wholeDocument, bool wps) =>
+    [
+        Title(ConvertPrefix, wholeDocument),
+        Item(ConvertId(ConvertTarget.WordEquation, wholeDocument), Texts.ToHostEquation(wps, wholeDocument)),
+        Item(ConvertId(ConvertTarget.MathType, wholeDocument), Texts.ToMathType(wholeDocument)),
+    ];
+
+    private static XElement[] LatexItems(bool wholeDocument) =>
+    [
+        Title(LatexPrefix, wholeDocument),
+        Item(LatexPrefix + Scope(wholeDocument), Texts.LatexToEquations(wholeDocument)),
+        Item(ConvertId(ConvertTarget.Latex, wholeDocument), Texts.EquationsToLatex(wholeDocument)),
+    ];
+
+    private static string Scope(bool wholeDocument) => wholeDocument ? Document : Selection;
+
+    private static string ConvertId(ConvertTarget target, bool wholeDocument) =>
+        $"{ConvertPrefix}{Scope(wholeDocument)}.{target}";
+
+    private static XElement Title(string menu, bool wholeDocument) =>
+        new(Ui + "menuSeparator",
+            new XAttribute("id", $"{menu}{Scope(wholeDocument)}Title"),
+            new XAttribute("title", wholeDocument ? Texts.WholeDocument : Texts.Selection));
+
+    private static XElement Item(string id, string label) =>
+        new(Ui + "button",
+            new XAttribute("id", id),
+            new XAttribute("label", label),
+            new XAttribute("onAction", nameof(IRibbonCallbacks.OnAction)));
 
     /// <summary>The menu's label: the format new equations are inserted in.</summary>
     public static string InsertFormatLabel(EquationFormat format, bool wps) =>

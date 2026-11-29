@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Office.Interop.Word;
+using TexType.Shared;
+
+namespace TexType.Word;
+
+/// <summary>An equation found in a range: its range (Word moves it along with edits elsewhere), format and type.</summary>
+internal sealed class FoundEquation(Range range, EquationFormat format, bool display) : IDisposable
+{
+    public Range Range { get; } = range;
+    public EquationFormat Format { get; } = format;
+    public bool Display { get; } = display;
+
+    /// <summary>What the app needs to convert it: its export (read now, before any write) and its size.</summary>
+    public ConvertEquation Request() =>
+        Format == EquationFormat.WordEquation
+            ? new ConvertEquation(ExistingEquation.Export(Range), Format, Display, EquationLayout.EquationSize(Range))
+            : new ConvertEquation(Range.WordOpenXML, Format, Display, 12);
+
+    /// <summary>
+    /// The range a converted display equation replaces: a Word equation's own, a MathType object's whole paragraph but
+    /// its mark (the tab before the object, and spaces, go with it).
+    /// </summary>
+    public Range DisplayContent()
+    {
+        if (Format == EquationFormat.WordEquation) return Range.Duplicate;
+        var paragraph = RangeQueries.ParagraphOf(Range);
+        try { return RangeQueries.At(Range, paragraph.Start, paragraph.End - 1); }
+        finally { ComObjects.Release(paragraph); }
+    }
+
+    public void Dispose() => ComObjects.Release(Range);
+}
+
+/// <summary>Finds the equations in a range: Word's own equations and MathType objects, in document order.</summary>
+internal static class DocumentEquations
+{
+    public static List<FoundEquation> In(Range scope)
+    {
+        var found = new List<FoundEquation>();
+        found.AddRange(WordEquations(scope));
+        var shapes = scope.InlineShapes;
+        try
+        {
+            for (var index = 1; index <= shapes.Count; index++)
+            {
+                var shape = shapes[index];
+                try
+                {
+                    if (!MathTypeObjects.IsMathType(shape)) continue;
+                    var range = shape.Range;
+                    found.Add(new FoundEquation(range, EquationFormat.MathType, ExistingMathType.IsDisplay(range)));
+                }
+                finally
+                {
+                    ComObjects.Release(shape);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(shapes);
+        }
+        return found.OrderBy(equation => equation.Range.Start).ToList();
+    }
+
+    // Word lists the rows of a matrix (and other nested math zones) as equations too: only the outermost count.
+    private static IEnumerable<FoundEquation> WordEquations(Range scope)
+    {
+        var maths = scope.OMaths;
+        var all = new List<(Range Range, bool Display, int Start, int End)>();
+        try
+        {
+            for (var index = 1; index <= maths.Count; index++)
+            {
+                var math = maths[index];
+                try
+                {
+                    var range = math.Range;
+                    all.Add((range, math.Type == WdOMathType.wdOMathDisplay, range.Start, range.End));
+                }
+                finally
+                {
+                    ComObjects.Release(math);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(maths);
+        }
+        foreach (var (range, display, start, end) in all)
+        {
+            var nested = all.Any(other => other.Start <= start && end <= other.End && (other.Start, other.End) != (start, end));
+            if (nested) ComObjects.Release(range);
+            else yield return new FoundEquation(range, EquationFormat.WordEquation, display);
+        }
+    }
+}

@@ -6,6 +6,7 @@
 //! - MathType objects: reading and writing the equation data exactly as MathType 6 and 7 store it, the object
 //!   storage, and our own lightweight typesetting of the preview with MathType's rules and fonts (`mathtype`)
 //! - picture formats: SVG -> EMF and SVG -> PNG for TexType OLE objects and picture formulas (`pictures`)
+//! - LaTeX written in a document's text: where its formulas are, and a formula's LaTeX as such text (`latex_text`)
 //!
 //! In and out: any supported format -> a formula record -> any supported format. Every conversion passes through
 //! the record, so adding a format means one reader and one writer, not one converter per pair.
@@ -20,6 +21,7 @@
 //! Where the first version of this code comes from: docs/SOURCES.md.
 
 pub mod base64;
+pub mod latex_text;
 pub mod mathtype;
 pub mod omml;
 pub mod pictures;

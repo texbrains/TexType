@@ -11,7 +11,8 @@
 #   caret -Where end|after-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
 #   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
-#   setup-edge | add-table | track -Where on|off
+#   setup-edge | add-table | track -Where on|off | set-text -Name <text, paragraphs split by LF>
+#   select-paragraph -Index n
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
 param(
@@ -245,6 +246,17 @@ switch ($Action) {
     [void](AddParagraph 'tracked text')
     $d.Save()
     'set up; ' + $cc
+  }
+  'set-text' {
+    $d = Get-Doc
+    $d.Content.Text = $Name.Replace("`n", "`r")
+    'text set: ' + $d.Paragraphs.Count + ' paragraphs'
+  }
+  'select-paragraph' {
+    $d = Get-Doc
+    $d.Activate()
+    $r = $d.Paragraphs.Item($Index).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
+    'selected paragraph ' + $Index
   }
   'add-table' {
     # a one-row, two-cell table after the last paragraph ("cell" | ""), and a paragraph after it
