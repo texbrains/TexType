@@ -14,6 +14,8 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
 {
     public void Insert(bool display) => Start(NewEquation.AtSelection(word, display));
 
+    public void InsertNumbered(SettingsView settings) => Start(NewEquation.Numbered(word, settings));
+
     public void EditSelected()
     {
         var selection = word.Selection;

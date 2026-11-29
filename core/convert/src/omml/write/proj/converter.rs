@@ -950,32 +950,34 @@ pub fn build_word_native_numbered_omml(
         }
     }
 
-    let (mut doc, equation) = parse_preserving(&extract_single_omath(semantic_omml)?)?;
-    let formula_nodes: Vec<NodeId> = doc
-        .elements(equation)
-        .into_iter()
-        .map(|element| doc.deep_clone(element))
-        .collect();
-    if formula_nodes.is_empty() {
-        return Err(invalid_data(
-            "A numbered Word equation requires a nonempty mathematical body.",
-        ));
-    }
+    numbered_host(semantic_omml, |builder| {
+        let mut number_nodes: Vec<NodeId> = Vec::new();
+        styleref_number(
+            builder,
+            &mut number_nodes,
+            &sequence_token,
+            restart_heading_level,
+            heading_separator,
+            initial_sequence_result,
+            literal_heading_prefix,
+            restart_sequence_value,
+        )?;
+        Ok(number_nodes)
+    })
+}
 
-    let word_run_properties = doc.descendants_named(equation, W, "rPr");
-    let representative_run_properties = word_run_properties
-        .iter()
-        .copied()
-        .find(|&properties| doc.element(properties, W, "sz").is_some())
-        .or_else(|| word_run_properties.first().copied());
-
-    let mut builder = NumberedBuilder {
-        doc: &mut doc,
-        representative: representative_run_properties,
-    };
-
-    let mut number_nodes: Vec<NodeId> = Vec::new();
-
+// The number of BuildWordNativeNumberedOmml: the heading's number (STYLEREF, or literal text) and the SEQ field.
+#[allow(clippy::too_many_arguments)]
+fn styleref_number(
+    builder: &mut NumberedBuilder,
+    number_nodes: &mut Vec<NodeId>,
+    sequence_token: &str,
+    restart_heading_level: u32,
+    heading_separator: &str,
+    initial_sequence_result: &str,
+    literal_heading_prefix: Option<&str>,
+    restart_sequence_value: Option<u32>,
+) -> Result<(), String> {
     if restart_heading_level > 0 {
         // STYLEREF reads an automatic paragraph number, not a number typed
         // into heading text. Preserve a literal heading as native text.
@@ -1016,6 +1018,39 @@ pub fn build_word_native_numbered_omml(
     }
     let instruction = format!(" SEQ {sequence_token}{sequence_switch} \\* ARABIC \\* MERGEFORMAT ");
     number_nodes.extend(builder.native_field(&instruction, initial_sequence_result));
+    Ok(())
+}
+
+/// The Word-native numbered host around a semantic OMML equation: the formula, "#" and, in brackets, the number nodes
+/// `number` makes, in an equation array (maxDist 1). Shared by every numbered form.
+pub(super) fn numbered_host(
+    semantic_omml: &str,
+    number: impl FnOnce(&mut NumberedBuilder) -> Result<Vec<NodeId>, String>,
+) -> Result<String, String> {
+    let (mut doc, equation) = parse_preserving(&extract_single_omath(semantic_omml)?)?;
+    let formula_nodes: Vec<NodeId> = doc
+        .elements(equation)
+        .into_iter()
+        .map(|element| doc.deep_clone(element))
+        .collect();
+    if formula_nodes.is_empty() {
+        return Err(invalid_data(
+            "A numbered Word equation requires a nonempty mathematical body.",
+        ));
+    }
+
+    let word_run_properties = doc.descendants_named(equation, W, "rPr");
+    let representative_run_properties = word_run_properties
+        .iter()
+        .copied()
+        .find(|&properties| doc.element(properties, W, "sz").is_some())
+        .or_else(|| word_run_properties.first().copied());
+
+    let mut builder = NumberedBuilder {
+        doc: &mut doc,
+        representative: representative_run_properties,
+    };
+    let number_nodes = number(&mut builder)?;
 
     let control = builder.control_properties();
     let delimiter_properties = builder.math_element("dPr");
@@ -1050,13 +1085,13 @@ pub fn build_word_native_numbered_omml(
     to_string_disable_formatting(&doc, result)
 }
 
-struct NumberedBuilder<'a> {
-    doc: &'a mut Doc,
+pub(super) struct NumberedBuilder<'a> {
+    pub(super) doc: &'a mut Doc,
     representative: Option<NodeId>,
 }
 
 impl NumberedBuilder<'_> {
-    fn math_element(&mut self, local: &str) -> NodeId {
+    pub(super) fn math_element(&mut self, local: &str) -> NodeId {
         new_element(self.doc, M, local)
     }
 
@@ -1127,7 +1162,7 @@ impl NumberedBuilder<'_> {
     }
 
     // TextRun(text)
-    fn text_run(&mut self, value: &str) -> NodeId {
+    pub(super) fn text_run(&mut self, value: &str) -> NodeId {
         let properties = self.run_properties(false, false);
         let text = self.math_element("t");
         self.doc.add_string(text, value);
@@ -1141,7 +1176,7 @@ impl NumberedBuilder<'_> {
     }
 
     // NativeField(instruction, result)
-    fn native_field(&mut self, instruction: &str, result: &str) -> Vec<NodeId> {
+    pub(super) fn native_field(&mut self, instruction: &str, result: &str) -> Vec<NodeId> {
         let begin = self.field_char("begin");
         let begin_run = self.boundary_run(begin);
         let instruction_run = self.instruction_run(instruction);

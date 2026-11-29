@@ -24,6 +24,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private OfficeDispatcher? dispatcher;
     private EquationCommands? commands;
     private ConversionCommands? conversions;
+    private NumberingCommands? numbering;
     private SettingsCache? settings;
     // Passed in by Office when the ribbon loads: kept, never released.
     private IRibbonUI? ribbon;
@@ -36,6 +37,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
         commands = new EquationCommands(word, dispatcher, hello);
         conversions = new ConversionCommands(word, dispatcher, hello);
+        numbering = new NumberingCommands(word, dispatcher, hello);
+        word.DocumentChange += OnDocumentChange;
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
@@ -43,12 +46,17 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public void OnDisconnection(int removeMode, ref Array custom)
     {
-        if (word is not null) word.WindowBeforeDoubleClick -= OnWindowBeforeDoubleClick;
+        if (word is not null)
+        {
+            word.WindowBeforeDoubleClick -= OnWindowBeforeDoubleClick;
+            word.DocumentChange -= OnDocumentChange;
+        }
         dispatcher?.Dispose();
         word = null;
         dispatcher = null;
         commands = null;
         conversions = null;
+        numbering = null;
         settings = null;
         ribbon = null;
     }
@@ -74,6 +82,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.InlineButton: edits.Insert(display: false); break;
                 case Ribbon.DisplayButton: edits.Insert(display: true); break;
                 case Ribbon.EditButton: edits.EditSelected(); break;
+                case Ribbon.NumberedButton: edits.InsertNumbered(settings!.Current); break;
+                case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
+                case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
+                case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
+                case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
+                case Ribbon.ChapterBreakButton: numbering!.InsertBreak(chapter: true, settings!.Current); break;
+                case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:
                     if (Ribbon.ConversionOf(control.Id) is { } conversion)
                         conversions!.Convert(conversion.Target, conversion.WholeDocument);
@@ -89,18 +104,46 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         settings!.Refresh();
     }
 
-    public bool GetPressed(IRibbonControl control) =>
-        Ribbon.FormatOf(control.Id) is { } format && settings?.Current.InsertFormat == format;
+    public bool GetPressed(IRibbonControl control)
+    {
+        if (Ribbon.FormatOf(control.Id) is { } format) return settings?.Current.InsertFormat == format;
+        if (Ribbon.NumberFormatOf(control.Id) is not { } numberFormat || word is null) return false;
+        // the active document's number format; none open: nothing pressed
+        try
+        {
+            if (word.Documents.Count == 0) return false;
+            var document = word.ActiveDocument;
+            try { return DocumentNumbering.Format(document, settings?.Current.NumberFormat ?? SettingsView.Default.NumberFormat) == numberFormat; }
+            finally { ComObjects.Release(document); }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // Another document is active: the numbering menu shows its format.
+    private void OnDocumentChange() => ribbon?.Invalidate();
 
     public string GetLabel(IRibbonControl control) =>
         Ribbon.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, OfficeHost.IsWps);
 
-    // A toggle in the format menu: the one clicked becomes the format (clicking the current one keeps it).
+    // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it). A number
+    // format is the active document's: every number is rewritten in it.
     public void OnToggle(IRibbonControl control, bool pressed)
     {
         var app = word!;
-        if (Ribbon.FormatOf(control.Id) is not { } format) return;
-        settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
+        try
+        {
+            if (Ribbon.FormatOf(control.Id) is { } format)
+                settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
+            else if (Ribbon.NumberFormatOf(control.Id) is { } numberFormat)
+                numbering!.ChangeFormat(numberFormat, settings!.Current);
+        }
+        catch (Exception error)
+        {
+            Feedback.Report(app, error);
+        }
         ribbon?.Invalidate();
     }
 

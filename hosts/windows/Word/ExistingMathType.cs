@@ -34,7 +34,7 @@ internal sealed class ExistingMathType : IEquationEdit
             range = MathTypeObjects.Selected(selected);
             if (range is null) return null;
             var request = new EditEquation(
-                range.WordOpenXML, EquationFormat.MathType, IsDisplay(range), EquationLayout.MathFont(range),
+                range.WordOpenXML, EquationFormat.MathType, IsDisplay(range), null, EquationLayout.MathFont(range),
                 TextSize(range));
             var equation = new ExistingMathType(word, range, request);
             range = null;

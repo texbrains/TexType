@@ -23,6 +23,18 @@ public static class Texts
     public static string InsertAs(string format) => Pick($"插入为：{format}", $"Insert as: {format}");
     public static string HostEquationFormat(bool wps) => wps ? Pick("WPS 公式", "WPS Equation") : Pick("Word 公式", "Word Equation");
     public static string MathTypeFormat => "MathType";
+    public static string Numbering => Pick("编号", "Numbering");
+    public static string NumberedEquation => Pick("编号公式", "Numbered Equation");
+    public static string NumberedEquationWps => Pick("编号\n公式", "Numbered \nEquation");
+    public static string UpdateNumbers => Pick("更新编号", "Update Numbers");
+    public static string UpdateNumbersWps => Pick("更新\n编号", "Update \nNumbers");
+    public static string NumberSelected => Pick("为所选行间公式编号", "Number Selected Display Equations");
+    public static string NumberAll => Pick("为全文行间公式编号", "Number All Display Equations");
+    public static string RemoveNumbers => Pick("删除所选编号", "Remove Selected Numbers");
+    public static string NumberFormatTitle => Pick("编号格式", "Number Format");
+    public static string BreaksTitle => Pick("章节", "Chapters");
+    public static string ChapterBreak => Pick("插入章分隔符", "Insert Chapter Break");
+    public static string SectionBreak => Pick("插入节分隔符", "Insert Section Break");
     public static string Convert => Pick("转换", "Convert");
     public static string Selection => Pick("所选内容", "Selection");
     public static string WholeDocument => Pick("全文", "Whole Document");
@@ -39,6 +51,12 @@ public static class Texts
     // Undo list entries.
     public static string UndoInsertEquation => Pick("插入公式", "Insert Equation");
     public static string UndoEditEquation => Pick("编辑公式", "Edit Equation");
+    public static string UndoInsertNumbered => Pick("插入编号公式", "Insert Numbered Equation");
+    public static string UndoUpdateNumbers => Pick("更新编号", "Update Numbers");
+    public static string UndoNumberEquations => Pick("公式编号", "Number Equations");
+    public static string UndoRemoveNumbers => Pick("删除编号", "Remove Numbers");
+    public static string UndoNumberFormat => Pick("编号格式", "Number Format");
+    public static string UndoInsertBreak => Pick("插入分隔符", "Insert Break");
     public static string UndoConvert => Pick("转换公式", "Convert Equations");
     public static string UndoLatexToEquations => Pick("LaTeX 转公式", "LaTeX to Equations");
 
@@ -60,5 +78,12 @@ public static class Texts
     public static string ConvertedCount(int count) => Pick($"已转换 {count} 个公式。", $"{count} equation(s) converted.");
     public static string BatchStopped => Pick("一个公式无法恢复原样，已停止，其余公式没有处理（撤销可还原全部）。", "A formula could not be put back as it was, so the rest were not processed (Undo restores everything).");
     public static string NotConverted(int count) => Pick($"{count} 个公式没有转换：", $"{count} equation(s) not converted:");
+    public static string NumberDocumentQuestion => Pick("为全文所有行间公式编号？", "Number every display equation of the document?");
+    public static string NothingToNumber => Pick("没有需要编号的行间公式。", "There is no display equation to number.");
+    public static string NothingNumbered => Pick("所选内容中没有编号。", "The selection holds no numbered equation.");
+    public static string SelectEquationsFirst => Pick("请先选中公式。", "Select the equations first.");
+    public static string SkippedInTables(int count) => Pick($"表格中的 {count} 个行间公式不编号。", $"{count} display equation(s) in tables are not numbered.");
+    public static string NoNumberInTable => Pick("表格中的行间公式不编号。", "Display equations in tables are not numbered.");
+    public static string NumbersUpdated => Pick("编号已更新。", "Numbers updated.");
     public static string Failed(string reason) => Pick($"TexType：{reason}", $"TexType: {reason}");
 }

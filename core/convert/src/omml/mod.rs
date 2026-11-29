@@ -11,6 +11,45 @@ mod dotnet;
 mod read;
 mod write;
 
+/// A TexType-numbered Word equation's number: its series (Word's caption label for equations), and whether the
+/// chapter (and the section) from the hidden chapter / section breaks come first, with the separator before the
+/// equation number ("." or "-").
+#[derive(Clone, Copy, Debug)]
+pub struct EquationNumber<'a> {
+    pub label: &'a str,
+    pub chapter: bool,
+    pub section: bool,
+    pub separator: &'a str,
+}
+
+/// The equation in Word's own numbered form with TexType's number (`write::proj::numbered`).
+pub fn numbered_equation(omml: &str, number: &EquationNumber) -> Result<String, String> {
+    write::proj::build_numbered_equation(
+        omml,
+        number.label,
+        number.chapter,
+        number.section,
+        number.separator,
+    )
+}
+
+/// An exported Word equation numbered again from its own OMML (never through LaTeX, so nothing else of it changes):
+/// its number, if it has one, taken off, then `number` put on (none: it stays unnumbered); every run names
+/// `math_font`.
+pub fn renumbered(
+    word_open_xml: &str,
+    number: Option<&EquationNumber>,
+    math_font: &str,
+) -> Result<String, String> {
+    let (doc, equation) = read::without_number(word_open_xml)?;
+    let semantic = write::proj::element_to_string(&doc, equation)?;
+    let omml = match number {
+        Some(number) => numbered_equation(&semantic, number)?,
+        None => semantic,
+    };
+    insertion_omml(&omml, math_font)
+}
+
 /// How a numbered equation counts: the SEQ field and the chapter number in front of it.
 #[derive(Clone, Copy, Debug)]
 pub struct NumberStyle<'a> {
@@ -259,6 +298,68 @@ mod tests {
             "{} of {checked} differ:\n{report}",
             failures.len()
         );
+    }
+
+    #[test]
+    fn a_number_from_the_breaks_reads_back_as_the_formula() {
+        let omml = super::mathml_to_omml(
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>",
+        )
+        .expect("converts");
+        let number = |chapter, section, separator| super::EquationNumber {
+            label: "\u{516c}\u{5f0f}",
+            chapter,
+            section,
+            separator,
+        };
+        let continuous =
+            super::numbered_equation(&omml, &number(false, false, ".")).expect("numbers");
+        assert!(continuous.contains(" SEQ \u{516c}\u{5f0f} \\* ARABIC \\* MERGEFORMAT "));
+        assert!(!continuous.contains("MTChap"));
+        let section = super::numbered_equation(&omml, &number(true, true, "-")).expect("numbers");
+        let (chapter_at, section_at, series_at) = (
+            section
+                .find(" SEQ MTChap \\c \\* Arabic \\* MERGEFORMAT ")
+                .expect("chapter"),
+            section
+                .find(" SEQ MTSec \\c \\* Arabic \\* MERGEFORMAT ")
+                .expect("section"),
+            section
+                .find(" SEQ \u{516c}\u{5f0f} \\* ARABIC")
+                .expect("series"),
+        );
+        assert!(chapter_at < section_at && section_at < series_at);
+        assert!(
+            section.contains(">-</t>") && section.contains("eqArr") && section.contains(">#</t>"),
+            "{section}"
+        );
+        assert!(super::numbered_equation(&omml, &number(false, true, ".")).is_err());
+        for numbered in [&continuous, &section] {
+            let read = super::omml_to_mathml(numbered, true).expect("reads");
+            assert_eq!(
+                super::word_equation_latex(&read).expect("latex"),
+                "E=mc^2",
+                "{numbered}"
+            );
+        }
+        // numbered again from its own OMML: the number changes, the formula stays
+        let dashed =
+            super::renumbered(&continuous, Some(&number(true, false, "-")), "Cambria Math")
+                .expect("renumbers");
+        assert!(
+            dashed.contains("MTChap") && dashed.contains(">-</") && !dashed.contains("MTSec"),
+            "{dashed}"
+        );
+        let plain = super::renumbered(&dashed, None, "Cambria Math").expect("unnumbers");
+        assert!(
+            !plain.contains("SEQ") && !plain.contains("eqArr") && !plain.contains(">#<"),
+            "{plain}"
+        );
+        let read = super::omml_to_mathml(&plain, true).expect("reads");
+        assert_eq!(super::word_equation_latex(&read).expect("latex"), "E=mc^2");
+        let again = super::renumbered(&plain, Some(&number(true, true, ".")), "Cambria Math")
+            .expect("numbers");
+        assert!(again.contains("MTSec") && again.contains("eqArr"));
     }
 
     #[test]

@@ -13,6 +13,10 @@
 #   caret-after-object -Index n
 #   setup-edge | add-table | track -Where on|off | set-text -Name <text, paragraphs split by LF>
 #   select-paragraph -Index n | lock-text -Name <text>
+#   heading -Index n -Where <level> | caret-end-of -Name <paragraph text start> | delete-paragraph -Name <text start>
+#   delete-omath -Index n           deletes the paragraph of equation n
+#   numbers                         JSON: each numbered equation (Word equation or MathType number): its kind and the
+#                                   results of its visible SEQ fields (chapter, section, equation)
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
 param(
@@ -257,6 +261,55 @@ switch ($Action) {
     $d.Activate()
     $r = $d.Paragraphs.Item($Index).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
     'selected paragraph ' + $Index
+  }
+  'heading' {
+    # a built-in heading style (Heading 1 = -2, Heading 2 = -3, ...), whatever the language
+    $d = Get-Doc
+    $d.Paragraphs.Item($Index).Style = [int](-1 - [int]$Where)
+    'heading ' + $Where + ': ' + $d.Paragraphs.Item($Index).Range.Text.Trim()
+  }
+  'caret-end-of' {
+    $d = Get-Doc
+    $d.Activate()
+    foreach ($p in $d.Paragraphs) {
+      if ($p.Range.Text.StartsWith($Name)) { $r = $p.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Collapse(0); $r.Select(); return ('caret after ' + $Name) }
+    }
+    throw ('no paragraph starts with ' + $Name)
+  }
+  'ranges' {
+    # where each paragraph and each equation is (character positions), and the equations' paragraphs
+    $d = Get-Doc
+    $paras = @(); foreach ($p in $d.Paragraphs) { $paras += ('{0}-{1}' -f $p.Range.Start, $p.Range.End) }
+    $maths = @(); foreach ($m in $d.OMaths) { $maths += ('{0}-{1} in {2} paragraph(s)' -f $m.Range.Start, $m.Range.End, $m.Range.Paragraphs.Count) }
+    Out-Json @{ paragraphs = $paras; equations = $maths }
+  }
+  'delete-omath' {
+    $d = Get-Doc
+    $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range.Delete() | Out-Null
+    'deleted the paragraph of equation ' + $Index
+  }
+  'delete-paragraph' {
+    $d = Get-Doc
+    foreach ($p in $d.Paragraphs) {
+      if ($p.Range.Text.StartsWith($Name)) { $p.Range.Delete() | Out-Null; return ('deleted ' + $Name) }
+    }
+    throw ('no paragraph starts with ' + $Name)
+  }
+  'numbers' {
+    $d = Get-Doc
+    $out = @()
+    foreach ($p in $d.Paragraphs) {
+      $r = $p.Range
+      $kind = $null; $parts = @()
+      foreach ($f in $r.Fields) {
+        $code = $f.Code.Text
+        if ($code -match 'MTPlaceRef') { $kind = 'mathtype' }
+        if ($code -match '^\s*SEQ\s' -and $code -notmatch '\\h') { $parts += $f.Result.Text }
+      }
+      if ($r.OMaths.Count -gt 0 -and $r.Text.Contains('#')) { $kind = 'word' }
+      if ($kind) { $out += @{ kind = $kind; parts = @($parts); text = $r.Text } }
+    }
+    Out-Json @($out)
   }
   'lock-text' {
     # the first occurrence of the text in a rich text content control whose contents cannot be changed

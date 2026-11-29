@@ -1,5 +1,5 @@
 //! The user's defaults: the style a new formula gets, the format a new Word or WPS Writer equation is inserted in,
-//! and how a MathType equation's double-click is handled.
+//! the equation number format of a document that has none yet, and how a MathType equation's double-click is handled.
 
 use formula_format::{Faces, Style};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,21 @@ pub struct UserSettings {
     /// Double-clicking a MathType equation opens our editor; when false, MathType opens it while MathType is
     /// installed (without MathType our editor always opens).
     pub mathtype_double_click_opens_editor: bool,
+    /// The number format a document gets with its first numbered equation (a document with numbers keeps its own).
+    pub number_format: NumberFormat,
+}
+
+/// How equations are numbered: (1), (1.1), (1-1), (1.1.1) or (1.1-1); the chapter and section numbers come from the
+/// document's chapter / section breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NumberFormat {
+    Continuous,
+    #[default]
+    ChapterDot,
+    ChapterDash,
+    SectionDot,
+    SectionDash,
 }
 
 /// A format of a Word or WPS Writer equation.
@@ -46,6 +61,7 @@ impl Default for UserSettings {
             style: StyleDefaults::default(),
             insert_format: EquationFormat::WordEquation,
             mathtype_double_click_opens_editor: true,
+            number_format: NumberFormat::ChapterDot,
         }
     }
 }

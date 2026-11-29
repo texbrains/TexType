@@ -7,7 +7,8 @@ namespace TexType.Word;
 
 /// <summary>
 /// An equation in the document being edited: its export goes to the app, and the answer replaces it in place, keeps
-/// its type and stays selected.
+/// its type and stays selected. A numbered equation keeps its number: the app numbers the edited formula in the same
+/// series and the document's format, and the number's fields are updated in the same undo entry.
 /// </summary>
 internal sealed class ExistingEquation : IEquationEdit
 {
@@ -39,7 +40,7 @@ internal sealed class ExistingEquation : IEquationEdit
             range = math.Range;
             var display = math.Type == WdOMathType.wdOMathDisplay;
             var request = new EditEquation(
-                Export(range), EquationFormat.WordEquation, display, EquationLayout.MathFont(range),
+                Export(range), EquationFormat.WordEquation, display, Numbering(range), EquationLayout.MathFont(range),
                 EquationLayout.EquationSize(range));
             var equation = new ExistingEquation(word, range, display, request);
             range = null;
@@ -58,8 +59,23 @@ internal sealed class ExistingEquation : IEquationEdit
         if (formula is not WordEquationFormula)
             throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
+        Action<Range>? updateNumber = Request.Number is null ? null : written =>
+        {
+            var fields = written.Fields;
+            try { fields.Update(); }
+            finally { ComObjects.Release(fields); }
+        };
         FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
-            new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula));
+            new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula), after: updateNumber);
+    }
+
+    // A numbered equation's series and the document's number format; none for an equation without a number.
+    private static EquationNumbering? Numbering(Range equation)
+    {
+        if (!(equation.Text ?? string.Empty).Contains("#") || DocumentNumbering.SeriesIn(equation) is not { } series) return null;
+        var document = equation.Document;
+        try { return new EquationNumbering(series, DocumentNumbering.Format(document, SettingsView.Default.NumberFormat)); }
+        finally { ComObjects.Release(document); }
     }
 
     public void Dispose() => ComObjects.Release(range);

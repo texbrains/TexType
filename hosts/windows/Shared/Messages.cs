@@ -15,6 +15,7 @@ public sealed record Request(ulong Id, RequestBody Body);
 [JsonDerivedType(typeof(SetInsertFormat), "setInsertFormat")]
 [JsonDerivedType(typeof(ConvertEquations), "convertEquations")]
 [JsonDerivedType(typeof(LatexToEquations), "latexToEquations")]
+[JsonDerivedType(typeof(NumberEquations), "numberEquations")]
 public abstract record RequestBody;
 
 /// <summary>The first message of every connection.</summary>
@@ -30,8 +31,26 @@ public sealed record GetSettings : RequestBody;
 /// in; <paramref name="FontSizePt"/> is the edited equation's size, or the text's where a new one goes (a MathType
 /// equation's own size is read by the app). Answered when the user inserts it or closes the editor.
 /// </summary>
-public sealed record EditEquation(string? WordOpenXml, EquationFormat? Format, bool Display, string MathFont, double FontSizePt)
+public sealed record EditEquation(
+    string? WordOpenXml, EquationFormat? Format, bool Display, EquationNumbering? Number, string MathFont, double FontSizePt)
     : RequestBody;
+
+/// <summary>
+/// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, or the one the
+/// document uses) and the document's number format. A MathType object's number is fields the add-in writes itself.
+/// </summary>
+public sealed record EquationNumbering(string Label, NumberFormat Format);
+
+/// <summary>(1), (1.1), (1-1), (1.1.1), (1.1-1); chapter and section come from the document's chapter / section breaks.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<NumberFormat>))]
+public enum NumberFormat
+{
+    [JsonStringEnumMemberName("continuous")] Continuous,
+    [JsonStringEnumMemberName("chapterDot")] ChapterDot,
+    [JsonStringEnumMemberName("chapterDash")] ChapterDash,
+    [JsonStringEnumMemberName("sectionDot")] SectionDot,
+    [JsonStringEnumMemberName("sectionDash")] SectionDash,
+}
 
 /// <summary>Sets the format new equations are inserted in; answered with the settings.</summary>
 public sealed record SetInsertFormat(EquationFormat Format) : RequestBody;
@@ -59,6 +78,15 @@ public enum ConvertTarget
 
 /// <summary>Turns LaTeX written in paragraphs' text into equations of the format the user inserts in.</summary>
 public sealed record LatexToEquations(TextParagraph[] Paragraphs, string MathFont) : RequestBody;
+
+/// <summary>
+/// Numbers Word equations again from their own OMML (never through LaTeX): each gets <paramref name="Number"/>, or loses
+/// its number when it is null. Answered with one result per equation, in order (<see cref="EquationsConverted"/>).
+/// </summary>
+public sealed record NumberEquations(NumberEquation[] Equations, EquationNumbering? Number, string MathFont) : RequestBody;
+
+/// <summary>One Word equation to number: its export and its size.</summary>
+public sealed record NumberEquation(string WordOpenXml, double FontSizePt);
 
 /// <summary>One paragraph's text (its Range.Text) and the size of its text.</summary>
 public sealed record TextParagraph(string Text, double FontSizePt);

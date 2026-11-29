@@ -1,6 +1,6 @@
 // TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (Chrome DevTools Protocol
 // into its WebView2, input sent to the page only), the document read back through COM. Stops at the first failure.
-//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype|convert]
+//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype|convert|numbering]
 // See README.md for what each mode checks and what has to be set up first.
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const HOST = process.argv[2] ?? "word";
 const MODE = process.argv[3] ?? "full";
 const WPS = HOST === "wps";
-const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert"];
+const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert", "numbering"];
 if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
@@ -615,6 +615,135 @@ async function convert() {
   log("final", JSON.stringify(await state()));
 }
 
+// Numbered equations: chapters from the hidden breaks (chapter 1 before the first heading and continuing into it),
+// every number renumbered after an insert, update numbers after a deletion, an edit keeping its number, a MathType
+// number in the same chapters, save and reopen; one Undo each. Word only for now.
+async function numbering() {
+  if (WPS) throw new Error("the numbering mode runs in Word");
+  const menu = (item) => ps("ribbon.ps1", ["-Menu", b64("插入为"), ...(item ? ["-Item", b64(item)] : [])]);
+  const format = async (item) => {
+    log(await menu(item));
+    await waitFor(`insert format ${item}`, async () => (await menu()).endsWith(item));
+  };
+  // PowerShell writes a list of one as that one item
+  const list = (value) => (value == null ? [] : [].concat(value));
+  const numbers = async () => list(JSON.parse(await word("numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
+  const snapshot = async () => {
+    const s = await state();
+    return JSON.stringify({ p: s.paragraphs, e: s.equations.map((x) => x.text.normalize("NFKC")), o: (s.objects ?? []).length });
+  };
+  const numbered = async (name, typed) => {
+    const before = await snapshot();
+    check((await openEditor("编号公式")) === "", `${name}: the editor opens empty`);
+    await page.type(typed);
+    await finish(INSERT);
+    const after = await snapshot();
+    const n = await numbers();
+    log(`${name}:`, JSON.stringify(n));
+    return { before, after, n };
+  };
+  const undoRedo = async (name, { before, after }) => {
+    log(await word("undo"));
+    const undone = await snapshot();
+    if (undone !== before) log("undone", undone);
+    check(undone === before, `${name}: one undo restores the document exactly`);
+    log(await word("redo"));
+    check((await snapshot()) === after, `${name}: redo restores it`);
+  };
+  const same = (actual, expected, what) => check(JSON.stringify(actual) === JSON.stringify(expected), `${what}: ${JSON.stringify(actual)}`);
+
+  await format("Word 公式");
+  log(await word("set-text", { Name: "Intro.\nChapter one\nBody one.\nChapter two\nBody two." }));
+  log(await word("heading", { Index: 2, Where: "1" }));
+  log(await word("heading", { Index: 4, Where: "1" }));
+
+  log(await word("caret-end-of", { Name: "Intro." }));
+  let r = await numbered("before the first heading", "a=b");
+  same(r.n, ["word:1.1"], "an equation before the first heading is chapter 1");
+  await undoRedo("numbered insert", r);
+
+  log(await word("caret-end-of", { Name: "Body one." }));
+  r = await numbered("in chapter one", "c=d");
+  same(r.n, ["word:1.1", "word:1.2"], "the first heading continues chapter 1");
+
+  log(await word("caret-end-of", { Name: "Body two." }));
+  r = await numbered("in chapter two", "e=f");
+  same(r.n, ["word:1.1", "word:1.2", "word:2.1"], "the second heading starts chapter 2");
+  await undoRedo("numbered insert with a chapter break", r);
+
+  log(await word("caret-end-of", { Name: "Intro." }));
+  r = await numbered("before all others", "g=h");
+  same(r.n, ["word:1.1", "word:1.2", "word:1.3", "word:2.1"], "every number moved on after an insert");
+
+  // a number deleted by hand; update numbers puts the rest in order again
+  log(await word("delete-omath", { Index: 1 }));
+  log("after deleting the first:", JSON.stringify(await numbers()));
+  let before;
+  log(await press("更新编号"));
+  await waitFor("numbers updated", async () => JSON.stringify(await numbers()) === JSON.stringify(["word:1.1", "word:1.2", "word:2.1"]), 20000);
+  check(true, "update numbers put the numbers in order again");
+
+  // an edit keeps the number
+  log(await word("select-omath", { Index: 1 }));
+  const value = await openEditor("编辑公式");
+  check(/^a=b$/.test(value ?? ""), `the numbered equation opens without its number: ${value}`);
+  await page.end();
+  await page.type("+1");
+  await finish(INSERT);
+  same(await numbers(), ["word:1.1", "word:1.2", "word:2.1"], "the edited equation kept its number");
+  check((await state()).equations[0].text.normalize("NFKC").includes("a=b+1"), "and has the new content");
+
+  // a MathType number counts in the same chapters, with MathType's own counter
+  await format("MathType");
+  log(await word("caret-end-of", { Name: "Body two." }));
+  r = await numbered("MathType in chapter two", "x");
+  check(r.n.includes("mathtype:2.1"), "a MathType number in chapter 2 is (2.1)");
+  await undoRedo("numbered MathType insert", r);
+  await format("Word 公式");
+
+  // the numbering menu: format changes rewrite every number (Word equations and MathType), remove and number again
+  const numberMenu = (item) => ps("ribbon.ps1", ["-Menu", b64("编号"), "-Item", b64(item)]);
+  const texts = async () => list(JSON.parse(await word("numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}:${n.kind === "word" ? (n.text.match(/\d[\d.\-]*\d/) ?? [""])[0] : ""}`);
+  const settle = (what, test) => waitFor(what, test, 20000);
+  log("ranges", await word("ranges"));
+  log(await numberMenu("(1-1)"));
+  await settle("format (1-1)", async () => (await texts()).join() === "word:1.1:1-1,word:1.2:1-2,mathtype:2.1:,word:2.1:2-1");
+  check(true, `format (1-1): ${(await texts()).join(" ")}`);
+  log(await numberMenu("(1.1.1)"));
+  await settle("format (1.1.1)", async () => (await numbers()).join() === "word:1.1.1,word:1.1.2,mathtype:2.1.1,word:2.1.1");
+  check(true, `format (1.1.1): ${(await numbers()).join(" ")}`);
+  log(await word("undo"));
+  same(await numbers(), ["word:1.1", "word:1.2", "mathtype:2.1", "word:2.1"], "one undo takes the format change back");
+  log(await numberMenu("(1.1)"));
+  await settle("format (1.1)", async () => (await texts()).join() === "word:1.1:1.1,word:1.2:1.2,mathtype:2.1:,word:2.1:2.1");
+
+  log(await word("select-omath", { Index: 1 }));
+  before = await snapshot();
+  log(await numberMenu("删除所选编号"));
+  await settle("number removed", async () => (await numbers()).join() === "word:1.1,mathtype:2.1,word:2.1");
+  check(!(await state()).equations[0].text.includes("#"), "the first equation has no number any more");
+  log(await word("select-omath", { Index: 1 }));
+  log(await numberMenu("为所选行间公式编号"));
+  await settle("numbered again", async () => (await numbers()).join() === "word:1.1,word:1.2,mathtype:2.1,word:2.1");
+  check(true, "numbering the selection gave it its number back");
+
+  log(await word("caret-end-of", { Name: "Body one." }));
+  check((await openEditor("行间公式")) === "", "an unnumbered display equation");
+  await page.type("y=z");
+  await finish(INSERT);
+  log(await numberMenu("为全文行间公式编号"));
+  await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+  await settle("all numbered", async () => (await numbers()).join() === "word:1.1,word:1.2,word:1.3,mathtype:2.1,word:2.1");
+  check(true, "numbering the document numbered the new display equation in its place");
+
+  log(await word("save"));
+  const saved = await numbers();
+  log(await word("reopen"));
+  await sleep(2000);
+  same(await numbers(), saved, "the numbers are the same after save and reopen");
+  log("final", JSON.stringify(await state()));
+}
+
 // ---------- the run ----------
 let failed = null;
 try {
@@ -656,7 +785,7 @@ try {
   if (WPS) { log(await word("connect")); await sleep(1500); }
   log("document", JSON.stringify(await state()));
 
-  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert }[MODE]();
+  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert, numbering }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);

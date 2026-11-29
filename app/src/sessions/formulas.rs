@@ -6,14 +6,16 @@
 use anyhow::{anyhow, Result};
 use convert::mathtype::equation;
 use convert::mathtype::picture::Fonts;
-use protocol::{EquationFormat, Formula};
+use convert::omml::EquationNumber;
+use protocol::{EquationFormat, EquationNumbering, Formula, NumberFormat};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
 /// What to make: the LaTeX, inline or display, the size in points, the format, the document's math font (named on
-/// every run of a Word equation), and for an edited MathType equation the object it replaces (its records the edit
-/// does not change are kept).
+/// every run of a Word equation), for an edited MathType equation the object it replaces (its records the edit does
+/// not change are kept), and for a numbered Word equation its number (a MathType object's number is fields the add-in
+/// writes beside it).
 pub(super) struct Wanted<'a> {
     pub latex: &'a str,
     pub display: bool,
@@ -21,6 +23,7 @@ pub(super) struct Wanted<'a> {
     pub format: EquationFormat,
     pub math_font: &'a str,
     pub original: Option<&'a [u8]>,
+    pub number: Option<&'a EquationNumbering>,
 }
 
 /// The formula an add-in writes for `wanted`. Waits for the render page (LaTeX to MathML).
@@ -28,7 +31,12 @@ pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
     let mathml = crate::render::mathml(app, wanted.latex, wanted.display)?;
     match wanted.format {
         EquationFormat::WordEquation => {
-            let omml = convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
+            let mut omml =
+                convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
+            if let Some(numbering) = wanted.number {
+                omml = convert::omml::numbered_equation(&omml, &equation_number(numbering))
+                    .map_err(|error| anyhow!(error))?;
+            }
             Ok(Formula::WordEquation {
                 omml: convert::omml::insertion_omml(&omml, wanted.math_font)
                     .map_err(|error| anyhow!(error))?,
@@ -53,6 +61,23 @@ pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
                 font_size_pt: wanted.size_pt,
             })
         }
+    }
+}
+
+/// The parts of a number in `format`: chapter, section, and the separator before the equation number.
+pub(super) fn equation_number(numbering: &EquationNumbering) -> EquationNumber<'_> {
+    let (chapter, section, separator) = match numbering.format {
+        NumberFormat::Continuous => (false, false, "."),
+        NumberFormat::ChapterDot => (true, false, "."),
+        NumberFormat::ChapterDash => (true, false, "-"),
+        NumberFormat::SectionDot => (true, true, "."),
+        NumberFormat::SectionDash => (true, true, "-"),
+    };
+    EquationNumber {
+        label: &numbering.label,
+        chapter,
+        section,
+        separator,
     }
 }
 

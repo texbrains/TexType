@@ -15,6 +15,19 @@ pub(super) fn omml_to_mathml(omml: &str, display: bool) -> Result<String, String
     omml_mathml::omml_to_mathml(omml, display)
 }
 
+/// The equation of an export without its number (an unnumbered equation as it is).
+pub(super) fn without_number(
+    word_open_xml: &str,
+) -> Result<
+    (
+        crate::omml::dotnet::dom::Doc,
+        crate::omml::dotnet::dom::NodeId,
+    ),
+    String,
+> {
+    omml_mathml::without_number(word_open_xml)
+}
+
 /// MathMlToLatexConverter.Convert.
 pub(super) fn mathml_to_latex(mathml: &str) -> Result<String, String> {
     mathml_latex::mathml_to_latex(mathml)

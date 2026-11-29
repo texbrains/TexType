@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>TexType.Word</AssemblyName>
     <RootNamespace>TexType.Word</RootNamespace>
-    <ProductKeys>word_addin_progid word_addin_clsid</ProductKeys>
+    <ProductKeys>word_addin_progid word_addin_clsid word_bookmark_prefix word_number_format_variable</ProductKeys>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Shared\Shared.csproj" />

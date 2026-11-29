@@ -4,13 +4,13 @@
 //! it in the editor and inserting it, whatever format it came from. One equation that does not convert is reported
 //! and left as it is; the others are converted.
 
-use super::formulas::{equation_latex, mathtype_latex, produce, Wanted};
+use super::formulas::{self, equation_latex, mathtype_latex, produce, Wanted};
 use super::read_settings;
 use anyhow::{anyhow, Result};
 use convert::latex_text;
 use protocol::{
     ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, ErrorCode,
-    FoundLatex, LatexToEquations, ResponseBody,
+    Formula, FoundLatex, LatexToEquations, NumberEquations, ResponseBody,
 };
 use tauri::AppHandle;
 
@@ -88,6 +88,35 @@ pub async fn latex_to_equations(app: &AppHandle, request: LatexToEquations) -> R
     .await
 }
 
+/// The answer to `numberEquations`: each Word equation numbered again from its own OMML (or without its number).
+pub async fn number_equations(request: NumberEquations) -> ResponseBody {
+    blocking(move || {
+        let number = request.number.as_ref().map(formulas::equation_number);
+        let equations = request
+            .equations
+            .iter()
+            .map(|equation| {
+                converted(|| {
+                    let omml = convert::omml::renumbered(
+                        &equation.word_open_xml,
+                        number.as_ref(),
+                        &request.math_font,
+                    )
+                    .map_err(|error| anyhow!(error))?;
+                    Ok(Converted::Formula {
+                        formula: Formula::WordEquation {
+                            omml,
+                            font_size_pt: equation.font_size_pt,
+                        },
+                    })
+                })
+            })
+            .collect();
+        ResponseBody::EquationsConverted { equations }
+    })
+    .await
+}
+
 /// An equation's LaTeX, as the editor opens it, and its size.
 fn source_latex(equation: &ConvertEquation) -> Result<(String, f64)> {
     match equation.format {
@@ -123,6 +152,7 @@ fn written(
         format,
         math_font,
         original: None,
+        number: None,
     };
     Ok(Converted::Formula {
         formula: produce(app, &wanted)?,

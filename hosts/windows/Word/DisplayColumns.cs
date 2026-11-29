@@ -7,7 +7,9 @@ namespace TexType.Word;
 /// <summary>
 /// The width a display line is laid out in: its table cell's (without the cell's padding), else its column's. Tab
 /// stops count from the left edge of that column (Word 16 and Word for Mac, measured with two-column sections), so a
-/// stop sized from the whole page lands in the wrong place in a column.
+/// stop sized from the whole page lands in the wrong place in a column. Columns of different widths get no special
+/// handling (decided 2026-11-28): the narrowest, which keeps a line inside every column, without asking Word for the
+/// line's place on the page.
 /// </summary>
 internal static class DisplayColumns
 {
@@ -30,7 +32,7 @@ internal static class DisplayColumns
             columns = setup.TextColumns;
             if (columns.Count <= 1) return page;
             if (columns.EvenlySpaced != 0) return columns.Width;
-            return ColumnAt(columns, setup.LeftMargin, range) ?? page;
+            return Narrowest(columns) ?? page;
         }
         finally
         {
@@ -61,28 +63,15 @@ internal static class DisplayColumns
         }
     }
 
-    // Columns of different widths: the one the range's line starts in, from its horizontal position on the page (a
-    // layout query, asked only here).
-    private static float? ColumnAt(TextColumns columns, float leftMargin, Range range)
+    private static float? Narrowest(TextColumns columns)
     {
-        object position = range.get_Information(WdInformation.wdHorizontalPositionRelativeToPage);
-        var x = Convert.ToSingle(position) - leftMargin;
-        var left = 0f;
+        float? narrowest = null;
         for (var index = 1; index <= columns.Count; index++)
         {
             var column = columns[index];
-            try
-            {
-                var width = column.Width;
-                var space = index < columns.Count ? column.SpaceAfter : 0f;
-                if (x < left + width + space / 2) return width;
-                left += width + space;
-            }
-            finally
-            {
-                ComObjects.Release(column);
-            }
+            try { narrowest = Math.Min(narrowest ?? float.MaxValue, column.Width); }
+            finally { ComObjects.Release(column); }
         }
-        return null;
+        return narrowest;
     }
 }
