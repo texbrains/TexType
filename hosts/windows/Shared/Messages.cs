@@ -65,8 +65,12 @@ public enum EquationFormat
 /// <summary>Converts equations of a document; answered with one result per equation, in order.</summary>
 public sealed record ConvertEquations(ConvertEquation[] Equations, ConvertTarget Target, string MathFont) : RequestBody;
 
-/// <summary>One equation to convert: its export, format, type and size (a MathType equation's own size is read by the app).</summary>
-public sealed record ConvertEquation(string WordOpenXml, EquationFormat Format, bool Display, double FontSizePt);
+/// <summary>
+/// One equation to convert: its export, format, type and size (a MathType equation's own size is read by the app);
+/// <paramref name="Number"/> for a numbered equation converted into a Word equation (a MathType result's number is
+/// fields the add-in writes).
+/// </summary>
+public sealed record ConvertEquation(string WordOpenXml, EquationFormat Format, bool Display, double FontSizePt, EquationNumbering? Number);
 
 [JsonConverter(typeof(JsonStringEnumConverter<ConvertTarget>))]
 public enum ConvertTarget

@@ -283,6 +283,23 @@ switch ($Action) {
     $maths = @(); foreach ($m in $d.OMaths) { $maths += ('{0}-{1} in {2} paragraph(s)' -f $m.Range.Start, $m.Range.End, $m.Range.Paragraphs.Count) }
     Out-Json @{ paragraphs = $paras; equations = $maths }
   }
+  'ref-results' {
+    # the results of the REF fields in the paragraph that starts with the text (a GOTOBUTTON's display is not in its text)
+    $d = Get-Doc
+    foreach ($p in $d.Paragraphs) {
+      if (-not $p.Range.Text.StartsWith($Name)) { continue }
+      $out = @(); foreach ($f in $p.Range.Fields) { if ($f.Code.Text -match '^\s*REF\s') { $out += $f.Result.Text } }
+      return (Out-Json @($out))
+    }
+    throw ('no paragraph starts with ' + $Name)
+  }
+  'statusbar' { [string](Get-Doc).Application.StatusBar }
+  'set-last' {
+    # the text of the document's last paragraph
+    $d = Get-Doc
+    $last = $d.Paragraphs.Last.Range; $last.MoveEnd(1, -1) | Out-Null; $last.Text = $Name
+    'last paragraph: ' + $Name
+  }
   'delete-omath' {
     $d = Get-Doc
     $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range.Delete() | Out-Null

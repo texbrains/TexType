@@ -49,8 +49,8 @@ internal static class Feedback
         MessageBox.Show(Owner(word), text, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
-    // Word's active window; none when no document is open.
-    private static IWin32Window? Owner(WordApplication word)
+    /// <summary>Word's active window, for dialogs over it; none when no document is open.</summary>
+    public static IWin32Window? Owner(WordApplication word)
     {
         var windows = word.Windows;
         try

@@ -84,6 +84,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.EditButton: edits.EditSelected(); break;
                 case Ribbon.NumberedButton: edits.InsertNumbered(settings!.Current); break;
                 case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
+                case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
                 case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
                 case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
@@ -91,7 +92,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:
                     if (Ribbon.ConversionOf(control.Id) is { } conversion)
-                        conversions!.Convert(conversion.Target, conversion.WholeDocument);
+                        conversions!.Convert(conversion.Target, conversion.WholeDocument, settings!.Current);
                     else if (Ribbon.LatexToEquationsOf(control.Id) is { } wholeDocument)
                         conversions!.LatexToEquations(wholeDocument);
                     break;

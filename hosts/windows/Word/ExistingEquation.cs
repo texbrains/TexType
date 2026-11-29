@@ -59,11 +59,15 @@ internal sealed class ExistingEquation : IEquationEdit
         if (formula is not WordEquationFormula)
             throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
+        var bookmarks = Request.Number is null ? [] : EquationReferences.BookmarksIn(range);
         Action<Range>? updateNumber = Request.Number is null ? null : written =>
         {
             var fields = written.Fields;
             try { fields.Update(); }
             finally { ComObjects.Release(fields); }
+            var document = written.Document;
+            try { EquationReferences.Rewrite(document, EquationReferences.Rebind(document, bookmarks, written, mathType: false)); }
+            finally { ComObjects.Release(document); }
         };
         FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
             new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula), after: updateNumber);

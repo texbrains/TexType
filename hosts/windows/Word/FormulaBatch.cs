@@ -33,6 +33,8 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
 
     private readonly List<Entry> entries = [];
     private readonly List<string> failures = [];
+    // told each written item's index (the order of Add) and range, inside the undo entry
+    private Action<int, Range>? onWritten;
 
     /// <summary>
     /// An item to write over <paramref name="target"/>, in document order; the batch releases the range.
@@ -51,8 +53,9 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
     /// items and after them (numbering: chapter breaks, MathType numbers, the number update); in WPS each is an entry of
     /// its own, as every item is there.
     /// </summary>
-    public void Run(string? noneFound = null, Action? before = null, Action? after = null)
+    public void Run(string? noneFound = null, Action? before = null, Action? after = null, Action<int, Range>? each = null)
     {
+        onWritten = each;
         if (entries.Count == 0 && before is null && after is null)
         {
             Feedback.Summary(word, 0, failures, noneFound);
@@ -122,7 +125,9 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
         var storyBefore = entry.Target.StoryLength;
         try
         {
-            ComObjects.Release(FormulaWriter.Write(entry.Target, entry.Item, entry.Placement, entry.Plan));
+            var written = FormulaWriter.Write(entry.Target, entry.Item, entry.Placement, entry.Plan);
+            try { onWritten?.Invoke(entries.IndexOf(entry), written); }
+            finally { ComObjects.Release(written); }
             return (true, false);
         }
         catch (Exception error) when (error is not OutOfMemoryException)

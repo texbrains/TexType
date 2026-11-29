@@ -9,8 +9,8 @@ use super::read_settings;
 use anyhow::{anyhow, Result};
 use convert::latex_text;
 use protocol::{
-    ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, ErrorCode,
-    Formula, FoundLatex, LatexToEquations, NumberEquations, ResponseBody,
+    ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, EquationNumbering,
+    ErrorCode, Formula, FoundLatex, LatexToEquations, NumberEquations, ResponseBody,
 };
 use tauri::AppHandle;
 
@@ -31,6 +31,7 @@ pub async fn convert_equations(app: &AppHandle, request: ConvertEquations) -> Re
                         size,
                         request.target,
                         &request.math_font,
+                        equation.number.as_ref(),
                     )
                 })
             })
@@ -77,6 +78,7 @@ pub async fn latex_to_equations(app: &AppHandle, request: LatexToEquations) -> R
                                 paragraph.font_size_pt,
                                 target,
                                 &request.math_font,
+                                None,
                             )
                         }),
                     })
@@ -127,7 +129,8 @@ fn source_latex(equation: &ConvertEquation) -> Result<(String, f64)> {
     .map_err(|error| anyhow!(error))
 }
 
-/// LaTeX as an equation of the target format (or as text), as the editor's insert writes it.
+/// LaTeX as an equation of the target format (or as text), as the editor's insert writes it; a Word equation
+/// numbered when `number` says so (text has no number).
 fn written(
     app: &AppHandle,
     latex: &str,
@@ -135,6 +138,7 @@ fn written(
     size_pt: f64,
     target: ConvertTarget,
     math_font: &str,
+    number: Option<&EquationNumbering>,
 ) -> Result<Converted> {
     let format = match target {
         ConvertTarget::Latex => {
@@ -152,7 +156,7 @@ fn written(
         format,
         math_font,
         original: None,
-        number: None,
+        number,
     };
     Ok(Converted::Formula {
         formula: produce(app, &wanted)?,

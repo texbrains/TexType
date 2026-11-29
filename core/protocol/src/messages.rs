@@ -73,6 +73,10 @@ pub struct ConvertEquation {
     pub display: bool,
     /// The equation's size in points (a MathType equation's own size is read from its data).
     pub font_size_pt: f64,
+    /// A numbered equation converted into a Word equation: the number it gets (series and format, read from the
+    /// document). None otherwise; a MathType result's number is fields the add-in writes beside it.
+    #[serde(default)]
+    pub number: Option<EquationNumbering>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
