@@ -23,13 +23,19 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private WordApplication? word;
     private OfficeDispatcher? dispatcher;
     private EquationCommands? commands;
+    private SettingsCache? settings;
+    // Passed in by Office when the ribbon loads: kept, never released.
+    private IRibbonUI? ribbon;
 
     public void OnConnection(object application, int connectMode, object addInInstance, ref Array custom)
     {
         // Passed in by Office: kept, never released.
         word = (WordApplication)application;
         dispatcher = new OfficeDispatcher();
-        commands = new EquationCommands(word, dispatcher);
+        var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
+        commands = new EquationCommands(word, dispatcher, hello);
+        settings = new SettingsCache(dispatcher, hello);
+        settings.Changed += () => ribbon?.Invalidate();
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
     }
 
@@ -40,15 +46,19 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         word = null;
         dispatcher = null;
         commands = null;
+        settings = null;
+        ribbon = null;
     }
 
     public void OnAddInsUpdate(ref Array custom) { }
 
-    public void OnStartupComplete(ref Array custom) { }
+    public void OnStartupComplete(ref Array custom) => settings?.Refresh();
 
     public void OnBeginShutdown(ref Array custom) { }
 
     public string GetCustomUI(string ribbonId) => Ribbon.Xml(OfficeHost.IsWps);
+
+    public void OnRibbonLoad(IRibbonUI loaded) => ribbon = loaded;
 
     public void OnAction(IRibbonControl control)
     {
@@ -67,6 +77,22 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             Feedback.Report(app, error);
         }
+        settings!.Refresh();
+    }
+
+    public bool GetPressed(IRibbonControl control) =>
+        Ribbon.FormatOf(control.Id) is { } format && settings?.Current.InsertFormat == format;
+
+    public string GetLabel(IRibbonControl control) =>
+        Ribbon.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, OfficeHost.IsWps);
+
+    // A toggle in the format menu: the one clicked becomes the format (clicking the current one keeps it).
+    public void OnToggle(IRibbonControl control, bool pressed)
+    {
+        var app = word!;
+        if (Ribbon.FormatOf(control.Id) is not { } format) return;
+        settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
+        ribbon?.Invalidate();
     }
 
     // The first click has put the caret where the user clicked: on an equation, the editor opens instead of Word's
@@ -76,7 +102,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         var (app, edits) = (word!, commands!);
         try
         {
-            cancel = edits.EditAt(selection);
+            cancel = edits.EditAt(selection, settings!.Current);
         }
         catch (Exception error)
         {

@@ -6,7 +6,7 @@ namespace TexType.Shared;
 /// <summary>The protocol's version, size limit and JSON form, as core/protocol defines them.</summary>
 public static class Protocol
 {
-    public const uint Version = 1;
+    public const uint Version = 2;
 
     /// <summary>The largest message either side accepts.</summary>
     public const int MaxMessageBytes = 16 * 1024 * 1024;

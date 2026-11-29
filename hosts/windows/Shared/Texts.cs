@@ -20,6 +20,9 @@ public static class Texts
     public static string InlineEquationWps => Pick("行内\n公式", "Inline \nEquation");
     public static string DisplayEquationWps => Pick("行间\n公式", "Display \nEquation");
     public static string EditEquationWps => Pick("编辑\n公式", "Edit \nEquation");
+    public static string InsertAs(string format) => Pick($"插入为：{format}", $"Insert as: {format}");
+    public static string HostEquationFormat(bool wps) => wps ? Pick("WPS 公式", "WPS Equation") : Pick("Word 公式", "Word Equation");
+    public static string MathTypeFormat => "MathType";
 
     // Undo list entries.
     public static string UndoInsertEquation => Pick("插入公式", "Insert Equation");
@@ -34,5 +37,6 @@ public static class Texts
     public static string EquationChanged => Pick("公式在编辑期间被删除或修改，未写入。", "The equation was removed or changed while it was being edited; nothing was written.");
     public static string NoTextSize => Pick("无法读取插入位置的字号。", "The text size at the insertion point cannot be read.");
     public static string NoEquationCreated => Pick("Word 没有生成公式。", "Word did not create the equation.");
+    public static string NoObjectCreated => Pick("Word 没有插入 MathType 公式。", "Word did not insert the MathType equation.");
     public static string Failed(string reason) => Pick($"TexType：{reason}", $"TexType: {reason}");
 }

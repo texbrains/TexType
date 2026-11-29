@@ -2,11 +2,12 @@
 //! AppleScriptTask with files, loopback HTTP) carries exactly these.
 
 use serde::{Deserialize, Serialize};
+pub use settings::EquationFormat;
 use settings::UserSettings;
 
 /// Version of the app <-> add-in protocol. A peer with another version is refused with a clear message instead of
 /// being half understood.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -21,21 +22,29 @@ pub enum RequestBody {
     Hello(Hello),
     /// The user's settings (requirement A5: add-ins keep none of their own).
     GetSettings,
-    /// Opens the editor for one Word equation. Answered when the user inserts it (`equationEdited`) or closes the
-    /// editor (`cancelled`); the connection waits meanwhile.
+    /// Opens the editor for one Word equation. Answered when the user inserts it (`equationEdited` for a Word
+    /// equation, `mathTypeEdited` for a MathType object) or closes the editor (`cancelled`); the connection waits
+    /// meanwhile.
     EditEquation(EditEquation),
+    /// Sets the format new Word and WPS Writer equations are inserted in. Answered with the settings.
+    SetInsertFormat { format: EquationFormat },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditEquation {
-    /// The equation being edited as the host exports it (its range's WordOpenXML), or none for a new equation.
+    /// The equation being edited as the host exports it (its range's WordOpenXML: the m:oMath, or the run holding
+    /// the MathType object), or none for a new equation.
     pub word_open_xml: Option<String>,
+    /// The edited equation's format; for a new one, none means the format the user inserts in (`insertFormat` in
+    /// the settings).
+    pub format: Option<EquationFormat>,
     /// A display equation (its own paragraph) rather than inline.
     pub display: bool,
     /// The document's math font: the result names it on every mathematical run.
     pub math_font: String,
-    /// The equation's size in points: the edited equation's, or the text's where a new one goes.
+    /// The equation's size in points: the edited equation's, or the text's where a new one goes. (A MathType
+    /// equation's own size is in its data; the app reads it from there.)
     pub font_size_pt: f64,
 }
 
@@ -82,6 +91,19 @@ pub enum ResponseBody {
     EquationEdited {
         omml: String,
         /// The size the user chose in the editor, in points: the add-in gives the equation this size.
+        font_size_pt: f64,
+    },
+    /// The edited equation as a MathType object: the object (an OLE compound file) and its picture (a placeable
+    /// WMF), both base64, and the picture's size. The add-in shows the picture at that size and lowers it by
+    /// `depthPt` so the equation's baseline sits on the text's.
+    #[serde(rename_all = "camelCase")]
+    MathTypeEdited {
+        object: String,
+        picture: String,
+        width_pt: f64,
+        height_pt: f64,
+        depth_pt: f64,
+        /// The size the user chose in the editor, in points (the equation's full size).
         font_size_pt: f64,
     },
     /// The user closed the editor without inserting.

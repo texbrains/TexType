@@ -2,13 +2,13 @@
 //! per connection, messages framed as core/protocol says. The pipe's default security lets only this user (and
 //! administrators) write to it; remote clients are refused.
 
-use super::edit_equation;
+use super::{edit_equation, set_insert_format, settings};
 use protocol::{
     decode_request, encode_response, frame, welcome, ErrorCode, Request, RequestBody, Response,
     ResponseBody, MAX_MESSAGE_BYTES,
 };
 use std::io;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
@@ -122,6 +122,7 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
                 refusal(ErrorCode::BadRequest, "hello is sent once per connection")
             }
             RequestBody::GetSettings => settings(app),
+            RequestBody::SetInsertFormat { format } => set_insert_format(app, format),
             RequestBody::EditEquation(edit) => {
                 let mut probe = [0u8; 1];
                 tokio::select! {
@@ -146,25 +147,6 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
         .await?;
     }
     Ok(())
-}
-
-fn settings(app: &AppHandle) -> ResponseBody {
-    let path = match app.path().app_config_dir() {
-        Ok(dir) => dir.join("settings.json"),
-        Err(error) => {
-            return refusal(
-                ErrorCode::SettingsUnreadable,
-                &format!("the settings folder is unknown: {error}"),
-            )
-        }
-    };
-    match settings::read(&path) {
-        Ok(settings) => ResponseBody::Settings { settings },
-        Err(error) => refusal(
-            ErrorCode::SettingsUnreadable,
-            &format!("the settings file cannot be read: {error}"),
-        ),
-    }
 }
 
 fn refusal(code: ErrorCode, message: &str) -> ResponseBody {

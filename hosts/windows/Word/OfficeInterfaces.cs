@@ -47,10 +47,31 @@ public interface IRibbonControl
     string Id { get; }
 }
 
+/// <summary>The loaded ribbon (Office core type library; only the members used are declared, in their order).</summary>
+[ComImport, Guid("000C03A7-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+public interface IRibbonUI
+{
+    /// <summary>Asks again for every control's state (getLabel, getPressed ...).</summary>
+    [DispId(1)]
+    void Invalidate();
+}
+
 /// <summary>The ribbon callbacks, which Office calls by name through IDispatch.</summary>
 [ComVisible(true), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
 public interface IRibbonCallbacks
 {
     [DispId(1)]
     void OnAction(IRibbonControl control);
+
+    [DispId(2)]
+    void OnRibbonLoad(IRibbonUI ribbon);
+
+    [DispId(3)]
+    bool GetPressed(IRibbonControl control);
+
+    [DispId(4)]
+    void OnToggle(IRibbonControl control, bool pressed);
+
+    [DispId(5)]
+    string GetLabel(IRibbonControl control);
 }

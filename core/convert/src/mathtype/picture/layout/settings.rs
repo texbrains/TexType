@@ -70,27 +70,10 @@ pub(super) const FENCE_SPACE: usize = 29;
 
 /// An EQN_PREFS dimension array: per dimension its unit (0 in, 1 cm, 2 pt, 3 pc, 4 %) and value.
 pub(super) fn dims(bytes: &[u8]) -> Vec<(u8, f64)> {
-    let Some((&count, rest)) = bytes.split_first() else {
-        return Vec::new();
-    };
-    let nibbles: Vec<u8> = rest.iter().flat_map(|b| [b >> 4, b & 0x0F]).collect();
-    let (mut out, mut at) = (Vec::new(), 0);
-    while out.len() < usize::from(count) && at < nibbles.len() {
-        let unit = nibbles[at];
-        at += 1;
-        let mut text = String::new();
-        while at < nibbles.len() && nibbles[at] != 0x0F {
-            text.push(match nibbles[at] {
-                0x0A => '.',
-                0x0B => '-',
-                d => char::from(b'0' + d),
-            });
-            at += 1;
-        }
-        at += 1;
-        out.push((unit, text.parse().unwrap_or(0.0)));
-    }
-    out
+    crate::mathtype::sizes::dimensions(bytes)
+        .iter()
+        .map(|dimension| (dimension.unit, dimension.value()))
+        .collect()
 }
 
 impl Layout<'_> {

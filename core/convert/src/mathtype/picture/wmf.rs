@@ -2,6 +2,8 @@
 //! with the kit's wmf-records.mjs):
 //! - the placeable header (bounds 0,0 to the picture's size, 2304 units per inch) and the WMF header;
 //! - transparent background, white background colour, text aligned on its baseline at the current position;
+//! - the window's origin (0, 0) and extent (the picture's size), as in the pictures MathType stores in a document
+//!   (its API's pictures leave them out; Word's PDF export draws a picture without them blank);
 //! - two comments: "MathType" with half the depth below the baseline, and the frame as seen from the first ink
 //!   and the highest line's top (a text's 49/64 em above its baseline, a line's or shape's top point);
 //! - lines with a solid pen of their width and colour (moves and line-tos, a polyline as one chain), arcs with such
@@ -17,6 +19,8 @@ const META_SETBKMODE: u16 = 0x0102;
 const META_SETBKCOLOR: u16 = 0x0201;
 const META_SETTEXTALIGN: u16 = 0x012E;
 const META_SETTEXTCOLOR: u16 = 0x0209;
+const META_SETWINDOWORG: u16 = 0x020B;
+const META_SETWINDOWEXT: u16 = 0x020C;
 const META_ESCAPE: u16 = 0x0626;
 const META_CREATEPENINDIRECT: u16 = 0x02FA;
 const META_CREATEBRUSHINDIRECT: u16 = 0x02FC;
@@ -45,6 +49,12 @@ pub fn wmf(picture: &Picture, mtef: Option<&[u8]>) -> Vec<u8> {
     w.record(META_SETBKMODE, &[1, 0]);
     w.record(META_SETBKCOLOR, &dword(0x00FF_FFFF));
     w.record(META_SETTEXTALIGN, &[TEXT_ALIGN, 0]);
+    // y before x, as GDI records them
+    w.record(META_SETWINDOWORG, &[0, 0]);
+    w.record(
+        META_SETWINDOWEXT,
+        &[word(picture.height), word(picture.width)],
+    );
     let depth = u16::try_from((picture.height - picture.baseline) / 2).unwrap_or(0);
     let mut signature = b"MathType\0\0".to_vec();
     signature.extend(depth.to_le_bytes());

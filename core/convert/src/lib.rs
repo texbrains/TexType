@@ -19,6 +19,7 @@
 //!
 //! Where the first version of this code comes from: docs/SOURCES.md.
 
+pub mod base64;
 pub mod mathtype;
 pub mod omml;
 pub mod pictures;
