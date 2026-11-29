@@ -11,8 +11,11 @@
 //! the pipe drops), the formula is cancelled and the editor closes. A Word equation is answered as OMML, a MathType
 //! equation as the object and picture to insert.
 
+mod conversions;
 #[cfg(windows)]
 mod pipe;
+
+pub use conversions::{convert_equations, latex_to_equations};
 
 #[cfg(windows)]
 pub use pipe::start;

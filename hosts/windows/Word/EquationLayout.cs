@@ -114,6 +114,27 @@ internal static class EquationLayout
         }
     }
 
+    /// <summary>
+    /// A paragraph that held a MathType display equation and now holds something else: the document's body style (Normal)
+    /// instead of MathType's display style, centred without indents.
+    /// </summary>
+    public static void BodyDisplayParagraph(Range content)
+    {
+        var paragraph = RangeQueries.ParagraphOf(content);
+        var format = paragraph.ParagraphFormat;
+        try
+        {
+            object normal = WdBuiltinStyle.wdStyleNormal;
+            format.set_Style(ref normal);
+        }
+        finally
+        {
+            ComObjects.Release(format);
+            ComObjects.Release(paragraph);
+        }
+        CenterDisplayParagraph(content);
+    }
+
     /// <summary>The caret after a display equation: the start of the next paragraph.</summary>
     public static void CaretAfterDisplay(Selection selection, Range equation)
     {

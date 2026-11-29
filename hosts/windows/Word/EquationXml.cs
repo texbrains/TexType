@@ -87,21 +87,28 @@ internal static class EquationXml
     /// when there is one. The smallest package Word imports an equation from: the document part with an empty
     /// relationship part (a settings part would need the whole set of styles, theme and fonts in Word 2019/2021).
     /// </summary>
-    public static XDocument SingleEquationPackage(XElement equation, string? trailingText)
+    public static XDocument SingleEquationPackage(XElement equation, string? trailingText) =>
+        SingleParagraphPackage(new XElement(equation),
+            trailingText is null ? null : new XElement(W + "r", new XElement(W + "t", trailingText)));
+
+    /// <summary>A package holding one paragraph with a run of plain text (what replaces an equation turned into LaTeX).</summary>
+    public static XDocument SingleTextPackage(string text) =>
+        SingleParagraphPackage(new XElement(W + "r",
+            new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), text)));
+
+    private static XDocument SingleParagraphPackage(params XElement?[] content)
     {
         XNamespace relationships = "http://schemas.openxmlformats.org/package/2006/relationships";
-        XElement Part(string name, string contentType, XElement content) =>
+        XElement Part(string name, string contentType, XElement xml) =>
             new(Package + "part",
                 new XAttribute(Package + "name", name),
                 new XAttribute(Package + "contentType", contentType),
-                new XElement(Package + "xmlData", content));
+                new XElement(Package + "xmlData", xml));
         var document = new XElement(W + "document",
             new XAttribute(XNamespace.Xmlns + "w", W),
             new XAttribute(XNamespace.Xmlns + "m", M),
             new XElement(W + "body",
-                new XElement(W + "p",
-                    new XElement(equation),
-                    trailingText is null ? null : new XElement(W + "r", new XElement(W + "t", trailingText))),
+                new XElement(W + "p", content),
                 new XElement(W + "sectPr")));
         return new XDocument(new XElement(Package + "package",
             new XAttribute(XNamespace.Xmlns + "pkg", Package),

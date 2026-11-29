@@ -1,6 +1,6 @@
 // TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (Chrome DevTools Protocol
 // into its WebView2, input sent to the page only), the document read back through COM. Stops at the first failure.
-//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype]
+//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype|convert]
 // See README.md for what each mode checks and what has to be set up first.
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const HOST = process.argv[2] ?? "word";
 const MODE = process.argv[3] ?? "full";
 const WPS = HOST === "wps";
-const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype"];
+const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert"];
 if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
@@ -512,6 +512,85 @@ async function mathtype() {
   log("final", JSON.stringify(await state()));
 }
 
+// The conversion commands: LaTeX in the text to equations (the whole document in both formats, and the selection), the
+// document's equations to MathType, to Word equations and to LaTeX, and the selection's to LaTeX; each with one Undo
+// and one Redo. Word only for now.
+async function convert() {
+  if (WPS) throw new Error("the convert mode runs in Word");
+  const menu = (prefix, item) => ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
+  const format = async (item) => {
+    log(await menu("插入为", item));
+    await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
+  };
+  const snapshot = async () => {
+    const s = await state();
+    return JSON.stringify({ p: s.paragraphs, o: (s.objects ?? []).map((x) => [x.paragraph, x.style]), e: s.equations.map((x) => [x.text.normalize("NFKC"), x.display]) });
+  };
+  // a command, its confirmation answered with OK, and its result read once the document has changed
+  const command = async (name, run, confirm) => {
+    const before = await snapshot();
+    log(await run());
+    if (confirm) await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+    await waitFor(`${name} written`, async () => (await snapshot()) !== before, 30000);
+    await sleep(800);
+    if ((await popups()).length) throw new Error("a message box appeared");
+    const after = await snapshot();
+    log(`${name}:`, after);
+    return { before, after, s: JSON.parse(after) };
+  };
+  const undoRedo = async (name, { before, after }) => {
+    log(await word("undo"));
+    const undone = await snapshot();
+    if (undone !== before) log("undone", undone);
+    check(undone === before, `${name}: one undo restores the document exactly`);
+    log(await word("redo"));
+    check((await snapshot()) === after, `${name}: redo restores it`);
+  };
+  const latex = (item) => () => menu("LaTeX", item);
+  const all = (item) => () => menu("转换", item);
+
+  await format("Word 公式");
+  log(await word("set-text", { Name: "Let $x^2+1$ and \\(y\\) be.\n$$\\frac{a}{b}$$\nNext \\[c=d\\] text." }));
+  log(await word("caret-last"));
+  let r = await command("LaTeX to Word equations", latex("全部 LaTeX 转公式"), true);
+  check(r.s.e.length === 4 && r.s.e.filter((x) => x[1]).length === 2, "four Word equations, two of them display");
+  check(r.s.p.length === 5 && r.s.p[3].normalize("NFKC").startsWith("c"), "the display formula in running text got a paragraph of its own");
+  await undoRedo("LaTeX to Word equations", r);
+
+  r = await command("all to MathType", all("全部转为 MathType"), true);
+  check(r.s.e.length === 0 && r.s.o.length === 4, "four MathType objects, no Word equation");
+  check(r.s.o.filter((x) => x[1] === "MTDisplayEquation").length === 2, "the two display ones in MathType's display paragraphs");
+  await undoRedo("all to MathType", r);
+
+  r = await command("all to Word equations", all("全部转为 Word 公式"), true);
+  check(r.s.o.length === 0 && r.s.e.length === 4 && r.s.e.filter((x) => x[1]).length === 2, "back to four Word equations, two display");
+  check(r.s.e[2][0] === "c=d" || r.s.e.some((x) => x[0] === "c=d"), "c=d came back as itself");
+  await undoRedo("all to Word equations", r);
+
+  log(await word("select-paragraph", { Index: 1 }));
+  r = await command("selection to LaTeX", latex("公式转 LaTeX"), false);
+  check(r.s.e.length === 2 && /\$x\^\{?2\}?\+1\$/.test(r.s.p[0]) && r.s.p[0].includes("$y$"), `the selected paragraph's equations became LaTeX: ${r.s.p[0]}`);
+  await undoRedo("selection to LaTeX", r);
+
+  r = await command("all to LaTeX", latex("全部公式转 LaTeX"), true);
+  check(r.s.e.length === 0 && r.s.p.some((p) => p.includes("$$\\frac{a}{b}$$")), "every equation became LaTeX text");
+
+  log(await word("select-paragraph", { Index: 1 }));
+  r = await command("selection LaTeX to equations", latex("LaTeX 转公式"), false);
+  check(r.s.e.length === 2 && r.s.e.every((x) => !x[1]), "the selected paragraph's LaTeX became two inline equations, the rest stayed text");
+  await undoRedo("selection LaTeX to equations", r);
+  log(await word("undo"));
+
+  await format("MathType");
+  log(await word("caret-last"));
+  r = await command("LaTeX to MathType", latex("全部 LaTeX 转公式"), true);
+  check(r.s.o.length === 4 && r.s.e.length === 0, "with MathType chosen, LaTeX became four MathType objects");
+  await undoRedo("LaTeX to MathType", r);
+  await format("Word 公式");
+  log(await word("save"));
+  log("final", JSON.stringify(await state()));
+}
+
 // ---------- the run ----------
 let failed = null;
 try {
@@ -553,7 +632,7 @@ try {
   if (WPS) { log(await word("connect")); await sleep(1500); }
   log("document", JSON.stringify(await state()));
 
-  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype }[MODE]();
+  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);
