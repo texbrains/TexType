@@ -23,6 +23,7 @@ internal static class Ribbon
     public const string MathTypeToggle = "InsertMathType";
     public const string NumberedButton = "NumberedEquation";
     public const string UpdateNumbersButton = "UpdateNumbers";
+    public const string InsertReferenceButton = "InsertReference";
     public const string NumberSelectedButton = "NumberSelected";
     public const string NumberAllButton = "NumberAll";
     public const string RemoveNumbersButton = "RemoveNumbers";
@@ -59,6 +60,7 @@ internal static class Ribbon
                             new XAttribute("id", "TexTypeNumbering"),
                             new XAttribute("label", Texts.Numbering),
                             Button(NumberedButton, Texts.NumberedEquation, Texts.NumberedEquationWps, "CaptionInsert", wps),
+                            Button(InsertReferenceButton, Texts.InsertReference, Texts.InsertReferenceWps, "CrossReferenceInsert", wps),
                             Button(UpdateNumbersButton, Texts.UpdateNumbers, Texts.UpdateNumbersWps, "RefreshAll", wps),
                             new XElement(Ui + "menu",
                                 new XAttribute("id", "NumberMenu"),

@@ -58,14 +58,16 @@ internal sealed class ExistingMathType : IEquationEdit
 
     public void Dispose() => ComObjects.Release(range);
 
-    /// <summary>A display equation is alone in its paragraph, apart from tabs and spaces around it.</summary>
+    /// <summary>A display equation is alone in its paragraph, apart from tabs and spaces around it and its number.</summary>
     public static bool IsDisplay(Range shape)
     {
         var paragraph = RangeQueries.ParagraphOf(shape);
         try
         {
-            var around = RangeQueries.TextAt(shape, paragraph.Start, shape.Start)
-                + RangeQueries.TextAt(shape, shape.End, paragraph.End);
+            var after = MathTypeNumber.SpanOf(shape) is { } number && number.Start >= shape.End
+                ? RangeQueries.TextAt(shape, shape.End, number.Start) + RangeQueries.TextAt(shape, number.End, paragraph.End)
+                : RangeQueries.TextAt(shape, shape.End, paragraph.End);
+            var around = RangeQueries.TextAt(shape, paragraph.Start, shape.Start) + after;
             return around.Trim('\t', ' ', '\r', '\a').Length == 0;
         }
         finally

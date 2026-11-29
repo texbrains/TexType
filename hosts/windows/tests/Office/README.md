@@ -35,7 +35,7 @@ host and the editor. It stops at the first failure and ends with `RESULT: PASSED
 | `file-undo` | an equation written in the file, edited and undone |
 | `convert` | Word only: LaTeX in the text to Word equations (a display formula in running text gets its own paragraph) and, with MathType chosen, to MathType objects; the whole document to MathType, back to Word equations and to LaTeX; the selection to LaTeX and back; formulas failing in the middle of a batch (one the app cannot convert, one in a locked content control) are listed and stay, the others are written, one Undo |
 | `mathtype` | Word only: the Ribbon's "Insert as" menu, an inline and a display MathType object (lowered onto the baseline; the display one in an MTDisplayEquation paragraph after a tab), edits of both, save and reopen, Word equations again after switching back |
-| `numbering` | Word only: numbered equations in chapters (chapter 1 before the first heading and continuing into it, a hidden break after the second), every number moving on after an insert, update numbers after a deletion, an edit keeping its number, a MathType number, the five formats, removing and numbering the selection, numbering the document, save and reopen |
+| `numbering` | Word only: numbered equations in chapters (chapter 1 before the first heading and continuing into it, a hidden break after the second), every number moving on after an insert, update numbers after a deletion, an edit keeping its number, a MathType number, the five formats, removing and numbering the selection, numbering the document, references to a Word equation and a MathType number following a format change, the whole document to MathType and back with numbers and references kept, save and reopen |
 
 Every insert, edit and conversion in `inserts`, `edge`, `mathtype`, `convert` and `numbering` is followed by one Undo, which must give back exactly the
 document before, and one Redo, which must give back exactly the result. `mathtype` changes the app's insert format
@@ -44,6 +44,8 @@ and sets it back to Word equations at its end.
 ## What the hosts need
 
 - WPS: out-of-process COM sees no equations, so the document is saved and its XML read (`document.ps1 xstate`).
-  Its large Ribbon buttons have no UI Automation name: they get a click at a measured place
-  (`WPS_BUTTONS` in `e2e.mjs`, measured on a 1020x1360 window); measure again for another window size.
+  Its large Ribbon buttons have no UI Automation name: they are found by their order on the tab (`WPS_BUTTONS` in
+  `e2e.mjs`, `ribbon.ps1 -Wps -Nth`) and get a click posted to their centre (WPS centres the groups, so places move
+  with the window size and the tab's contents). The add-in must be registered for WPS's bitness
+  (`dev-register.ps1 -Platform x86` for a 32-bit WPS).
 - Word: quitting can ask about Document Recovery files; `word-recovery-keep.ps1` keeps them.

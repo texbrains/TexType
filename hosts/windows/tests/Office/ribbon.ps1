@@ -2,10 +2,12 @@
 #   ribbon.ps1 -Name <button>              Word: the tab is selected and the button invoked through UI Automation
 #   ribbon.ps1 -Menu <prefix> [-Item <n>]  Word: prints the label of the menu whose label starts with <prefix>; with
 #                                          -Item, opens the menu and clicks its item <n>
-#   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: its large Ribbon buttons have no UI Automation name, so the
+#   ribbon.ps1 -Wps -Nth <n>               WPS Writer: its large Ribbon buttons have no UI Automation name, so the
 #                                          tab is selected through UI Automation and a click is posted to the
-#                                          window under the point (physical pixels relative to the WPS window)
-param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0)
+#                                          window under the centre of the tab's n-th large button (KToolButton,
+#                                          left to right; the groups are centred, so no fixed place)
+#   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: the same at a point (physical pixels relative to the window)
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 function Dec($s) { if ($s -like 'b64:*') { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s.Substring(4))) } else { $s } }
@@ -104,6 +106,16 @@ else { $tab.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invok
 Start-Sleep -Milliseconds 1000
 
 $r = New-Object Win+RECT; [void][Win]::GetWindowRect($top, [ref]$r)
+if ($Nth -gt 0) {
+  $below = $tab.Current.BoundingRectangle.Bottom
+  $buttons = @($AE::FromHandle($ribbonHost).FindAll($TS::Descendants,
+      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KToolButton'))) |
+    Where-Object { $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.Top -ge $below } |
+    Sort-Object { $_.Current.BoundingRectangle.Left })
+  if ($buttons.Count -lt $Nth) { throw ('the tab has ' + $buttons.Count + ' large buttons, not ' + $Nth) }
+  $b = $buttons[$Nth - 1].Current.BoundingRectangle
+  $X = [int]($b.Left + $b.Width / 2) - $r.L; $Y = [int]($b.Top + $b.Height / 2) - $r.T
+}
 $screen = New-Object Win+POINT; $screen.X = $r.L + $X; $screen.Y = $r.T + $Y
 $h = $top
 for ($depth = 0; $depth -lt 12; $depth++) {

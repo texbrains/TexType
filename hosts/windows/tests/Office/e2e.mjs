@@ -17,8 +17,8 @@ if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
 }
-// WPS Writer's Ribbon buttons, in physical pixels relative to its window; measured on a 1020x1360 window
-const WPS_BUTTONS = { "行内公式": [441, 170], "行间公式": [510, 170], "编辑公式": [579, 170] };
+// WPS Writer's large Ribbon buttons by their order on the tab (they have no UI Automation name)
+const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3 };
 const PORT = 9341;
 const kit = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(kit, "..", "..", "..", "..");
@@ -48,8 +48,7 @@ const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process
 // a TexType Ribbon button
 async function press(button) {
   if (!WPS) return ps("ribbon.ps1", ["-Name", b64(button)]);
-  const [x, y] = WPS_BUTTONS[button];
-  const result = await ps("ribbon.ps1", ["-Wps", "-X", String(x), "-Y", String(y)]);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPS_BUTTONS[button])]);
   if (!/bosa_sdm/.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
@@ -735,6 +734,63 @@ async function numbering() {
   await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
   await settle("all numbered", async () => (await numbers()).join() === "word:1.1,word:1.2,word:1.3,mathtype:2.1,word:2.1");
   check(true, "numbering the document numbered the new display equation in its place");
+
+  // references: the dialog chooses the last numbered equation before the caret; formats and moves update them
+  const reference = async (name, place) => {
+    log(await word("caret-end-of", { Name: place }));
+    log(await press("插入引用"));
+    await waitFor(`${name}: the reference dialog`, async () => (await popupList()).some((p) => p.title === "插入公式引用"));
+    log(JSON.stringify(await popupList("插入")));
+    await sleep(1500);
+  };
+  await reference("Word equation", "Body two.");
+  const paragraph = async (start) => (await state()).paragraphs.find((p) => p.startsWith(start)) ?? "";
+  check((await paragraph("Body two.")).includes("(1.3)"), `a reference to the Word equation before it: ${await paragraph("Body two.")}`);
+  log(await word("delete-omath", { Index: 4 }));
+  log(await word("set-last", { Name: "See " }));
+  await reference("MathType", "See ");
+  const mathTypeRef = async () => list(JSON.parse(await word("ref-results", { Name: "See " }))).join(" ");
+  check((await mathTypeRef()).includes("(2.1)"), `a reference to the MathType number before it: ${await mathTypeRef()}`);
+  log(await numberMenu("(1-1)"));
+  await settle("references follow the format", async () => (await paragraph("Body two.")).includes("(1-3)") && (await mathTypeRef()).includes("(2-1)"));
+  check(true, `the references follow the format: ${await paragraph("Body two.")} / ${await mathTypeRef()}`);
+  log(await numberMenu("(1.1)"));
+  await settle("format (1.1) again", async () => (await paragraph("Body two.")).includes("(1.3)"));
+
+  // conversions keep the numbers and the references: everything to MathType (one Undo) and back to Word equations,
+  // whose references then follow a format change
+  const convertAll = async (item, expected) => {
+    log(await ps("ribbon.ps1", ["-Menu", b64("转换"), "-Item", b64(item)]));
+    await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+    try {
+      await waitFor(`${item}: the numbers`, async () => (await popupList()).length > 0 || (await numbers()).join() === expected, 60000);
+    } catch (error) {
+      log("status bar:", await word("statusbar").catch((e) => e.message));
+      log("numbers:", JSON.stringify(await numbers().catch((e) => e.message)));
+      log("state:", JSON.stringify((await state().catch(() => ({}))).paragraphs));
+      throw error;
+    }
+    await sleep(800);
+    const shown = await popups();
+    if (shown.length) throw new Error(`a message box appeared: ${JSON.stringify(shown)}`);
+  };
+  before = await snapshot();
+  await convertAll("全部转为 MathType", "mathtype:1.1,mathtype:1.2,mathtype:1.3,mathtype:2.1");
+  check((await paragraph("Body two.")).includes("(1.3)") && (await mathTypeRef()).includes("(2.1)"),
+    `to MathType: the numbers and both references stay: ${await paragraph("Body two.")} / ${await mathTypeRef()}`);
+  const converted = await snapshot();
+  log(await word("undo"));
+  check((await snapshot()) === before, "numbered equations to MathType: one undo restores the document exactly");
+  log(await word("redo"));
+  check((await snapshot()) === converted, "numbered equations to MathType: redo restores it");
+  await convertAll("全部转为 Word 公式", "word:1.1,word:1.2,word:1.3,word:2.1");
+  check((await paragraph("Body two.")).includes("(1.3)") && (await paragraph("See ")).includes("(2.1)"),
+    `back to Word equations: the numbers and both references stay: ${await paragraph("Body two.")} / ${await paragraph("See ")}`);
+  log(await numberMenu("(1-1)"));
+  await settle("converted references follow the format", async () => (await paragraph("Body two.")).includes("(1-3)") && (await paragraph("See ")).includes("(2-1)"));
+  check(true, `the converted references follow the format: ${await paragraph("Body two.")} / ${await paragraph("See ")}`);
+  log(await numberMenu("(1.1)"));
+  await settle("format (1.1) after the conversions", async () => (await paragraph("See ")).includes("(2.1)"));
 
   log(await word("save"));
   const saved = await numbers();

@@ -13,11 +13,14 @@ internal sealed class FoundEquation(Range range, EquationFormat format, bool dis
     public EquationFormat Format { get; } = format;
     public bool Display { get; } = display;
 
-    /// <summary>What the app needs to convert it: its export (read now, before any write) and its size.</summary>
-    public ConvertEquation Request() =>
+    /// <summary>
+    /// What the app needs to convert it: its export (read now, before any write) and its size; <paramref name="number"/>
+    /// for a numbered equation that becomes a Word equation.
+    /// </summary>
+    public ConvertEquation Request(EquationNumbering? number = null) =>
         Format == EquationFormat.WordEquation
-            ? new ConvertEquation(ExistingEquation.Export(Range), Format, Display, EquationLayout.EquationSize(Range))
-            : new ConvertEquation(Range.WordOpenXML, Format, Display, 12);
+            ? new ConvertEquation(ExistingEquation.Export(Range), Format, Display, EquationLayout.EquationSize(Range), number)
+            : new ConvertEquation(Range.WordOpenXML, Format, Display, 12, number);
 
     public void Dispose() => ComObjects.Release(Range);
 }

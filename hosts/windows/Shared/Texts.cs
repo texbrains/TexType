@@ -28,6 +28,13 @@ public static class Texts
     public static string NumberedEquationWps => Pick("编号\n公式", "Numbered \nEquation");
     public static string UpdateNumbers => Pick("更新编号", "Update Numbers");
     public static string UpdateNumbersWps => Pick("更新\n编号", "Update \nNumbers");
+    public static string InsertReference => Pick("插入引用", "Insert Reference");
+    public static string InsertReferenceWps => Pick("插入\n引用", "Insert \nReference");
+    public static string InsertReferenceTitle => Pick("插入公式引用", "Insert Equation Reference");
+    public static string NumberColumn => Pick("编号", "Number");
+    public static string EquationColumn => Pick("公式", "Equation");
+    public static string InsertButton => Pick("插入", "Insert");
+    public static string CancelButton => Pick("取消", "Cancel");
     public static string NumberSelected => Pick("为所选行间公式编号", "Number Selected Display Equations");
     public static string NumberAll => Pick("为全文行间公式编号", "Number All Display Equations");
     public static string RemoveNumbers => Pick("删除所选编号", "Remove Selected Numbers");
@@ -53,6 +60,7 @@ public static class Texts
     public static string UndoEditEquation => Pick("编辑公式", "Edit Equation");
     public static string UndoInsertNumbered => Pick("插入编号公式", "Insert Numbered Equation");
     public static string UndoUpdateNumbers => Pick("更新编号", "Update Numbers");
+    public static string UndoInsertReference => Pick("插入引用", "Insert Reference");
     public static string UndoNumberEquations => Pick("公式编号", "Number Equations");
     public static string UndoRemoveNumbers => Pick("删除编号", "Remove Numbers");
     public static string UndoNumberFormat => Pick("编号格式", "Number Format");
@@ -79,6 +87,7 @@ public static class Texts
     public static string BatchStopped => Pick("一个公式无法恢复原样，已停止，其余公式没有处理（撤销可还原全部）。", "A formula could not be put back as it was, so the rest were not processed (Undo restores everything).");
     public static string NotConverted(int count) => Pick($"{count} 个公式没有转换：", $"{count} equation(s) not converted:");
     public static string NumberDocumentQuestion => Pick("为全文所有行间公式编号？", "Number every display equation of the document?");
+    public static string NoNumberedEquations => Pick("文档中没有带编号的公式。", "The document has no numbered equation.");
     public static string NothingToNumber => Pick("没有需要编号的行间公式。", "There is no display equation to number.");
     public static string NothingNumbered => Pick("所选内容中没有编号。", "The selection holds no numbered equation.");
     public static string SelectEquationsFirst => Pick("请先选中公式。", "Select the equations first.");

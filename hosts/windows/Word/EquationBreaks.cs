@@ -33,17 +33,77 @@ internal static class EquationBreaks
         Section,
     }
 
-    /// <summary>Places the breaks <paramref name="format"/> needs that are missing; inside the caller's undo record. Returns how many.</summary>
+    /// <summary>
+    /// Places the breaks <paramref name="format"/> needs that are missing, and gives a break MathType placed the reset of
+    /// the Word-equation series it lacks; inside the caller's undo record. Returns how many breaks were placed.
+    /// </summary>
     public static int Ensure(Document document, NumberFormat format, string series)
     {
         if (!DocumentNumbering.UsesChapter(format)) return 0;
         var missing = Missing(document, DocumentNumbering.UsesSection(format));
-        if (missing.Count == 0) return 0;
-        EnsureStyle(document);
-        // from the end backwards: earlier positions stay where they were read
-        foreach (var (position, kind) in missing.OrderByDescending(item => item.Position))
-            Insert(document, position, kind, series);
+        if (missing.Count > 0)
+        {
+            EnsureStyle(document);
+            // from the end backwards: earlier positions stay where they were read
+            foreach (var (position, kind) in missing.OrderByDescending(item => item.Position))
+                Insert(document, position, kind, series);
+        }
+        if (AddSeriesResets(document, series) > 0) Retarget(document, format);
         return missing.Count;
+    }
+
+    // After every break without a Word-series field (MathType's own break): the reset ours have, restarting; Retarget
+    // then sets it as the format needs.
+    private static int AddSeriesResets(Document document, string series)
+    {
+        var ends = new List<int>();
+        var content = document.Content;
+        var fields = content.Fields;
+        try
+        {
+            for (var index = 1; index <= fields.Count; index++)
+            {
+                var field = fields[index];
+                var code = field.Code;
+                try
+                {
+                    if (field.Type != WdFieldType.wdFieldMacroButton || !(code.Text ?? string.Empty).Contains(Macro)) continue;
+                    var paragraph = RangeQueries.ParagraphOf(code);
+                    try
+                    {
+                        if (DocumentNumbering.SeriesIn(paragraph) is null) ends.Add(code.End + 1);
+                    }
+                    finally
+                    {
+                        ComObjects.Release(paragraph);
+                    }
+                }
+                finally
+                {
+                    ComObjects.Release(code);
+                    ComObjects.Release(field);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(fields);
+            ComObjects.Release(content);
+        }
+        foreach (var end in ends.OrderByDescending(end => end))
+        {
+            var at = document.Range(end, end);
+            try
+            {
+                using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(SeriesReset(series))))
+                    XmlImport.Finish(at, pending);
+            }
+            finally
+            {
+                ComObjects.Release(at);
+            }
+        }
+        return ends.Count;
     }
 
     /// <summary>A chapter (or section) break of its own before the paragraph starting at <paramref name="start"/> (the user's).</summary>
@@ -315,11 +375,14 @@ internal static class EquationBreaks
         if (chapter is not null) runs.AddRange(HiddenField(chapter));
         runs.Add(FieldChar("separate"));
         runs.Add(FieldChar("end"));
-        var token = series.Any(char.IsWhiteSpace) ? $"\"{series}\"" : series;
-        runs.Add(FieldChar("begin"));
-        runs.Add(Instruction($@" SEQ {token} \r 0 \h \* MERGEFORMAT "));
-        runs.Add(FieldChar("end"));
+        runs.AddRange(SeriesReset(series));
         return runs.ToArray();
+    }
+
+    private static XElement[] SeriesReset(string series)
+    {
+        var token = series.Any(char.IsWhiteSpace) ? $"\"{series}\"" : series;
+        return [FieldChar("begin"), Instruction($@" SEQ {token} \r 0 \h \* MERGEFORMAT "), FieldChar("end")];
     }
 
     private static IEnumerable<XElement> HiddenField(string code) =>

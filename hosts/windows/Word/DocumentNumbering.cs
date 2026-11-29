@@ -115,6 +115,11 @@ internal static class DocumentNumbering
         }
     }
 
+    /// <summary>Whether an equation has a number: a Word equation's is in its OMML, a MathType object's is the field after it.</summary>
+    public static bool IsNumbered(FoundEquation equation) => equation.Format == EquationFormat.WordEquation
+        ? (equation.Range.Text ?? string.Empty).Contains("#") && SeriesIn(equation.Range) is not null
+        : MathTypeNumber.EndOf(equation.Range) is not null;
+
     /// <summary>The series a numbered Word equation's number counts in (none when it has no TexType or Word number).</summary>
     public static string? SeriesIn(Range equation)
     {
