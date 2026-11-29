@@ -13,7 +13,7 @@ internal static class Feedback
     /// <summary>A command failed.</summary>
     public static void Report(WordApplication word, Exception error)
     {
-        word.StatusBar = Texts.Failed(error.Message);
+        word.StatusBar = Texts.Status(error.Message);
         // The app has brought its open editor to the front; that says enough.
         if (error is AppErrorException { Code: ErrorCode.Busy }) return;
         MessageBox.Show(Owner(word), error.Message, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -22,7 +22,7 @@ internal static class Feedback
     /// <summary>Something the user should know (nothing was done).</summary>
     public static void Tell(WordApplication word, string message)
     {
-        word.StatusBar = Texts.Failed(message);
+        word.StatusBar = Texts.Status(message);
         MessageBox.Show(Owner(word), message, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -37,7 +37,7 @@ internal static class Feedback
     /// </summary>
     public static void Summary(WordApplication word, int converted, List<string> failures, string? none = null)
     {
-        word.StatusBar = Texts.Failed(Texts.ConvertedCount(converted));
+        word.StatusBar = Texts.Status(Texts.ConvertedCount(converted));
         if (failures.Count == 0)
         {
             if (none is not null && converted == 0) Tell(word, none);

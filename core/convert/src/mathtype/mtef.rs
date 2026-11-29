@@ -566,14 +566,29 @@ impl Reader<'_> {
         })
     }
 
-    /// A dimension array's bytes: the count, then nibbles up to the last terminator, padded to a byte.
+    /// A dimension array's bytes: the count, then nibbles up to the last terminator, padded to a byte. Each dimension
+    /// must be a unit (0 in, 1 cm, 2 pt, 3 pc, 4 %) and a decimal number (digits, A '.', B '-'), so that
+    /// `sizes` reads and rewrites it without guessing.
     fn dimension_array(&mut self) -> Result<Vec<u8>, String> {
         let start = self.position;
         let count = self.byte()?;
         let mut high = true;
         for _ in 0..count {
-            self.nibble(&mut high)?; // unit
-            while self.nibble(&mut high)? != 0x0F {}
+            let unit = self.nibble(&mut high)?;
+            let mut digits = String::new();
+            loop {
+                match self.nibble(&mut high)? {
+                    0x0F => break,
+                    0x0A => digits.push('.'),
+                    0x0B => digits.push('-'),
+                    d @ 0..=9 => digits.push(char::from(b'0' + d)),
+                    other => return Err(format!("EQN_PREFS has the digit nibble {other:X}")),
+                }
+            }
+            let valid = unit <= 4 && digits.parse::<f64>().is_ok_and(f64::is_finite);
+            if !valid {
+                return Err(format!("EQN_PREFS has the dimension {unit}:{digits:?}"));
+            }
         }
         if !high {
             self.position += 1;
@@ -878,5 +893,31 @@ fn write_ruler(ruler: &Ruler, out: &mut Vec<u8>) {
     for (kind, offset) in &ruler.stops {
         out.push(*kind);
         out.extend_from_slice(&offset.to_le_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reader;
+
+    fn array(bytes: &[u8]) -> Result<Vec<u8>, String> {
+        Reader {
+            data: bytes,
+            position: 0,
+            depth: 0,
+        }
+        .dimension_array()
+    }
+
+    #[test]
+    fn a_dimension_array_holds_units_and_decimal_numbers() {
+        // 12 pt and 7.5 %, as stored
+        let stored = [2, 0x21, 0x2F, 0x47, 0xA5, 0xF0];
+        assert_eq!(array(&stored), Ok(stored.to_vec()));
+        // a digit nibble C, unit 7, no digits, two points: refused where the equation is read
+        assert!(array(&[1, 0x21, 0xCF]).is_err());
+        assert!(array(&[1, 0x71, 0xF0]).is_err());
+        assert!(array(&[1, 0x2F]).is_err());
+        assert!(array(&[1, 0x21, 0xAA, 0x1F]).is_err());
     }
 }

@@ -792,6 +792,44 @@ async function numbering() {
   log(await numberMenu("(1.1)"));
   await settle("format (1.1) after the conversions", async () => (await paragraph("See ")).includes("(2.1)"));
 
+  // a chapter without its break, the equation inserted right after the heading: the break goes in before the new
+  // equation and the insert ends normally
+  const upTo3 = ["word:1.1", "word:1.2", "word:1.3", "word:2.1", "word:3.1"];
+  log(await word("append", { Name: "Chapter three" }));
+  log(await word("heading-of", { Name: "Chapter three", Where: "1" }));
+  log(await word("append", { Name: "Body three." }));
+  log(await word("caret-start-of", { Name: "Body three." }));
+  r = await numbered("right after a heading without a break", "u=v");
+  same(r.n, upTo3, "the new chapter's first equation is (3.1)");
+  check((await popups()).length === 0, "no message after the insert");
+  // a break the user put on a heading (before it) counts for that heading: updating adds no second one
+  const upTo4 = [...upTo3, "word:4.1"];
+  log(await word("append", { Name: "Chapter four" }));
+  log(await word("heading-of", { Name: "Chapter four", Where: "1" }));
+  log(await word("append", { Name: "Body four." }));
+  log(await word("caret-end-of", { Name: "Chapter four" }));
+  log(await numberMenu("插入章分隔符"));
+  await sleep(1500);
+  log(await word("caret-end-of", { Name: "Body four." }));
+  r = await numbered("in a chapter with the user's break", "w");
+  same(r.n, upTo4, "the user's break starts chapter 4");
+  log(await press("更新编号"));
+  await sleep(2500);
+  same(await numbers(), upTo4, "updating adds no second break for that heading");
+  // a display equation at the end of a heading gets a body paragraph, not a heading (no chapter of its own)
+  log(await word("caret-end-of", { Name: "Chapter four" }));
+  check((await openEditor("行间公式")) === "", "a display equation after a heading");
+  await page.type("h");
+  await finish(INSERT);
+  const levels = list(JSON.parse(await word("levels")));
+  const below = levels[levels.findIndex((l) => l.endsWith(":Chapter four")) + 1] ?? "";
+  check(below.startsWith("10:"), `the paragraph after the heading is body text: ${below}`);
+  const sizes = (await state()).equations.map((e) => e.size);
+  check(sizes.every((size) => size === sizes[0]), `and its equation has the body text's size, not the heading's: ${sizes.join(" ")}`);
+  log(await press("更新编号"));
+  await sleep(2500);
+  same(await numbers(), upTo4, "and no chapter is counted for it");
+
   log(await word("save"));
   const saved = await numbers();
   log(await word("reopen"));

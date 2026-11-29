@@ -13,6 +13,7 @@ public sealed record Request(ulong Id, RequestBody Body);
 [JsonDerivedType(typeof(GetSettings), "getSettings")]
 [JsonDerivedType(typeof(EditEquation), "editEquation")]
 [JsonDerivedType(typeof(SetInsertFormat), "setInsertFormat")]
+[JsonDerivedType(typeof(SetNumberFormat), "setNumberFormat")]
 [JsonDerivedType(typeof(ConvertEquations), "convertEquations")]
 [JsonDerivedType(typeof(LatexToEquations), "latexToEquations")]
 [JsonDerivedType(typeof(NumberEquations), "numberEquations")]
@@ -54,6 +55,9 @@ public enum NumberFormat
 
 /// <summary>Sets the format new equations are inserted in; answered with the settings.</summary>
 public sealed record SetInsertFormat(EquationFormat Format) : RequestBody;
+
+/// <summary>Remembers the number format the user chose last (a document without numbers starts with it); answered with the settings.</summary>
+public sealed record SetNumberFormat(NumberFormat Format) : RequestBody;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EquationFormat>))]
 public enum EquationFormat

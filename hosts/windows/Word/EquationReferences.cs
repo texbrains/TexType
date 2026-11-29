@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
+using static TexType.Word.FieldRuns;
 
 namespace TexType.Word;
 
@@ -102,7 +103,6 @@ internal static class EquationReferences
         var bookmarks = range.Bookmarks;
         try
         {
-            bookmarks.ShowHidden = true;
             for (var index = 1; index <= bookmarks.Count; index++)
             {
                 var bookmark = bookmarks[index];
@@ -168,14 +168,19 @@ internal static class EquationReferences
 
     /// <summary>
     /// MathType's references (<c>GOTOBUTTON</c>) to the old bookmarks of <paramref name="renames"/> rewritten in the Word
-    /// form to the new ones; inside the caller's undo record, after its equation writes.
+    /// form to the new ones, in every story (a reference may be in a note or a text box); inside the caller's undo record,
+    /// after its equation writes.
     /// </summary>
     public static void Rewrite(Document document, IReadOnlyCollection<(string Old, string New)> renames)
     {
         if (renames.Count == 0) return;
+        NumberUpdate.EachStory(document, story => Rewrite(story, renames));
+    }
+
+    private static void Rewrite(Range story, IReadOnlyCollection<(string Old, string New)> renames)
+    {
         var spans = new List<(int Start, int End, string Name)>();
-        var content = document.Content;
-        var fields = content.Fields;
+        var fields = story.Fields;
         try
         {
             for (var index = 1; index <= fields.Count; index++)
@@ -200,12 +205,11 @@ internal static class EquationReferences
         finally
         {
             ComObjects.Release(fields);
-            ComObjects.Release(content);
         }
         // from the end backwards: earlier positions stay where they were read
         foreach (var (start, end, name) in spans.OrderByDescending(span => span.Start))
         {
-            var at = document.Range(start, end);
+            var at = RangeQueries.At(story, start, end);
             try
             {
                 using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(WordReference(name, "1").ToArray())))
@@ -353,7 +357,6 @@ internal static class EquationReferences
         var bookmarks = document.Bookmarks;
         try
         {
-            bookmarks.ShowHidden = true;
             for (var index = 1; index <= bookmarks.Count; index++)
             {
                 var bookmark = bookmarks[index];
@@ -392,9 +395,6 @@ internal static class EquationReferences
 
     private static string Clean(string text) => Regex.Replace(text, @"[\r\n\u0001-\u0008\u000b-\u001f]+", "").Trim();
 
-    private static XElement Text(string text) =>
-        new(EquationXml.W + "r", new XElement(EquationXml.W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), text));
-
     // A field with a result (and fields inside its code, for GOTOBUTTON).
     private static List<XElement> Field(string code, string result) => Field(code, [Text(result)], separate: true);
 
@@ -402,15 +402,10 @@ internal static class EquationReferences
 
     private static List<XElement> Field(string code, IEnumerable<XElement> content, bool separate)
     {
-        XElement Char(string kind) => new(EquationXml.W + "r", new XElement(EquationXml.W + "fldChar", new XAttribute(EquationXml.W + "fldCharType", kind)));
-        var runs = new List<XElement>
-        {
-            Char("begin"),
-            new(EquationXml.W + "r", new XElement(EquationXml.W + "instrText", new XAttribute(XNamespace.Xml + "space", "preserve"), code)),
-        };
-        if (separate) runs.Add(Char("separate"));
+        var runs = new List<XElement> { FieldChar("begin"), Instruction(code) };
+        if (separate) runs.Add(FieldChar("separate"));
         runs.AddRange(content);
-        runs.Add(Char("end"));
+        runs.Add(FieldChar("end"));
         return runs;
     }
 }

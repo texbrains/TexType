@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
@@ -12,8 +14,7 @@ namespace TexType.Word;
 /// follow it (requirement A13):
 /// <list type="bullet">
 /// <item>the format in MathType's custom document property <c>MTEquationNumber2</c> (a pattern: #C chapter, #S section,
-/// #E equation; MathType's Insert Number reads it for every new number), with <c>MTEqnNumsOnRight</c>; the product's
-/// own document variable remembers the format too, for a document without MathType's property;</item>
+/// #E equation; MathType's Insert Number reads it for every new number), with <c>MTEqnNumsOnRight</c>;</item>
 /// <item>the series of the Word-equation numbers: the one the document's numbered equations already count in, else
 /// Word's caption label for equations (公式, Equation, ...), so that Word's Insert Caption continues it.</item>
 /// </list>
@@ -42,7 +43,7 @@ internal static class DocumentNumbering
 
     public static bool UsesSection(NumberFormat format) => format is NumberFormat.SectionDot or NumberFormat.SectionDash;
 
-    /// <summary>The document's format: MathType's property, else the product's variable, else <paramref name="fallback"/>.</summary>
+    /// <summary>The document's format: MathType's property, else <paramref name="fallback"/>.</summary>
     public static NumberFormat Format(Document document, NumberFormat fallback)
     {
         if (CustomProperty(document, FormatProperty) is { } pattern)
@@ -50,29 +51,14 @@ internal static class DocumentNumbering
             foreach (NumberFormat format in Enum.GetValues(typeof(NumberFormat)))
                 if (MathTypePattern(format) == pattern) return format;
         }
-        if (Variable(document, Product.WordNumberFormatVariable) is { } stored
-            && Enum.TryParse<NumberFormat>(stored, out var remembered))
-            return remembered;
         return fallback;
     }
 
-    /// <summary>Writes the format where MathType and the product read it; numbers on the right, as TexType writes them.</summary>
+    /// <summary>Writes the format where MathType reads it; numbers on the right, as TexType writes them.</summary>
     public static void SetFormat(Document document, NumberFormat format)
     {
         SetCustomProperty(document, FormatProperty, StringProperty, MathTypePattern(format));
         SetCustomProperty(document, RightProperty, BooleanProperty, true);
-        var variables = document.Variables;
-        try
-        {
-            if (Variable(document, Product.WordNumberFormatVariable) is null)
-                variables.Add(Product.WordNumberFormatVariable, format.ToString());
-            else
-                variables[Product.WordNumberFormatVariable].Value = format.ToString();
-        }
-        finally
-        {
-            ComObjects.Release(variables);
-        }
     }
 
     /// <summary>The series of the document's numbered Word equations, else Word's caption label for equations.</summary>
@@ -121,9 +107,13 @@ internal static class DocumentNumbering
         : MathTypeNumber.EndOf(equation.Range) is not null;
 
     /// <summary>The series a numbered Word equation's number counts in (none when it has no TexType or Word number).</summary>
-    public static string? SeriesIn(Range equation)
+    public static string? SeriesIn(Range equation) => SeriesNames(equation).FirstOrDefault();
+
+    /// <summary>The series other than MathType's that the SEQ fields of <paramref name="range"/> count, in order.</summary>
+    public static List<string> SeriesNames(Range range)
     {
-        var fields = equation.Fields;
+        var names = new List<string>();
+        var fields = range.Fields;
         try
         {
             for (var index = 1; index <= fields.Count; index++)
@@ -133,10 +123,8 @@ internal static class DocumentNumbering
                 try
                 {
                     var match = Series.Match(code.Text ?? string.Empty);
-                    if (!match.Success) continue;
-                    var name = match.Groups["name"].Value;
-                    if (name is "MTEqn" or "MTSec" or "MTChap") continue;
-                    return name;
+                    if (match.Success && match.Groups["name"].Value is not ("MTEqn" or "MTSec" or "MTChap"))
+                        names.Add(match.Groups["name"].Value);
                 }
                 finally
                 {
@@ -144,7 +132,7 @@ internal static class DocumentNumbering
                     ComObjects.Release(field);
                 }
             }
-            return null;
+            return names;
         }
         finally
         {
@@ -201,29 +189,4 @@ internal static class DocumentNumbering
 
     private static object Get(object target, string member) =>
         target.GetType().InvokeMember(member, BindingFlags.GetProperty, null, target, null);
-
-    private static string? Variable(Document document, string name)
-    {
-        var variables = document.Variables;
-        try
-        {
-            for (var index = 1; index <= variables.Count; index++)
-            {
-                var variable = variables[index];
-                try
-                {
-                    if (variable.Name == name) return variable.Value;
-                }
-                finally
-                {
-                    ComObjects.Release(variable);
-                }
-            }
-            return null;
-        }
-        finally
-        {
-            ComObjects.Release(variables);
-        }
-    }
 }

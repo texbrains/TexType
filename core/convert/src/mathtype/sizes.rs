@@ -15,7 +15,9 @@ pub const PERCENT: u8 = 4;
 
 impl Dimension {
     pub fn value(&self) -> f64 {
-        self.digits.parse().unwrap_or(0.0)
+        self.digits
+            .parse()
+            .expect("a dimension's digits are checked when the equation is read")
     }
 
     /// In points, for an absolute unit.
@@ -31,7 +33,7 @@ impl Dimension {
     }
 }
 
-/// A dimension array's dimensions.
+/// A dimension array's dimensions (checked when the equation was read: `mtef`).
 pub fn dimensions(bytes: &[u8]) -> Vec<Dimension> {
     let Some((&count, rest)) = bytes.split_first() else {
         return Vec::new();
@@ -46,7 +48,7 @@ pub fn dimensions(bytes: &[u8]) -> Vec<Dimension> {
             digits.push(match nibbles[at] {
                 0x0A => '.',
                 0x0B => '-',
-                d => char::from(b'0' + d.min(9)),
+                d => char::from(b'0' + d),
             });
             at += 1;
         }
@@ -76,10 +78,12 @@ pub fn array_bytes(dimensions: &[Dimension]) -> Vec<u8> {
     bytes
 }
 
-/// The equation's full size in points; MathType's default (12 pt) when its settings do not give one in points.
+/// The equation's full size in points; MathType's default (12 pt) when its settings do not give a positive one in
+/// points (a size of 0 cannot be scaled to another).
 pub fn full_size_pt(mtef: &Mtef) -> f64 {
     prefs_sizes(mtef)
         .and_then(|sizes| sizes.first().and_then(Dimension::points))
+        .filter(|points| *points > 0.0)
         .unwrap_or(12.0)
 }
 

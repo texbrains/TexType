@@ -5,7 +5,8 @@
 //! request routing, cancellation, the list of connected hosts.
 //! Limits: messages are defined in core/protocol; this module only carries and routes them.
 //!
-//! Today: the Windows named pipe, the settings requests and the Word equation request. A connection starts with
+//! Today: the Windows named pipe, the settings requests, the equation request, the conversions (equations to
+//! another format, LaTeX in the text to equations) and Word equations numbered again. A connection starts with
 //! `hello`; an `editEquation` opens the editor and is answered when the user cancels or inserts a formula that
 //! converts (one that does not stays in the editor, which says why). If the add-in goes away meanwhile (Word closes,
 //! the pipe drops), the formula is cancelled and the editor closes. Every formula an answer carries is made in
@@ -24,12 +25,18 @@ pub use pipe::start;
 use crate::editor_window::{self, EditError, EditorInput};
 use anyhow::{anyhow, Result};
 use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
-use protocol::{EditEquation, EquationFormat, ErrorCode, Formula, ResponseBody};
+use protocol::{EditEquation, EquationFormat, ErrorCode, Formula, NumberFormat, ResponseBody};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 /// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
 pub async fn edit_equation(app: &AppHandle, request: EditEquation) -> ResponseBody {
+    if request.word_open_xml.is_some() && request.format.is_none() {
+        return error(
+            ErrorCode::BadRequest,
+            "an existing equation was sent without its format".into(),
+        );
+    }
     let format = match request.format {
         Some(format) => format,
         None => match read_settings(app) {
@@ -115,8 +122,20 @@ pub fn settings(app: &AppHandle) -> ResponseBody {
 
 /// The answer to `setInsertFormat`: the settings with the new format, written to the file.
 pub fn set_insert_format(app: &AppHandle, format: EquationFormat) -> ResponseBody {
+    change_settings(app, |settings| settings.insert_format = format)
+}
+
+/// The answer to `setNumberFormat`: the settings with the number format the user chose last, written to the file.
+pub fn set_number_format(app: &AppHandle, format: NumberFormat) -> ResponseBody {
+    change_settings(app, |settings| settings.number_format = format)
+}
+
+fn change_settings(
+    app: &AppHandle,
+    change: impl FnOnce(&mut settings::UserSettings),
+) -> ResponseBody {
     settings_answer(read_settings(app).and_then(|mut settings| {
-        settings.insert_format = format;
+        change(&mut settings);
         let path = settings_path(app)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)

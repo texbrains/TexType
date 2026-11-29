@@ -8,7 +8,7 @@ namespace TexType.Word;
 internal static class EquationLayout
 {
     // Word's font sizes run from 1 to 1638 points; a range of mixed sizes reads as wdUndefined (9999999).
-    private const float MaxSize = 1638;
+    public const float MaxSize = 1638;
 
     /// <summary>The size of the text at <paramref name="caret"/>.</summary>
     public static float TextSize(Range caret)
@@ -52,8 +52,6 @@ internal static class EquationLayout
     /// <summary>Gives the written equation the size the user chose, on its baseline (no raised or lowered position).</summary>
     public static void ApplySize(Range equation, double size)
     {
-        if (size is <= 0 or > MaxSize)
-            throw new ProtocolException($"the app asked for an equation of {size} pt");
         var font = equation.Font;
         try
         {
@@ -74,6 +72,9 @@ internal static class EquationLayout
     public static void IsolateDisplayParagraph(Range caret)
     {
         var paragraph = RangeQueries.ParagraphOf(caret);
+        // split off a heading, the equation's paragraph would be a heading too (in the outline, the contents and the
+        // numbering's chapters): it gets the style Word gives the paragraph after the heading
+        object? bodyStyle = StyleAfterHeading(paragraph);
         try
         {
             var position = caret.Start;
@@ -85,11 +86,55 @@ internal static class EquationLayout
             if (breaks.Length > 0) caret.Text = breaks;
             var start = position + (textBefore ? 1 : 0);
             caret.SetRange(start, start);
+            if (bodyStyle is not null)
+            {
+                var isolated = RangeQueries.ParagraphOf(caret);
+                try { isolated.set_Style(ref bodyStyle); }
+                finally { ComObjects.Release(isolated); }
+            }
         }
         finally
         {
+            ComObjects.Release(bodyStyle);
             ComObjects.Release(paragraph);
         }
+    }
+
+    /// <summary>
+    /// The size of the text a display equation at <paramref name="caret"/> stands in: the caret's, or at a heading the
+    /// size of the style its paragraph gets (<see cref="IsolateDisplayParagraph"/>), not the heading's.
+    /// </summary>
+    public static float DisplayTextSize(Range caret)
+    {
+        var paragraph = RangeQueries.ParagraphOf(caret);
+        var next = StyleAfterHeading(paragraph);
+        try
+        {
+            if (next is not Style style) return TextSize(caret);
+            var font = style.Font;
+            try { return font.Size is > 0 and <= MaxSize ? font.Size : throw new InvalidOperationException(Texts.NoTextSize); }
+            finally { ComObjects.Release(font); }
+        }
+        finally
+        {
+            ComObjects.Release(next);
+            ComObjects.Release(paragraph);
+        }
+    }
+
+    // The style Word gives the paragraph after a heading (its "style for following paragraph"); none when the paragraph
+    // is body text.
+    private static object? StyleAfterHeading(Range paragraph)
+    {
+        var format = paragraph.ParagraphFormat;
+        bool heading;
+        try { heading = format.OutlineLevel != WdOutlineLevel.wdOutlineLevelBodyText; }
+        finally { ComObjects.Release(format); }
+        if (!heading) return null;
+        object current = paragraph.get_Style();
+        var style = (Style)current;
+        try { return style.get_NextParagraphStyle(); }
+        finally { ComObjects.Release(style); }
     }
 
     /// <summary>A display equation's paragraph: centred, without indents (also those set in characters).</summary>

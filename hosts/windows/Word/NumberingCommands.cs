@@ -16,7 +16,7 @@ namespace TexType.Word;
 /// insert a chapter or section break. A Word equation's number is changed by the app from the equation's own OMML
 /// (numberEquations, never through LaTeX); a MathType number is MathType's field, written here.
 /// </summary>
-internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher ui, Hello hello)
+internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher ui, Hello hello, Action changed)
 {
     public void UpdateNumbers(SettingsView settings)
     {
@@ -26,7 +26,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             new FormulaBatch(word, Texts.UndoUpdateNumbers).Run(
                 before: () => EquationBreaks.Ensure(document, format, series),
                 after: () => NumberUpdate.All(document));
-            word.StatusBar = Texts.Failed(Texts.NumbersUpdated);
+            word.StatusBar = Texts.Status(Texts.NumbersUpdated);
         }
         finally
         {
@@ -64,14 +64,14 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                 EquationBreaks.Ensure(document, format, series);
             },
             held: mathTypes);
-        if (inTables > 0) word.StatusBar = Texts.Failed(Texts.SkippedInTables(inTables));
+        if (inTables > 0) word.StatusBar = Texts.Status(Texts.SkippedInTables(inTables));
     }
 
-    public void RemoveNumbers(SettingsView settings)
+    public void RemoveNumbers()
     {
         var scope = Scope(false, string.Empty);
         if (scope is null) return;
-        var (document, _, _) = Numbering(settings);
+        var document = word.ActiveDocument;
         List<FoundEquation> found;
         try { found = DocumentEquations.In(scope); }
         finally { ComObjects.Release(scope); }
@@ -179,7 +179,9 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
     // everything in one undo entry, every number updated at its end. Whatever inserts or deletes text next to an
     // equation (MathType numbers, breaks) runs after the Word equations are written: an insertion right before an
     // equation's range drags the range's start along (Word 16, measured: a rewritten MathType number in the paragraph
-    // before made the next equation's range start inside it). The document is released at the end.
+    // before made the next equation's range start inside it). A Word equation the user changed while the app worked is
+    // left as it is and listed. The document is released at the end; the ribbon is told (the format menu shows the
+    // document's format).
     private void Renumber(Document document, List<FoundEquation> equations, EquationNumbering? number, string undoName,
         Action before, Action afterEquations, List<FoundEquation> held)
     {
@@ -194,6 +196,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                 switch (converted![index])
                 {
                     case ConversionFailed failed: batch.Skip(failed.Message); break;
+                    case ConvertedFormula when equations[index].Changed: batch.Skip(Texts.ChangedMeanwhile); break;
                     case ConvertedFormula formula:
                         batch.Add(equations[index].Range.Duplicate, WriteItem.Of(formula.Formula), new Placement(Shape.Display),
                             originalPackage: exports[index]);
@@ -208,6 +211,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                 EquationReferences.Rewrite(document, renames);
                 NumberUpdate.All(document);
             }, each: (index, range) => renames.AddRange(EquationReferences.Rebind(document, bookmarks[index], range, mathType: false)));
+            changed();
         }
 
         if (equations.Count == 0)
@@ -216,10 +220,23 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             finally { Release(held); ComObjects.Release(document); }
             return;
         }
-        var exports = equations.Select(equation => ExistingEquation.Export(equation.Range)).ToList();
-        var request = new NumberEquations(
-            equations.Select((equation, index) => new NumberEquation(exports[index], EquationLayout.EquationSize(equation.Range))).ToArray(),
-            number, EquationLayout.MathFont(equations[0].Range));
+        List<string> exports;
+        NumberEquations request;
+        try
+        {
+            exports = equations.Select(equation => equation.Export()).ToList();
+            request = new NumberEquations(
+                equations.Select((equation, index) =>
+                    new NumberEquation(EquationXml.ForApp(exports[index]), EquationLayout.EquationSize(equation.Range))).ToArray(),
+                number, EquationLayout.MathFont(equations[0].Range));
+        }
+        catch
+        {
+            Release(equations);
+            Release(held);
+            ComObjects.Release(document);
+            throw;
+        }
         _ = RunAsync(request, answer =>
         {
             var converted = (answer as EquationsConverted)?.Equations

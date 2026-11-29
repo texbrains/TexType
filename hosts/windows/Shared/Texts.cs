@@ -74,6 +74,7 @@ public static class Texts
     public static string MessageTooLarge => Pick("公式太大，无法交给 TexType 编辑。", "The equation is too large for TexType to edit.");
     public static string NoEquationSelected => Pick("请先选中一个公式。", "Select an equation first.");
     public static string SelectOneEquation => Pick("所选内容不是一个公式，请只选中一个公式。", "The selection is not one equation. Select one equation.");
+    public static string ChangedMeanwhile => Pick("公式在处理期间被删除或修改，保持原样。", "The equation was removed or changed while it was being processed; it was left as it is.");
     public static string EquationChanged => Pick("公式在编辑期间被删除或修改，未写入。", "The equation was removed or changed while it was being edited; nothing was written.");
     public static string NoTextSize => Pick("无法读取插入位置的字号。", "The text size at the insertion point cannot be read.");
     public static string NoEquationCreated => Pick("Word 没有生成公式。", "Word did not create the equation.");
@@ -94,5 +95,5 @@ public static class Texts
     public static string SkippedInTables(int count) => Pick($"表格中的 {count} 个行间公式不编号。", $"{count} display equation(s) in tables are not numbered.");
     public static string NoNumberInTable => Pick("表格中的行间公式不编号。", "Display equations in tables are not numbered.");
     public static string NumbersUpdated => Pick("编号已更新。", "Numbers updated.");
-    public static string Failed(string reason) => Pick($"TexType：{reason}", $"TexType: {reason}");
+    public static string Status(string message) => Pick($"TexType：{message}", $"TexType: {message}");
 }

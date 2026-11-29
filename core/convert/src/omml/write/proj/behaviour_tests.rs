@@ -66,15 +66,12 @@ fn numbered_host_carries_the_run_fonts() {
     let omml = format!(
         "<m:oMath xmlns:m=\"{m}\" xmlns:w=\"{w}\"><m:r><w:rPr><w:rFonts w:ascii=\"Cambria Math\" /><w:sz w:val=\"24\" /></w:rPr><m:t>x</m:t></m:r></m:oMath>"
     );
-    let numbered =
-        port::build_word_native_numbered_omml(&omml, "Equation", 0, "", "1", None, None).unwrap();
+    let numbered = port::build_numbered_equation(&omml, "Equation", false, false, ".").unwrap();
     assert!(numbered.contains(&format!(
         "<eqArrPr><maxDist p4:val=\"1\" xmlns:p4=\"{m}\" /><ctrlPr><rPr xmlns=\"{w}\">\
          <rFonts p6:ascii=\"Cambria Math\" xmlns:p6=\"{w}\" /><sz p6:val=\"24\" xmlns:p6=\"{w}\" /><i /></rPr></ctrlPr></eqArrPr>"
     )), "{numbered}");
-    assert!(port::build_word_native_numbered_omml(&omml, "Eq\\1", 0, "", "1", None, None).is_err());
-    assert!(
-        port::build_word_native_numbered_omml(&omml, "Eq", 0, "", "1", Some("2"), None).is_err()
-    );
-    assert!(port::build_word_native_numbered_omml(&omml, "Eq", 1, "", "1", None, Some(0)).is_err());
+    assert!(port::build_numbered_equation(&omml, "Eq\\1", false, false, ".").is_err());
+    assert!(port::build_numbered_equation(&omml, "Eq", true, false, "/").is_err());
+    assert!(port::build_numbered_equation(&omml, "Eq", false, true, ".").is_err());
 }

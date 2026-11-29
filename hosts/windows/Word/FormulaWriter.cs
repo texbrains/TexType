@@ -18,17 +18,24 @@ internal abstract class WriteItem
     };
 }
 
-/// <summary>One m:oMath and the size to give it.</summary>
+/// <summary>One m:oMath and the size to give it (checked here, where the app's answer enters: before anything is written).</summary>
 internal sealed class EquationItem(XElement omml, double fontSizePt) : WriteItem
 {
     public XElement Omml { get; } = omml;
-    public double FontSizePt { get; } = fontSizePt;
+    public double FontSizePt { get; } = fontSizePt is > 0 and <= EquationLayout.MaxSize
+        ? fontSizePt
+        : throw new ProtocolException($"the app asked for an equation of {fontSizePt} pt");
 }
 
-/// <summary>A MathType object; with <see cref="Number"/>, MathType's number field after it (a numbered display equation).</summary>
+/// <summary>
+/// A MathType object; with <see cref="Number"/>, MathType's number field after it (a numbered display equation). The
+/// picture's depth below the baseline is checked here: Word lowers a run by at most 1584 pt.
+/// </summary>
 internal sealed class MathTypeItem(MathTypeFormula formula, NumberFormat? number = null) : WriteItem
 {
-    public MathTypeFormula Formula { get; } = formula;
+    public MathTypeFormula Formula { get; } = formula.DepthPt is >= 0 and <= 1584
+        ? formula
+        : throw new ProtocolException($"the app's MathType picture reaches {formula.DepthPt} pt below its baseline");
     public NumberFormat? Number { get; } = number;
 }
 
@@ -102,10 +109,11 @@ internal static class FormulaWriter
         using var write = new DocumentWrite(word, undoName, target);
         before?.Invoke();
         var written = Write(target, item, placement, plan);
-        after?.Invoke(written);
-        var selection = word.Selection;
+        Selection? selection = null;
         try
         {
+            after?.Invoke(written);
+            selection = word.Selection;
             switch (placement.Caret)
             {
                 case CaretPlace.AfterFormula: selection.SetRange(written.End, written.End); break;

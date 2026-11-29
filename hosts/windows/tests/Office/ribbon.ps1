@@ -37,18 +37,22 @@ if (-not $Wps) {
     }
     if (-not $found) { throw ('menu not found: ' + $Menu) }
     if (-not $Item) { return $found.Current.Name }
-    $found.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    Start-Sleep -Milliseconds 800
-    # the open menu is a window of its own under the desktop
-    # the item that can be clicked (other elements may carry the same name: the text inside it, other tabs' controls)
-    $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Item)
-    $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
-    foreach ($w in $roots) {
-      foreach ($hit in $w.FindAll($TS::Descendants, $itemCond)) {
-        $pattern = $null
-        if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $pattern.Toggle(); return 'toggled menu item ' + $Item }
-        if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); return 'invoked menu item ' + $Item }
+    # three tries: a menu opened while the add-in redraws the Ribbon (after a command) does not open
+    for ($try = 1; $try -le 3; $try++) {
+      $found.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+      Start-Sleep -Milliseconds 800
+      # the open menu is a window of its own under the desktop
+      # the item that can be clicked (other elements may carry the same name: the text inside it, other tabs' controls)
+      $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Item)
+      $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
+      foreach ($w in $roots) {
+        foreach ($hit in $w.FindAll($TS::Descendants, $itemCond)) {
+          $pattern = $null
+          if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $pattern.Toggle(); return 'toggled menu item ' + $Item }
+          if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); return 'invoked menu item ' + $Item }
+        }
       }
+      Start-Sleep -Milliseconds 700
     }
     throw ('no clickable menu item: ' + $Item)
   }
