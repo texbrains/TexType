@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
@@ -12,14 +13,18 @@ namespace TexType.Word;
 /// are written from the end backwards, so the targets not yet written keep their places, in one undo entry. Each item
 /// is written under a guard: one that fails is put back exactly as it was and listed with the reason, and the others are
 /// still written. Items the app could not make are listed without touching the document. Only when a failed item cannot
-/// be put back does the batch stop; what it wrote stays, and the command's undo entry takes it all back. WPS rolls a
-/// whole undo record back when a call inside it fails (see <see cref="DocumentWrite"/>), so there each item is an undo
-/// entry of its own.
+/// be put back does the batch stop; what it wrote stays, and the command's undo entry takes it all back. WPS rolls the
+/// whole undo record back when a call inside it fails (see <see cref="DocumentWrite"/>; measured on 12.1.0.29690: a
+/// refused write left nothing of the batch): there the batch, once back where it started, runs again without the
+/// refused items, which stay as they were and are listed.
 /// </summary>
 internal sealed class FormulaBatch(WordApplication word, string undoName) : IDisposable
 {
     private sealed class Entry(Range target, WriteItem item, Placement placement, string? label, string? originalPackage)
     {
+        // WPS refused its write, and why
+        public bool Refused { get; set; }
+        public string? Failure { get; set; }
         public Range Target { get; } = target;
         public WriteItem Item { get; } = item;
         public Placement Placement { get; } = placement;
@@ -33,6 +38,9 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
 
     private readonly List<Entry> entries = [];
     private readonly List<string> failures = [];
+    private readonly List<Range> held = [];
+    // WPS: every target and held range, where it was and what it held before the batch
+    private readonly List<(Range Range, int Start, int End, string Text)> places = [];
     // told each written item's index (the order of Add) and range, inside the undo entry
     private Action<int, Range>? onWritten;
 
@@ -48,12 +56,20 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
     public void Skip(string reason) => failures.Add(reason);
 
     /// <summary>
+    /// A range the caller's <c>before</c> or <c>after</c> step works on (the caller keeps and releases it): put back where
+    /// it was when WPS has rolled the batch back, as the targets are.
+    /// </summary>
+    public void Hold(Range range) => held.Add(range);
+
+    /// <summary>
     /// Writes the items and tells the user how it went; <paramref name="noneFound"/> when nothing was there to write.
     /// <paramref name="before"/> and <paramref name="after"/> change the document in the same undo entry, before the
-    /// items and after them (numbering: chapter breaks, MathType numbers, the number update); in WPS each is an entry of
-    /// its own, as every item is there.
+    /// items and after them (numbering: chapter breaks, MathType numbers, the number update). <paramref name="restart"/>
+    /// runs when WPS has rolled the batch back and it runs again: it forgets what <paramref name="each"/> collected and
+    /// reads again what the steps read from the document before.
     /// </summary>
-    public void Run(string? noneFound = null, Action? before = null, Action? after = null, Action<int, Range>? each = null)
+    public void Run(string? noneFound = null, Action? before = null, Action? after = null, Action<int, Range>? each = null,
+        Action? restart = null)
     {
         onWritten = each;
         if (entries.Count == 0 && before is null && after is null)
@@ -61,46 +77,73 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
             Feedback.Summary(word, 0, failures, noneFound);
             return;
         }
+        Prepare();
+        if (OfficeHost.IsWps)
+            foreach (var range in entries.Select(entry => entry.Target).Concat(held))
+                places.Add((range, range.Start, range.End, range.Text ?? string.Empty));
+        var skipped = failures.Count;
+        var written = Together(before, after);
+        // WPS: a refused write took the whole batch back; again without the refused items, once it is back where it
+        // started (each run refuses at least one more item, so this ends)
+        while (OfficeHost.IsWps && written.Refused)
+        {
+            if (!PutPlacesBack())
+            {
+                failures.Add(Texts.BatchTakenBack);
+                written = (0, false);
+                break;
+            }
+            // the messages of the refused items stay; what the run wrote is gone, MathType's display style included
+            failures.RemoveRange(skipped, failures.Count - skipped);
+            failures.AddRange(entries.Where(entry => entry.Refused).Select(entry => entry.Failure!));
+            Prepare();
+            restart?.Invoke();
+            written = Together(before, after);
+        }
+        if (entries.Count > 0 || failures.Count > 0) Feedback.Summary(word, written.Count, failures);
+    }
+
+    // What the writes read first (MathType's display layouts, sharing one style check).
+    private void Prepare()
+    {
         MathTypeLayout.Plan? shared = null;
         foreach (var entry in entries)
         {
             entry.Plan = FormulaWriter.Prepare(entry.Target, entry.Item, entry.Placement, shared);
             shared = entry.Plan ?? shared;
         }
-        var written = 0;
-        if (OfficeHost.IsWps)
-        {
-            Alone(before);
-            for (var index = entries.Count - 1; index >= 0; index--)
-            {
-                bool done, stop;
-                using (new DocumentWrite(word, undoName, entries[index].Target))
-                    (done, stop) = Guarded(entries[index]);
-                if (done) written++;
-                if (stop) break;
-            }
-            Alone(after);
-        }
-        else
-        {
-            using var write = entries.Count > 0 ? new DocumentWrite(word, undoName, entries[0].Target) : AtSelection();
-            before?.Invoke();
-            for (var index = entries.Count - 1; index >= 0; index--)
-            {
-                var (done, stop) = Guarded(entries[index]);
-                if (done) written++;
-                if (stop) break;
-            }
-            after?.Invoke();
-        }
-        if (entries.Count > 0 || failures.Count > 0) Feedback.Summary(word, written, failures);
     }
 
-    private void Alone(Action? change)
+    // The batch in one undo entry: (items written, WPS refused one in this run).
+    private (int Count, bool Refused) Together(Action? before, Action? after)
     {
-        if (change is null) return;
-        using var write = AtSelection();
-        change();
+        var written = 0;
+        var refused = false;
+        using var write = entries.Count > 0 ? new DocumentWrite(word, undoName, entries[0].Target) : AtSelection();
+        before?.Invoke();
+        for (var index = entries.Count - 1; index >= 0; index--)
+        {
+            if (entries[index].Refused) continue;
+            var (done, stop) = Guarded(entries[index]);
+            if (done) written++;
+            else if (OfficeHost.IsWps) refused = entries[index].Refused = true;
+            if (stop) break;
+        }
+        after?.Invoke();
+        return (written, refused);
+    }
+
+    // WPS, after a refused write's rollback: whether every place holds what it held before the batch; then each range is
+    // set there again (the rollback restores the text but leaves the ranges of written items collapsed at their start,
+    // measured on 12.1.0.29690).
+    private bool PutPlacesBack()
+    {
+        foreach (var place in places)
+        {
+            if (RangeQueries.TextAt(place.Range, place.Start, place.End) != place.Text) return false;
+        }
+        foreach (var place in places) place.Range.SetRange(place.Start, place.End);
+        return true;
     }
 
     // An undo entry with the selection left where it is.
@@ -133,8 +176,10 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            failures.Add(entry.Label is null ? error.Message : $"{entry.Label}: {error.Message}");
-            if (PutBack(entry, storyBefore)) return (false, false);
+            entry.Failure = entry.Label is null ? error.Message : $"{entry.Label}: {error.Message}";
+            failures.Add(entry.Failure);
+            // WPS takes the whole record back when it ends: nothing to put back now
+            if (OfficeHost.IsWps || PutBack(entry, storyBefore)) return (false, false);
             failures.Add(Texts.BatchStopped);
             return (false, true);
         }

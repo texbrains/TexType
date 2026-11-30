@@ -41,5 +41,11 @@ public sealed class OfficeDispatcher : IDisposable
         return true;
     });
 
+    /// <summary>
+    /// Runs <paramref name="operation"/> on Office's UI thread once the current call has returned (an Office event's work
+    /// after the host has finished what raised it). It must catch its own failures.
+    /// </summary>
+    public void Post(Action operation) => control.BeginInvoke(operation);
+
     public void Dispose() => control.Dispose();
 }

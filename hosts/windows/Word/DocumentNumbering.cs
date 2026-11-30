@@ -87,13 +87,24 @@ internal static class DocumentNumbering
         {
             ComObjects.Release(maths);
         }
+        // looked up among all labels: WPS (12.1.0.29690) refuses CaptionLabels[id] and CaptionLabels[name]
         var labels = word.CaptionLabels;
         try
         {
-            object equation = WdCaptionLabelID.wdCaptionEquation;
-            var label = labels[ref equation];
-            try { return label.Name; }
-            finally { ComObjects.Release(label); }
+            for (var index = 1; index <= labels.Count; index++)
+            {
+                object at = index;
+                var label = labels[ref at];
+                try
+                {
+                    if (label.ID == WdCaptionLabelID.wdCaptionEquation) return label.Name;
+                }
+                finally
+                {
+                    ComObjects.Release(label);
+                }
+            }
+            throw new InvalidOperationException("the host has no caption label for equations");
         }
         finally
         {

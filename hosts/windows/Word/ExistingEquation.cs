@@ -65,12 +65,19 @@ internal sealed class ExistingEquation : IEquationEdit
         var bookmarks = Request.Number is null ? [] : EquationReferences.BookmarksIn(range);
         Action<Range>? updateNumber = Request.Number is null ? null : written =>
         {
-            var fields = written.Fields;
-            try { fields.Update(); }
-            finally { ComObjects.Release(fields); }
             var document = written.Document;
-            try { EquationReferences.Rewrite(document, EquationReferences.Rebind(document, bookmarks, written, mathType: false)); }
-            finally { ComObjects.Release(document); }
+            try
+            {
+                // WPS left other equations' numbers wrong after rewriting one (12.1.0.29690: the next chapter's
+                // number on an equation of chapter 1); an update of every number puts them right
+                if (OfficeHost.IsWps) NumberUpdate.Numbers(document);
+                else NumberUpdate.Fields(written);
+                EquationReferences.Rewrite(document, EquationReferences.Rebind(document, bookmarks, written, mathType: false));
+            }
+            finally
+            {
+                ComObjects.Release(document);
+            }
         };
         FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
             new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula), after: updateNumber);

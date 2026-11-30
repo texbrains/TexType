@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -19,7 +21,14 @@ namespace TexType.Word;
 /// <item>Word gives the paragraph the package paragraph's formatting, wherever the content lands (a heading became
 /// Normal; copying the paragraph's properties into the package does not keep its style, which the package does not
 /// define; Word 16, measured). So the paragraph's formatting is taken before the import and given back after it,
-/// which leaves its properties exactly as they were.</item>
+/// which leaves its properties exactly as they were. WPS keeps the paragraph's own formatting (12.1.0.29690, measured:
+/// a heading with its own indents, spacing and alignment), so there nothing is given back.</item>
+/// <item>WPS reads a field instruction inside an equation as math text, both as an import gives it (<c>m:r</c> holding
+/// <c>w:instrText</c>) and as Word saves it (<c>m:t</c> in a math run): its "*" becomes U+2217, the code shows as
+/// italic letters or the field evaluates wrongly ("Error! Bookmark not defined", a chapter number one too high), and
+/// WPS's export of the equation is no longer well-formed XML (12.1.0.29690, measured). It keeps the field when the
+/// instruction is normal-text math (<c>m:nor</c>, <c>m:t</c>), so the package's instructions are written so for
+/// WPS.</item>
 /// </list>
 /// </summary>
 internal static class XmlImport
@@ -40,7 +49,6 @@ internal static class XmlImport
         Pending pending;
         try
         {
-            // WPS: whether it needs the formatting given back is not measured yet (step 7d)
             pending = new Pending(range.StoryLength - paragraph.End, OfficeHost.IsWps ? null : SavedFormat(paragraph));
         }
         finally
@@ -53,6 +61,7 @@ internal static class XmlImport
             var properties = packageParagraph.Element(EquationXml.W + "pPr");
             if (properties is null) packageParagraph.AddFirst(properties = new XElement(EquationXml.W + "pPr"));
             properties.Add(new XElement(EquationXml.W + "doNotImportParagraphEnd"));
+            InstructionsAsMathText(EquationXml.MainBody(package));
         }
         range.InsertXML(EquationXml.Write(package));
         return pending;
@@ -72,6 +81,52 @@ internal static class XmlImport
             finally { ComObjects.Release(paragraph); }
         }
         return rejoined;
+    }
+
+    /// <summary>
+    /// WPS's form of every field instruction inside the equations of <paramref name="scope"/>: a normal-text math run
+    /// (<c>m:nor</c>, <c>m:t</c>). True when an instruction was in another form.
+    /// </summary>
+    public static bool InstructionsAsMathText(XElement scope)
+    {
+        var changed = false;
+        foreach (var equation in scope.DescendantsAndSelf(EquationXml.M + "oMath").Where(math => !math.Ancestors(EquationXml.M + "oMath").Any()))
+        {
+            // for each open field: whether its result has begun
+            var fields = new Stack<bool>();
+            foreach (var run in equation.Descendants(EquationXml.M + "r").ToList())
+            {
+                if (run.Element(EquationXml.W + "fldChar") is { } mark)
+                {
+                    switch ((string?)mark.Attribute(EquationXml.W + "fldCharType"))
+                    {
+                        case "begin": fields.Push(false); break;
+                        case "separate" when fields.Count > 0: fields.Pop(); fields.Push(true); break;
+                        case "end" when fields.Count > 0: fields.Pop(); break;
+                    }
+                    continue;
+                }
+                var instruction = run.Element(EquationXml.W + "instrText");
+                var inCode = fields.Count > 0 && !fields.Peek();
+                if (instruction is null && !(inCode && run.Element(EquationXml.M + "t") is not null)) continue;
+                var properties = run.Element(EquationXml.M + "rPr");
+                if (properties is null) run.AddFirst(properties = new XElement(EquationXml.M + "rPr"));
+                if (properties.Element(EquationXml.M + "nor") is null)
+                {
+                    // m:nor follows m:lit in the schema's order
+                    var nor = new XElement(EquationXml.M + "nor");
+                    if (properties.Element(EquationXml.M + "lit") is { } lit) lit.AddAfterSelf(nor);
+                    else properties.AddFirst(nor);
+                    changed = true;
+                }
+                if (instruction is not null)
+                {
+                    instruction.ReplaceWith(new XElement(EquationXml.M + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), instruction.Value));
+                    changed = true;
+                }
+            }
+        }
+        return changed;
     }
 
     private static ParagraphFormat SavedFormat(Range paragraph)

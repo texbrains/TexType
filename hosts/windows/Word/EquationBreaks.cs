@@ -42,44 +42,58 @@ internal static class EquationBreaks
     public static int Ensure(Document document, NumberFormat format, string series)
     {
         if (!DocumentNumbering.UsesChapter(format)) return 0;
-        var missing = Missing(document, DocumentNumbering.UsesSection(format));
-        if (missing.Count > 0)
-        {
-            EnsureStyle(document);
-            // from the end backwards: earlier positions stay where they were read
-            foreach (var (position, kind) in missing.OrderByDescending(item => item.Position))
-                Insert(document, position, kind, series);
-        }
-        if (AddSeriesResets(document, series) > 0) Retarget(document, format);
+        var breaks = Breaks(document, series);
+        var missing = Missing(document, breaks, DocumentNumbering.UsesSection(format));
+        // After every break without a field of the Word-equation series (MathType's own break, or one made when the
+        // document's Word equations counted in another series, such as Word's caption label in another language): the
+        // reset ours have, restarting; Retarget then sets it as the format needs.
+        var resets = breaks.Where(found => !found.HasSeries).Select(found => found.AfterMacro).ToList();
+        if (missing.Count > 0) EnsureStyle(document);
+        // everything from the end backwards: earlier positions stay where they were read
+        var inserts = missing.Select(item => (item.Position, Write: (Action)(() => Insert(document, item.Position, item.Kind, series))))
+            .Concat(resets.Select(end => (Position: end, Write: (Action)(() => AddSeriesReset(document, end, series)))));
+        foreach (var insert in inserts.OrderByDescending(insert => insert.Position).ToList()) insert.Write();
+        if (resets.Count > 0) Retarget(document, format);
         return missing.Count;
     }
 
-    // After every break without a field of the Word-equation series (MathType's own break, or one made when the
-    // document's Word equations counted in another series, such as Word's caption label in another language): the reset
-    // ours have, restarting; Retarget then sets it as the format needs.
-    private static int AddSeriesResets(Document document, string series)
+    private static void AddSeriesReset(Document document, int end, string series)
     {
-        var ends = new List<int>();
+        var at = document.Range(end, end);
+        try
+        {
+            using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(SeriesReset(series))))
+                XmlImport.Finish(at, pending);
+        }
+        finally
+        {
+            ComObjects.Release(at);
+        }
+    }
+
+    // A paragraph holding a break (MathType's or ours): where it starts, where MathType's field in it ends, and whether a
+    // field of the Word-equation series is in it.
+
+    // One pass over the main text's fields; a field's code is read only when it is a MACROBUTTON (most fields are numbers,
+    // and reading every code made this pass take most of an update: Word 16, measured).
+    private static List<(int Start, int AfterMacro, bool HasSeries)> Breaks(Document document, string series)
+    {
+        var found = new List<(int Start, int AfterMacro, bool HasSeries)>();
         var content = document.Content;
         var fields = content.Fields;
         try
         {
-            for (var index = 1; index <= fields.Count; index++)
+            foreach (Field field in fields)
             {
-                var field = fields[index];
-                var code = field.Code;
+                Range? code = null;
                 try
                 {
-                    if (field.Type != WdFieldType.wdFieldMacroButton || !(code.Text ?? string.Empty).Contains(Macro)) continue;
+                    if (field.Type != WdFieldType.wdFieldMacroButton) continue;
+                    code = field.Code;
+                    if (!(code.Text ?? string.Empty).Contains(Macro)) continue;
                     var paragraph = RangeQueries.ParagraphOf(code);
-                    try
-                    {
-                        if (!DocumentNumbering.SeriesNames(paragraph).Contains(series)) ends.Add(code.End + 1);
-                    }
-                    finally
-                    {
-                        ComObjects.Release(paragraph);
-                    }
+                    try { found.Add((paragraph.Start, code.End + 1, DocumentNumbering.SeriesNames(paragraph).Contains(series))); }
+                    finally { ComObjects.Release(paragraph); }
                 }
                 finally
                 {
@@ -93,20 +107,7 @@ internal static class EquationBreaks
             ComObjects.Release(fields);
             ComObjects.Release(content);
         }
-        foreach (var end in ends.OrderByDescending(end => end))
-        {
-            var at = document.Range(end, end);
-            try
-            {
-                using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(SeriesReset(series))))
-                    XmlImport.Finish(at, pending);
-            }
-            finally
-            {
-                ComObjects.Release(at);
-            }
-        }
-        return ends.Count;
+        return found;
     }
 
     /// <summary>A chapter (or section) break of its own before the paragraph starting at <paramref name="start"/> (the user's).</summary>
@@ -127,14 +128,15 @@ internal static class EquationBreaks
         var fields = content.Fields;
         try
         {
-            for (var index = 1; index <= fields.Count; index++)
+            foreach (Field field in fields)
             {
-                var field = fields[index];
-                var code = field.Code;
+                Range? code = null;
                 try
                 {
+                    if (field.Type != WdFieldType.wdFieldMacroButton) continue;
+                    code = field.Code;
                     var text = code.Text ?? string.Empty;
-                    if (field.Type != WdFieldType.wdFieldMacroButton || !text.Contains(Macro)) continue;
+                    if (!text.Contains(Macro)) continue;
                     var restart = text.Contains("MTChap") ? DocumentNumbering.UsesChapter(format) : DocumentNumbering.UsesSection(format);
                     RetargetParagraph(code, restart);
                 }
@@ -187,9 +189,9 @@ internal static class EquationBreaks
         }
     }
 
-    private static List<(int Position, Kind Kind)> Missing(Document document, bool sections)
+    private static List<(int Position, Kind Kind)> Missing(Document document, List<(int Start, int AfterMacro, bool HasSeries)> found, bool sections)
     {
-        var breaks = BreakParagraphs(document);
+        var breaks = found.Select(item => item.Start).ToHashSet();
         var missing = new List<(int, Kind)>();
         var paragraphs = new List<(int Start, int End, WdOutlineLevel Level)>();
         var all = document.Paragraphs;
@@ -198,9 +200,12 @@ internal static class EquationBreaks
             foreach (Paragraph paragraph in all)
             {
                 var range = paragraph.Range;
-                try { paragraphs.Add((range.Start, range.End, paragraph.OutlineLevel)); }
+                // the paragraph format's outline level: Paragraph.OutlineLevel took 15 to 20 ms a paragraph (Word 16, measured)
+                var format = paragraph.Format;
+                try { paragraphs.Add((range.Start, range.End, format.OutlineLevel)); }
                 finally
                 {
+                    ComObjects.Release(format);
                     ComObjects.Release(range);
                     ComObjects.Release(paragraph);
                 }
@@ -245,40 +250,6 @@ internal static class EquationBreaks
             }
         }
         return missing;
-    }
-
-    // The starts of the paragraphs that hold a break (MathType's or ours).
-    private static HashSet<int> BreakParagraphs(Document document)
-    {
-        var starts = new HashSet<int>();
-        var content = document.Content;
-        var fields = content.Fields;
-        try
-        {
-            for (var index = 1; index <= fields.Count; index++)
-            {
-                var field = fields[index];
-                var code = field.Code;
-                try
-                {
-                    if (field.Type != WdFieldType.wdFieldMacroButton || !(code.Text ?? string.Empty).Contains(Macro)) continue;
-                    var paragraph = RangeQueries.ParagraphOf(code);
-                    try { starts.Add(paragraph.Start); }
-                    finally { ComObjects.Release(paragraph); }
-                }
-                finally
-                {
-                    ComObjects.Release(code);
-                    ComObjects.Release(field);
-                }
-            }
-        }
-        finally
-        {
-            ComObjects.Release(fields);
-            ComObjects.Release(content);
-        }
-        return starts;
     }
 
     // MathType's ValidateSectionStyle: a character style on Default Paragraph Font, red, hidden.

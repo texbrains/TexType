@@ -85,6 +85,7 @@ public static class Texts
     public static string NothingToConvert => Pick("没有需要转换的公式。", "There is no equation to convert.");
     public static string NoLatexFound => Pick("没有找到 LaTeX 代码。", "No LaTeX code was found.");
     public static string ConvertedCount(int count) => Pick($"已转换 {count} 个公式。", $"{count} equation(s) converted.");
+    public static string BatchTakenBack => Pick("WPS 撤回了整个命令，文档没有改动。", "WPS took the whole command back; the document is unchanged.");
     public static string BatchStopped => Pick("一个公式无法恢复原样，已停止，其余公式没有处理（撤销可还原全部）。", "A formula could not be put back as it was, so the rest were not processed (Undo restores everything).");
     public static string NotConverted(int count) => Pick($"{count} 个公式没有转换：", $"{count} equation(s) not converted:");
     public static string NumberDocumentQuestion => Pick("为全文所有行间公式编号？", "Number every display equation of the document?");
@@ -95,5 +96,9 @@ public static class Texts
     public static string SkippedInTables(int count) => Pick($"表格中的 {count} 个行间公式不编号。", $"{count} display equation(s) in tables are not numbered.");
     public static string NoNumberInTable => Pick("表格中的行间公式不编号。", "Display equations in tables are not numbered.");
     public static string NumbersUpdated => Pick("编号已更新。", "Numbers updated.");
+    public static string WpsNumbersRepaired(int count) =>
+        Pick($"已为 WPS 修正 Word 写入的 {count} 个公式编号。", $"{count} equation number(s) written by Word corrected for WPS.");
+    public static string WpsNumbersNotRepaired =>
+        Pick("Word 写入的公式编号没能为 WPS 修正，编号可能显示有误。", "The equation numbers written by Word could not be corrected for WPS; they may show wrongly.");
     public static string Status(string message) => Pick($"TexType：{message}", $"TexType: {message}");
 }

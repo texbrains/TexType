@@ -67,8 +67,11 @@ internal static class DocumentEquations
         return found.OrderBy(equation => equation.Range.Start).ToList();
     }
 
-    // Word lists the rows of a matrix (and other nested math zones) as equations too: only the outermost count.
-    private static IEnumerable<FoundEquation> WordEquations(Range scope)
+    /// <summary>
+    /// The Word equations of a range, in document order. Word lists the rows of a matrix (and other nested math zones) as
+    /// equations too: only the outermost count.
+    /// </summary>
+    public static IEnumerable<FoundEquation> WordEquations(Range scope)
     {
         var maths = scope.OMaths;
         var all = new List<(Range Range, bool Display, int Start, int End)>();
