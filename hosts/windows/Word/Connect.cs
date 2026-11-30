@@ -26,6 +26,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private ConversionCommands? conversions;
     private NumberingCommands? numbering;
     private SettingsCache? settings;
+    private WpsNumberWatch? watch;
     // Passed in by Office when the ribbon loads: kept, never released.
     private IRibbonUI? ribbon;
 
@@ -42,6 +43,25 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
+        if (OfficeHost.IsWps)
+        {
+            word.DocumentOpen += OnDocumentOpen;
+            watch = new WpsNumberWatch(word, dispatcher);
+            // documents WPS opened before it connected the add-in
+            var documents = word.Documents;
+            try
+            {
+                for (var index = 1; index <= documents.Count; index++)
+                {
+                    var document = documents[index];
+                    dispatcher.Post(() => RepairNumbers(document, justOpened: false));
+                }
+            }
+            finally
+            {
+                ComObjects.Release(documents);
+            }
+        }
     }
 
     public void OnDisconnection(int removeMode, ref Array custom)
@@ -50,7 +70,10 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             word.WindowBeforeDoubleClick -= OnWindowBeforeDoubleClick;
             word.DocumentChange -= OnDocumentChange;
+            if (OfficeHost.IsWps) word.DocumentOpen -= OnDocumentOpen;
         }
+        watch?.Dispose();
+        watch = null;
         dispatcher?.Dispose();
         word = null;
         dispatcher = null;
@@ -127,6 +150,27 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     // Another document is active: the numbering menu shows its format.
     private void OnDocumentChange() => ribbon?.Invalidate();
+
+    // WPS: Word's equation numbers repaired once WPS has finished opening the document.
+    private void OnDocumentOpen(Document document) => dispatcher?.Post(() => RepairNumbers(document, justOpened: true));
+
+    private void RepairNumbers(Document document, bool justOpened)
+    {
+        if (word is not { } app) return;
+        // runs on its own: every failure is told in the status bar instead of reaching WPS
+        try
+        {
+            WpsWordNumbers.Repair(app, document, justOpened);
+        }
+        catch (Exception)
+        {
+            app.StatusBar = Texts.Status(Texts.WpsNumbersNotRepaired);
+        }
+        finally
+        {
+            ComObjects.Release(document);
+        }
+    }
 
     public string GetLabel(IRibbonControl control) =>
         Ribbon.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, OfficeHost.IsWps);

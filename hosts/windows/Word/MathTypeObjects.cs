@@ -46,8 +46,10 @@ internal static class MathTypeObjects
     }
 
     /// <summary>
-    /// The range of the MathType object an import at <paramref name="position"/> made: the nearest one starting at
-    /// most a few characters after it (Word may place it behind hidden characters).
+    /// The range of the MathType object an import at <paramref name="position"/> made: the first embedded object starting
+    /// at most a few characters after it (Word may place it behind hidden characters). Its program is not asked: the
+    /// import put exactly one object there, before anything that was, and reading an object's ProgID makes Word load it
+    /// (35 to 105 ms, Word 16, measured).
     /// </summary>
     public static Range Imported(Range story, int position)
     {
@@ -63,7 +65,7 @@ internal static class MathTypeObjects
                 var range = shape.Range;
                 try
                 {
-                    if (range.Start >= position && range.Start - position <= 16 && IsMathType(shape))
+                    if (range.Start >= position && range.Start - position <= 16 && shape.Type == WdInlineShapeType.wdInlineShapeEmbeddedOLEObject)
                     {
                         var found = range;
                         range = null;

@@ -139,7 +139,7 @@ internal sealed class NewEquation : IEquationEdit
                     var length = written.End - written.Start;
                     EquationBreaks.Ensure(document, numbering.Format, numbering.Series);
                     written.Start = written.End - length;
-                    NumberUpdate.All(document);
+                    NumberUpdate.Numbers(document);
                 });
         }
         finally

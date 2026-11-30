@@ -13,37 +13,8 @@ namespace TexType.Word;
 /// </summary>
 internal static class DisplayColumns
 {
-    public static float Width(Document document, Range range)
-    {
-        if (CellWidth(range) is { } cell) return cell;
-        var sections = range.Sections;
-        Section? section = null;
-        PageSetup? setup = null;
-        TextColumns? columns = null;
-        try
-        {
-            if (sections.Count > 0)
-            {
-                section = sections[1];
-                setup = section.PageSetup;
-            }
-            setup ??= document.PageSetup;
-            var page = Math.Max(72f, setup.PageWidth - setup.LeftMargin - setup.RightMargin);
-            columns = setup.TextColumns;
-            if (columns.Count <= 1) return page;
-            if (columns.EvenlySpaced != 0) return columns.Width;
-            return Narrowest(columns) ?? page;
-        }
-        finally
-        {
-            ComObjects.Release(columns);
-            ComObjects.Release(setup);
-            ComObjects.Release(section);
-            ComObjects.Release(sections);
-        }
-    }
-
-    private static float? CellWidth(Range range)
+    /// <summary>The width of the table cell <paramref name="range"/> is in (without its padding); null outside a table.</summary>
+    public static float? CellWidth(Range range)
     {
         if (!RangeQueries.InTable(range)) return null;
         var cells = range.Cells;
@@ -60,6 +31,39 @@ internal static class DisplayColumns
         {
             ComObjects.Release(cell);
             ComObjects.Release(cells);
+        }
+    }
+
+    /// <summary>
+    /// The width of the page's text and of the column at <paramref name="range"/>, from its section's page setup, read
+    /// once: Word takes 80 to 100 ms for every page setup it hands out (Word 16, measured).
+    /// </summary>
+    public static (float Page, float Column) PageAndColumn(Document document, Range range)
+    {
+        var sections = range.Sections;
+        Section? section = null;
+        PageSetup? setup = null;
+        TextColumns? columns = null;
+        try
+        {
+            if (sections.Count > 0)
+            {
+                section = sections[1];
+                setup = section.PageSetup;
+            }
+            setup ??= document.PageSetup;
+            var page = Math.Max(72f, setup.PageWidth - setup.LeftMargin - setup.RightMargin);
+            columns = setup.TextColumns;
+            if (columns.Count <= 1) return (page, page);
+            if (columns.EvenlySpaced != 0) return (page, columns.Width);
+            return (page, Narrowest(columns) ?? page);
+        }
+        finally
+        {
+            ComObjects.Release(columns);
+            ComObjects.Release(setup);
+            ComObjects.Release(section);
+            ComObjects.Release(sections);
         }
     }
 

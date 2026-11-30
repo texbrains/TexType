@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { mkdirSync, appendFileSync, openSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Page } from "./editor-page.mjs";
 
 const run = promisify(execFile);
 const HOST = process.argv[2] ?? "word";
@@ -17,8 +18,15 @@ if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
 }
-// WPS Writer's large Ribbon buttons by their order on the tab (they have no UI Automation name)
-const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3 };
+// WPS Writer's Ribbon buttons and menus by their order on the tab, and each menu's items by their order in it (none of
+// them has a UI Automation name); items are named as in Word ("Word 公式" reads "WPS 公式" there)
+const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3, "编号公式": 5, "插入引用": 6, "更新编号": 7 };
+const WPS_MENUS = {
+  "插入为": [4, "Word 公式", "MathType"],
+  "编号": [8, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "插入章分隔符", "插入节分隔符"],
+  "转换": [9, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
+  "LaTeX": [10, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
+};
 const PORT = 9341;
 const kit = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(kit, "..", "..", "..", "..");
@@ -52,6 +60,23 @@ async function press(button) {
   if (!/bosa_sdm/.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
+// a TexType Ribbon menu: with an item, clicks it; without, its label (Word only: WPS's label cannot be read)
+async function menu(prefix, item) {
+  if (!WPS) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
+  if (!item) return null;
+  const [nth, ...items] = WPS_MENUS[prefix];
+  const down = items.indexOf(item) + 1;
+  if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
+  if (!/menu item/.test(result)) throw new Error(`the menu item was not chosen: ${result}`);
+  return result;
+}
+// the insert format (Word: until the menu's label shows it; WPS: a moment for the setting to be saved)
+async function insertFormat(item) {
+  log(await menu("插入为", item));
+  if (WPS) return sleep(1500);
+  await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
+}
 // selects equation n (document order): Word selects it; WPS gets the caret inside it (equation positions are not
 // readable out of process, so the places of the full run's two equations are used)
 async function selectEq(n) {
@@ -60,57 +85,11 @@ async function selectEq(n) {
   return e[n - 1].display ? word("caret-at", { Index: 2, Offset: 1 }) : word("caret-at", { Index: 1, Offset: 15 });
 }
 
-// ---------- the editor page ----------
-class Page {
-  constructor(t) { this.t = t; this.seq = 0; this.pending = new Map(); this.errors = []; }
-  async open() {
-    this.ws = new WebSocket(this.t.webSocketDebuggerUrl);
-    await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; });
-    this.ws.onmessage = ({ data }) => {
-      const m = JSON.parse(data);
-      if (m.id) { const p = this.pending.get(m.id); this.pending.delete(m.id); if (p) (m.error ? p.rej(new Error(m.error.message)) : p.res(m.result)); return; }
-      if (m.method === "Runtime.exceptionThrown") this.errors.push(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text);
-      if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") this.errors.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
-    };
-    await this.send("Runtime.enable");
-  }
-  send(method, params = {}) {
-    const id = ++this.seq;
-    return new Promise((res, rej) => {
-      const timer = setTimeout(() => { this.pending.delete(id); rej(new Error(`${method} timed out`)); }, 20000);
-      this.pending.set(id, { res: (v) => { clearTimeout(timer); res(v); }, rej: (e) => { clearTimeout(timer); rej(e); } });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-  async eval(expr) {
-    const r = await this.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-    return r.result.value;
-  }
-  async key(key, code, vk, text) {
-    await this.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, text });
-    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
-  }
-  async type(text) {
-    for (const ch of text) {
-      if (/[a-z]/.test(ch)) await this.key(ch, `Key${ch.toUpperCase()}`, ch.toUpperCase().charCodeAt(0), ch);
-      else if (/[0-9]/.test(ch)) await this.key(ch, `Digit${ch}`, ch.charCodeAt(0), ch);
-      else if (ch === "+") await this.key("+", "Equal", 187, "+");
-      else if (ch === "=") await this.key("=", "Equal", 187, "=");
-      else if (ch === "/") await this.key("/", "Slash", 191, "/");
-      else if (ch === "\\") await this.key("\\", "Backslash", 220, "\\");
-      else throw new Error(`no key for ${ch}`);
-      await sleep(60);
-    }
-  }
-  end() { return this.key("End", "End", 35); }
-  enter() { return this.key("Enter", "Enter", 13, "\r"); }
-  down() { return this.key("ArrowDown", "ArrowDown", 40); }
-  // the formula the app has open in the window (null between formulas); the page's visibility does not follow the
-  // hidden window
-  openFormula() { return this.eval("window.__TAURI__.core.invoke('editor_input').then((v) => JSON.stringify(v))"); }
-  value() { return this.eval("document.querySelector('math-field')?.value ?? null"); }
-  button(re) { return this.eval(`(() => { const b = [...document.querySelectorAll('button')].find((b) => ${re}.test(b.textContent.trim())); if (!b) return false; b.click(); return true; })()`); }
+// closes the document and opens it again (WPS: closing the last document ends the add-in's connection)
+async function reopen() {
+  log(await word("reopen"));
+  await sleep(1500);
+  if (WPS) { log(await word("connect")); await sleep(1500); }
 }
 
 async function waitFor(what, test, timeout = 20000) {
@@ -236,10 +215,7 @@ async function full() {
   check((await eqs())[0].text === "a+b+e", "undo again");
 
   log(await word("save"));
-  log(await word("reopen"));
-  await sleep(1500);
-  // WPS: closing the last document ends the add-in's connection
-  if (WPS) { log(await word("connect")); await sleep(1500); }
+  await reopen();
   e = await eqs();
   check(e.length === 2 && e[0].text === "a+b+e" && e.some((x) => x.text === "c=d" && x.display), "equations survive save and reopen");
   log(await selectEq(1));
@@ -321,6 +297,7 @@ async function edge() {
       p: s.paragraphs.map((p) => p.normalize("NFKC").replace(/[\r\u0007]/g, "")),
       e: s.equations.map((x) => [x.text.normalize("NFKC"), x.display]),
       links: s.links, ccs: s.ccs, revs: s.revs, linkMath: s.linkMath, ccMath: s.ccMath,
+      f: await word("paragraph-format", { Index: 6 }),
     });
   };
   const write = (...args) => undoableCase(snapshot, ...args);
@@ -360,6 +337,9 @@ async function edge() {
     (s, b) => s.e.length === b.e.length);
   const fraction = (await state()).equations.find((x) => /<m:f>|<m:f /.test(x.xml ?? ""));
   check(fraction && /<m:num>[\s\S]*>1<[\s\S]*>x<[\s\S]*<\/m:num>/.test(fraction.xml), "x joined the numerator after 1");
+  // the paragraph keeps its own formatting (Word gives it the imported package paragraph's)
+  await write("inline in a heading with its own indents", "行内公式", "q", () => word("caret-after-text", { Index: 6, Name: "styled" }),
+    (s, b) => s.p[5] === "styledq text" && s.f === b.f);
   log(await word("track", { Where: "on" }));
   await write("inline with tracked changes on", "行内公式", "r", () => word("caret-after-text", { Index: 5, Name: "tracked" }),
     (s, b) => s.p[4] === "trackedr text" && s.revs > b.revs);
@@ -417,16 +397,10 @@ async function fileUndo() {
   check(e.length === 1 && e[0].text === "a+b", "one undo restores the file's a+b");
 }
 
-// MathType objects: the Ribbon's insert format, inline and display inserts, edits, Undo and Redo, save and reopen.
-// Word only for now (the WPS Ribbon's menu has no UI Automation names).
+// MathType objects: the Ribbon's insert format, inline and display inserts, edits, Undo and Redo, save and reopen,
+// resizing.
 async function mathtype() {
-  if (WPS) throw new Error("the mathtype mode runs in Word");
-  const menu = (item) => ps("ribbon.ps1", ["-Menu", b64("插入为"), ...(item ? ["-Item", b64(item)] : [])]);
-  const format = async (item) => {
-    log(await menu(item));
-    await waitFor(`insert format ${item}`, async () => (await menu()).endsWith(item));
-    check(true, `the menu now reads ${await menu()}`);
-  };
+  const format = insertFormat;
   const snapshot = async () => {
     const s = await state();
     return JSON.stringify({ p: s.paragraphs, o: (s.objects ?? []).map((x) => [x.progId, x.paragraph, x.position, x.style]), e: s.equations.length });
@@ -487,8 +461,7 @@ async function mathtype() {
   await undoRedo("MathType edit", before, await snapshot());
 
   log(await word("save"));
-  log(await word("reopen"));
-  await sleep(1500);
+  await reopen();
   o = await objects();
   check(o.length === 2 && o.every((x) => x.progId === "Equation.DSMT4"), "both objects survive save and reopen");
   await reads(1, "a+b+e");
@@ -500,6 +473,35 @@ async function mathtype() {
   o = await objects();
   check(o[1].style === "MTDisplayEquation" && o[1].paragraph === 2, "the edited display object keeps its paragraph");
   await reads(2, "c=d+g");
+
+  // resized with its handles, as MathType's own objects are: the picture scales in proportion, the size survives save
+  // and reopen, and an edit writes the formula at its normal size again
+  const size = async (n) => JSON.parse(await word("object-size", { Index: n }));
+  const near = (a, b) => Math.abs(a - b) < 1;
+  const normal = await size(1);
+  log("object 1", JSON.stringify(normal));
+  log(await word("scale-object", { Index: 1, Where: "corner", Offset: 150 }));
+  const corner = await size(1);
+  check(near(corner.width, normal.width * 1.5) && near(corner.height, normal.height * 1.5), `a corner handle scales it in proportion: ${JSON.stringify(corner)}`);
+  check(corner.lock === -1, "its proportions are locked, as MathType's");
+  // a side handle: Word stretches one way (its rule for every picture), WPS keeps the proportions
+  log(await word("scale-object", { Index: 1, Where: "side", Offset: 120 }));
+  const side = await size(1);
+  check(near(side.width, corner.width * 1.2) && near(side.height, WPS ? corner.height * 1.2 : corner.height),
+    `a side handle ${WPS ? "keeps the proportions" : "stretches its width only"}: ${JSON.stringify(side)}`);
+  log(await word("save"));
+  await reopen();
+  const reopened = await size(1);
+  check(near(reopened.width, side.width) && near(reopened.height, side.height), `the size survives save and reopen: ${JSON.stringify(reopened)}`);
+  log(await word("select-object", { Index: 1 }));
+  check((await openEditor("编辑公式")) === "a+b+e", "the resized object opens as a+b+e");
+  await page.end();
+  await page.type("+h");
+  await finish(INSERT);
+  const edited = await size(1);
+  // (Word reads an object's scale as 0: its height tells)
+  check(near(edited.height, normal.height), `the edit writes it at its normal size: ${JSON.stringify(edited)}`);
+  await reads(1, "a+b+e+h");
 
   await format("Word 公式");
   log(await word("caret-last"));
@@ -513,14 +515,9 @@ async function mathtype() {
 
 // The conversion commands: LaTeX in the text to equations (the whole document in both formats, and the selection), the
 // document's equations to MathType, to Word equations and to LaTeX, and the selection's to LaTeX; each with one Undo
-// and one Redo; last, formulas that fail in the middle of a batch. Word only for now.
+// and one Redo; last, formulas that fail in the middle of a batch.
 async function convert() {
-  if (WPS) throw new Error("the convert mode runs in Word");
-  const menu = (prefix, item) => ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
-  const format = async (item) => {
-    log(await menu("插入为", item));
-    await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
-  };
+  const format = insertFormat;
   const snapshot = async () => {
     const s = await state();
     return JSON.stringify({ p: s.paragraphs, o: (s.objects ?? []).map((x) => [x.paragraph, x.style]), e: s.equations.map((x) => [x.text.normalize("NFKC"), x.display]) });
@@ -616,17 +613,15 @@ async function convert() {
 
 // Numbered equations: chapters from the hidden breaks (chapter 1 before the first heading and continuing into it),
 // every number renumbered after an insert, update numbers after a deletion, an edit keeping its number, a MathType
-// number in the same chapters, save and reopen; one Undo each. Word only for now.
+// number in the same chapters, save and reopen; one Undo each.
 async function numbering() {
-  if (WPS) throw new Error("the numbering mode runs in Word");
-  const menu = (item) => ps("ribbon.ps1", ["-Menu", b64("插入为"), ...(item ? ["-Item", b64(item)] : [])]);
-  const format = async (item) => {
-    log(await menu(item));
-    await waitFor(`insert format ${item}`, async () => (await menu()).endsWith(item));
-  };
+  const format = insertFormat;
   // PowerShell writes a list of one as that one item
   const list = (value) => (value == null ? [] : [].concat(value));
-  const numbers = async () => list(JSON.parse(await word("numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
+  // WPS: equations are read from the saved file (out-of-process COM sees none)
+  const numbers = async () => list(JSON.parse(await word(WPS ? "xnumbers" : "numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
+  const pick = (n) => word(WPS ? "select-math" : "select-omath", { Index: n });
+  const remove = (n) => word(WPS ? "delete-math" : "delete-omath", { Index: n });
   const snapshot = async () => {
     const s = await state();
     return JSON.stringify({ p: s.paragraphs, e: s.equations.map((x) => x.text.normalize("NFKC")), o: (s.objects ?? []).length });
@@ -675,15 +670,28 @@ async function numbering() {
   same(r.n, ["word:1.1", "word:1.2", "word:1.3", "word:2.1"], "every number moved on after an insert");
 
   // a number deleted by hand; update numbers puts the rest in order again
-  log(await word("delete-omath", { Index: 1 }));
+  log(await remove(1));
   log("after deleting the first:", JSON.stringify(await numbers()));
+  if (WPS) {
+    // WPS recounts them wrongly by itself; the add-in updates them (one undo entry), so two Undos bring the equation
+    // back, its numbers right, and a Redo of the deletion is followed by the update again
+    const inOrder = JSON.stringify(["word:1.1", "word:1.2", "word:2.1"]);
+    await waitFor("the numbers updated after the deletion", async () => JSON.stringify(await numbers()) === inOrder, 10000);
+    check(true, "the numbers were updated after the deletion by themselves");
+    log(await word("undo", { Times: 2 }));
+    same(await numbers(), ["word:1.1", "word:1.2", "word:1.3", "word:2.1"], "two Undos bring the equation back with its numbers");
+    log(await word("redo"));
+    await waitFor("the numbers updated after the Redo", async () => JSON.stringify(await numbers()) === inOrder, 10000);
+    check(true, "a Redo of the deletion is followed by the update");
+  }
   let before;
   log(await press("更新编号"));
   await waitFor("numbers updated", async () => JSON.stringify(await numbers()) === JSON.stringify(["word:1.1", "word:1.2", "word:2.1"]), 20000);
   check(true, "update numbers put the numbers in order again");
 
   // an edit keeps the number
-  log(await word("select-omath", { Index: 1 }));
+  log("before the edit:", JSON.stringify(await numbers()));
+  log(await pick(1));
   const value = await openEditor("编辑公式");
   check(/^a=b$/.test(value ?? ""), `the numbered equation opens without its number: ${value}`);
   await page.end();
@@ -701,8 +709,8 @@ async function numbering() {
   await format("Word 公式");
 
   // the numbering menu: format changes rewrite every number (Word equations and MathType), remove and number again
-  const numberMenu = (item) => ps("ribbon.ps1", ["-Menu", b64("编号"), "-Item", b64(item)]);
-  const texts = async () => list(JSON.parse(await word("numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}:${n.kind === "word" ? (n.text.match(/\d[\d.\-]*\d/) ?? [""])[0] : ""}`);
+  const numberMenu = (item) => menu("编号", item);
+  const texts = async () => list(JSON.parse(await word(WPS ? "xnumbers" : "numbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}:${n.kind === "word" ? (n.text.match(/\d[\d.\-]*\d/) ?? [""])[0] : ""}`);
   const settle = (what, test) => waitFor(what, test, 20000);
   log("ranges", await word("ranges"));
   log(await numberMenu("(1-1)"));
@@ -716,12 +724,12 @@ async function numbering() {
   log(await numberMenu("(1.1)"));
   await settle("format (1.1)", async () => (await texts()).join() === "word:1.1:1.1,word:1.2:1.2,mathtype:2.1:,word:2.1:2.1");
 
-  log(await word("select-omath", { Index: 1 }));
+  log(await pick(1));
   before = await snapshot();
   log(await numberMenu("删除所选编号"));
   await settle("number removed", async () => (await numbers()).join() === "word:1.1,mathtype:2.1,word:2.1");
   check(!(await state()).equations[0].text.includes("#"), "the first equation has no number any more");
-  log(await word("select-omath", { Index: 1 }));
+  log(await pick(1));
   log(await numberMenu("为所选行间公式编号"));
   await settle("numbered again", async () => (await numbers()).join() === "word:1.1,word:1.2,mathtype:2.1,word:2.1");
   check(true, "numbering the selection gave it its number back");
@@ -746,7 +754,7 @@ async function numbering() {
   await reference("Word equation", "Body two.");
   const paragraph = async (start) => (await state()).paragraphs.find((p) => p.startsWith(start)) ?? "";
   check((await paragraph("Body two.")).includes("(1.3)"), `a reference to the Word equation before it: ${await paragraph("Body two.")}`);
-  log(await word("delete-omath", { Index: 4 }));
+  log(await remove(4));
   log(await word("set-last", { Name: "See " }));
   await reference("MathType", "See ");
   const mathTypeRef = async () => list(JSON.parse(await word("ref-results", { Name: "See " }))).join(" ");
@@ -760,7 +768,7 @@ async function numbering() {
   // conversions keep the numbers and the references: everything to MathType (one Undo) and back to Word equations,
   // whose references then follow a format change
   const convertAll = async (item, expected) => {
-    log(await ps("ribbon.ps1", ["-Menu", b64("转换"), "-Item", b64(item)]));
+    log(await menu("转换", item));
     await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
     try {
       await waitFor(`${item}: the numbers`, async () => (await popupList()).length > 0 || (await numbers()).join() === expected, 60000);
@@ -776,6 +784,9 @@ async function numbering() {
   };
   before = await snapshot();
   await convertAll("全部转为 MathType", "mathtype:1.1,mathtype:1.2,mathtype:1.3,mathtype:2.1");
+  const asMathType = await state();
+  check((asMathType.objects ?? []).length === 4 && asMathType.equations.length === 0,
+    `to MathType: four MathType objects, no equation left: ${(asMathType.objects ?? []).length} objects, ${asMathType.equations.length} equations`);
   check((await paragraph("Body two.")).includes("(1.3)") && (await mathTypeRef()).includes("(2.1)"),
     `to MathType: the numbers and both references stay: ${await paragraph("Body two.")} / ${await mathTypeRef()}`);
   const converted = await snapshot();
@@ -824,18 +835,36 @@ async function numbering() {
   const levels = list(JSON.parse(await word("levels")));
   const below = levels[levels.findIndex((l) => l.endsWith(":Chapter four")) + 1] ?? "";
   check(below.startsWith("10:"), `the paragraph after the heading is body text: ${below}`);
+  // (WPS: the file read has no sizes)
   const sizes = (await state()).equations.map((e) => e.size);
-  check(sizes.every((size) => size === sizes[0]), `and its equation has the body text's size, not the heading's: ${sizes.join(" ")}`);
+  if (!WPS) check(sizes.every((size) => size === sizes[0]), `and its equation has the body text's size, not the heading's: ${sizes.join(" ")}`);
   log(await press("更新编号"));
   await sleep(2500);
   same(await numbers(), upTo4, "and no chapter is counted for it");
 
   log(await word("save"));
   const saved = await numbers();
-  log(await word("reopen"));
-  await sleep(2000);
+  await reopen();
   same(await numbers(), saved, "the numbers are the same after save and reopen");
   log("final", JSON.stringify(await state()));
+
+  // WPS: numbers as Word saves them, in a document opened while the add-in runs, are made right (WPS alone shows and
+  // saves them a chapter too high); that is no edit of the user's: nothing to undo
+  if (WPS) {
+    const other = path.join(work, "word-numbered.docx");
+    const on = (action, opts = {}) =>
+      ps("document.ps1", ["-Action", action, "-Path", other, ...Object.entries(opts).flatMap(([k, v]) => [`-${k}`, b64(v)]), "-Wps"]);
+    log(await on("newdoc", { Where: "word-numbered" }));
+    log(await on("start"));
+    await waitFor("the Word document open", async () => { try { await on("statusbar"); return true; } catch { return false; } }, 30000);
+    await sleep(4000);
+    check(/False/.test(await on("undo")), "the repair left nothing to undo");
+    const repaired = list(JSON.parse(await on("xnumbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
+    same(repaired, ["word:1.1", "word:1.2", "word:2.1"], "Word's numbers opened in WPS");
+    const see = list(JSON.parse(await on("xstate")).paragraphs).find((p) => p.startsWith("See")) ?? "";
+    check(see.includes("(1.2)"), `and the reference to one of them: ${see}`);
+    log(await on("quit"));
+  }
 }
 
 // ---------- the run ----------

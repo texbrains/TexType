@@ -10,8 +10,9 @@ namespace TexType.Word;
 /// between Word equations and MathType (one menu), and LaTeX both ways: LaTeX in the text to equations and equations to
 /// LaTeX text (one menu). Each conversion menu acts on the selection or the whole document. WPS Writer gets its own
 /// variant: WPS shows a large button's label on
-/// one line unless the button says enableLineBreak (Word's schema does not allow it), it has its own icon for editing
-/// an equation, and its own equations are called WPS equations.
+/// one line unless the button says enableLineBreak (Word's schema does not allow it), it draws only its own icons for
+/// editing an equation, captions, cross-references and lists (Office's names show "?"), and its own equations are
+/// called WPS equations.
 /// </summary>
 internal static class Ribbon
 {
@@ -59,14 +60,16 @@ internal static class Ribbon
                         new XElement(Ui + "group",
                             new XAttribute("id", "TexTypeNumbering"),
                             new XAttribute("label", Texts.Numbering),
-                            Button(NumberedButton, Texts.NumberedEquation, Texts.NumberedEquationWps, "CaptionInsert", wps),
-                            Button(InsertReferenceButton, Texts.InsertReference, Texts.InsertReferenceWps, "CrossReferenceInsert", wps),
+                            Button(NumberedButton, Texts.NumberedEquation, Texts.NumberedEquationWps,
+                                wps ? "insert_caption_kd" : "CaptionInsert", wps),
+                            Button(InsertReferenceButton, Texts.InsertReference, Texts.InsertReferenceWps,
+                                wps ? "cross_reference_kd" : "CrossReferenceInsert", wps),
                             Button(UpdateNumbersButton, Texts.UpdateNumbers, Texts.UpdateNumbersWps, "RefreshAll", wps),
                             new XElement(Ui + "menu",
                                 new XAttribute("id", "NumberMenu"),
                                 new XAttribute("label", Texts.Numbering),
                                 new XAttribute("size", "large"),
-                                new XAttribute("imageMso", "NumberingGallery"),
+                                new XAttribute("imageMso", wps ? "list_ordered_number_kd" : "NumberingGallery"),
                                 Item(NumberSelectedButton, Texts.NumberSelected),
                                 Item(NumberAllButton, Texts.NumberAll),
                                 Item(RemoveNumbersButton, Texts.RemoveNumbers),

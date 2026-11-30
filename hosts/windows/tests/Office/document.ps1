@@ -1,8 +1,10 @@
 # The test document in Word or WPS Writer, through COM. Every action finds the document by its path in the Running
 # Object Table, so a program that merely owns .docx files on this PC is never driven by mistake. No global input.
 # ASCII only (PowerShell 5.1 reads a BOM-less script as the system code page). Names may be passed as b64:<utf-8>.
-#   newdoc [-Where equation]        write a two-paragraph .docx (with -Where equation: the first paragraph ends with
-#                                   the inline equation a+b, written in the file)
+#   newdoc [-Where equation|word-numbered]   write a two-paragraph .docx (with -Where equation: the first paragraph
+#                                   ends with the inline equation a+b, written in the file); -Where word-numbered:
+#                                   numbered equations (1.1) (1.2) (2.1) as Word saves them, and a reference to (1.2);
+#                                   with -Index c -Offset n: c chapters of n numbered equations
 #   start | quit | save | reopen    start the host with the document; close it (Word: quit Word); save; close + open
 #   connect                         connect the add-in (WPS does not connect a newly registered add-in by itself)
 #   state                           JSON: equations, MathType objects, paragraphs, hyperlinks, content controls,
@@ -11,12 +13,18 @@
 #   caret -Where end|after-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
 #   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
+#   object-size -Index n            JSON: object n's width and height (pt), proportions locked
+#   scale-object -Index n -Where corner|side -Offset <per cent>   resize object n as its handles do
+#   paragraph-format -Index n       JSON: paragraph n's style, indents, spacing, alignment and outline level
 #   setup-edge | add-table | track -Where on|off | set-text -Name <text, paragraphs split by LF>
 #   select-paragraph -Index n | lock-text -Name <text>
 #   heading -Index n -Where <level> | caret-end-of -Name <paragraph text start> | delete-paragraph -Name <text start>
 #   delete-omath -Index n           deletes the paragraph of equation n
+#   select-math -Index n | delete-math -Index n   the same for WPS: equation n's paragraph found in the saved file,
+#                                   selected without its mark | deleted
 #   numbers                         JSON: each numbered equation (Word equation or MathType number): its kind and the
 #                                   results of its visible SEQ fields (chapter, section, equation)
+#   xnumbers                        the same read from the saved file (out-of-process COM sees no equations in WPS)
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
 param(
@@ -67,6 +75,31 @@ function Get-Exe {
   throw "$key is not installed"
 }
 function Out-Json($o) { $o | ConvertTo-Json -Depth 6 -Compress }
+# the saved file's document part (the document is saved first)
+function Read-Saved($d) {
+  $d.Save()
+  Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+  $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+  try {
+    $zip = New-Object IO.Compression.ZipArchive($fs, 'Read')
+    $reader = New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open())
+    [xml]$x = $reader.ReadToEnd(); $reader.Close(); $zip.Dispose()
+    return $x
+  } finally { $fs.Close() }
+}
+# the paragraph (1-based, as Paragraphs.Item counts) of each equation in the saved file, in document order
+function Math-Paragraphs($d) {
+  $x = Read-Saved $d
+  $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+  $ns.AddNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main')
+  $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/officeDocument/2006/math')
+  $out = @(); $index = 0
+  foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) {
+    $index++
+    foreach ($m in $p.SelectNodes('.//m:oMath', $ns)) { $out += $index }
+  }
+  return $out
+}
 
 switch ($Action) {
   'newdoc' {
@@ -77,10 +110,60 @@ switch ($Action) {
       $run = { param($t, $plain) '<m:r>' + $(if ($plain) { '<m:rPr><m:sty m:val="p"/></m:rPr>' } else { '' }) + '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t>' + $t + '</m:t></m:r>' }
       $math = '<m:oMath>' + (& $run 'a' $false) + (& $run '+' $true) + (& $run 'b' $false) + '</m:oMath>'
     }
+    $body = '<w:p><w:r><w:t xml:space="preserve">TexType test: </w:t></w:r>' + $math + '</w:p><w:p><w:r><w:t>Second paragraph.</w:t></w:r></w:p>'
+    if ($Where -eq 'word-numbered') {
+      # numbered equations as Word saves them (instructions as math text), chapters 1 and 2 from hidden breaks, and a
+      # reference to the second number
+      $prefix = ''
+      foreach ($line in [IO.File]::ReadAllLines((Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path 'product.toml'))) {
+        if ($line -match '^word_bookmark_prefix\s*=\s*"([^"]*)"') { $prefix = $Matches[1] }
+      }
+      $mark = $prefix + '10000002'
+      $hidden = '<w:rPr><w:vanish/></w:rPr>'
+      $fc = { param($type) '<w:r>' + $hidden + '<w:fldChar w:fldCharType="' + $type + '"/></w:r>' }
+      $it = { param($code) '<w:r>' + $hidden + '<w:instrText xml:space="preserve"> ' + $code + ' </w:instrText></w:r>' }
+      $break = { param($label, $chap) '<w:p>' + (& $fc 'begin') + (& $it ('MACROBUTTON MTEditEquationSection2 ' + $label)) +
+        (& $fc 'begin') + (& $it 'SEQ MTEqn \r \h \* MERGEFORMAT') + (& $fc 'end') +
+        (& $fc 'begin') + (& $it 'SEQ MTSec \r 1 \h \* MERGEFORMAT') + (& $fc 'end') +
+        (& $fc 'begin') + (& $it ('SEQ MTChap ' + $chap + '\h \* MERGEFORMAT')) + (& $fc 'end') +
+        (& $fc 'separate') + (& $fc 'end') +
+        (& $fc 'begin') + (& $it 'SEQ Equation \r 0 \h \* MERGEFORMAT') + (& $fc 'end') + '</w:p>' }
+      $mfc = { param($type) '<m:r><w:fldChar w:fldCharType="' + $type + '"/></m:r>' }
+      $mt = { param($t) '<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">' + $t + '</m:t></m:r>' }
+      $seq = { param($code, $value) (& $mfc 'begin') + (& $mt (' ' + $code + ' ')) + (& $mfc 'separate') + (& $mt $value) + (& $mfc 'end') }
+      $eq = { param($letter, $chap, $n, $mark)
+        $start = ''; $end = ''
+        if ($mark) { $start = '<w:bookmarkStart w:id="1" w:name="' + $mark + '"/>'; $end = '<w:bookmarkEnd w:id="1"/>' }
+        '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><m:oMathPara><m:oMath><m:eqArr><m:eqArrPr><m:maxDist m:val="1"/></m:eqArrPr><m:e>' +
+        '<m:r><m:t>' + $letter + '#</m:t></m:r><m:d><m:dPr/><m:e>' + $start +
+        (& $seq 'SEQ MTChap \c \* Arabic \* MERGEFORMAT' $chap) + '<m:r><m:rPr><m:nor/></m:rPr><m:t>.</m:t></m:r>' +
+        (& $seq 'SEQ Equation \* ARABIC \* MERGEFORMAT' $n) + $end +
+        '</m:e></m:d></m:e></m:eqArr></m:oMath></m:oMathPara></w:p>' }
+      $ref = '<w:p><w:r><w:t xml:space="preserve">See (</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r><w:instrText xml:space="preserve"> REF ' + $mark + ' \h \* CHARFORMAT </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+        '<w:r><w:t>1.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>)</w:t></w:r></w:p>'
+      $body = (& $break 'Equation Chapter 1 Section 1' '\r 1 ') + '<w:p><w:r><w:t>Chapter one</w:t></w:r></w:p>' +
+        (& $eq 'a' '1' '1' $null) + (& $eq 'b' '1' '2' $mark) +
+        (& $break 'Equation Chapter (Next) Section 1' '') + '<w:p><w:r><w:t>Chapter two</w:t></w:r></w:p>' +
+        (& $eq 'c' '2' '1' $null) + $ref
+      if ($Offset -gt 0) {
+        # -Index chapters (outline level 1 titles) of -Offset numbered equations, each followed by text
+        $body = & $break 'Equation Chapter 1 Section 1' '\r 1 '
+        for ($c = 1; $c -le $Index; $c++) {
+          if ($c -gt 1) { $body += & $break 'Equation Chapter (Next) Section 1' '' }
+          $body += '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Chapter ' + $c + '</w:t></w:r></w:p>'
+          for ($k = 1; $k -le $Offset; $k++) {
+            $body += (& $eq 'x' "$c" "$k" $(if ($c -eq 1 -and $k -eq 2) { $mark } else { $null })) +
+              '<w:p><w:r><w:t>Text ' + $c + '.' + $k + '.</w:t></w:r></w:p>'
+          }
+        }
+        $body += $ref
+      }
+    }
     $parts = @{
       '[Content_Types].xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
       '_rels/.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
-      'word/document.xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><w:r><w:t xml:space="preserve">TexType test: </w:t></w:r>' + $math + '</w:p><w:p><w:r><w:t>Second paragraph.</w:t></w:r></w:p></w:body></w:document>'
+      'word/document.xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>' + $body + '</w:body></w:document>'
     }
     $zip = [IO.Compression.ZipFile]::Open($Path, 'Create')
     foreach ($k in $parts.Keys) {
@@ -138,7 +221,14 @@ switch ($Action) {
     $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
     $zip = New-Object IO.Compression.ZipArchive($fs, 'Read')
     $reader = New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open())
-    [xml]$x = $reader.ReadToEnd(); $reader.Close(); $zip.Dispose(); $fs.Close()
+    [xml]$x = $reader.ReadToEnd(); $reader.Close()
+    $styles = @{}
+    $entry = $zip.GetEntry('word/styles.xml')
+    if ($entry) {
+      $reader = New-Object IO.StreamReader($entry.Open()); [xml]$sx = $reader.ReadToEnd(); $reader.Close()
+      foreach ($st in $sx.DocumentElement.ChildNodes) { if ($st.LocalName -eq 'style') { $styles[$st.GetAttribute('styleId', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main')] = $st.name.val } }
+    }
+    $zip.Dispose(); $fs.Close()
     $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
     $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     $ns.AddNamespace('w', $w)
@@ -149,8 +239,24 @@ switch ($Action) {
       $xml = $m.OuterXml -replace ' xmlns:\w+="[^"]*"', ''
       $eqs += @{ text = $text; display = ($m.ParentNode.LocalName -eq 'oMathPara'); size = $null; xml = $xml.Substring(0, [Math]::Min(1500, $xml.Length)) }
     }
-    $paras = @()
-    foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) { $paras += (-join @($p.SelectNodes('.//w:t|.//m:t', $ns) | ForEach-Object { $_.InnerText })) }
+    $ns.AddNamespace('o', 'urn:schemas-microsoft-com:office:office')
+    $ns.AddNamespace('v', 'urn:schemas-microsoft-com:vml')
+    # paragraphs as Word reads them: a tab as a tab, an embedded object as U+0001
+    $paras = @(); $objects = @(); $index = 0
+    foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) {
+      $index++
+      $paras += (-join @($p.SelectNodes('.//w:t|.//m:t|.//w:tab[not(ancestor::w:tabs)]|.//w:object', $ns) | ForEach-Object { $n = $_; switch ($n.LocalName) { 'tab' { "`t" } 'object' { [string][char]1 } default { $n.InnerText } } }))
+      foreach ($ob in $p.SelectNodes('.//w:object', $ns)) {
+        $ole = $ob.SelectSingleNode('o:OLEObject', $ns)
+        $style = [string]$ob.SelectSingleNode('v:shape', $ns).GetAttribute('style')
+        $size = { param($k) if ($style -match "$k\s*:\s*([\d.]+)pt") { [double]$Matches[1] } else { $null } }
+        $position = $ob.SelectSingleNode('../w:rPr/w:position', $ns)
+        $pStyle = $p.SelectSingleNode('w:pPr/w:pStyle', $ns)
+        $styleName = if ($pStyle) { $styles[$pStyle.GetAttribute('val', $w)] } else { 'Normal' }
+        $objects += @{ progId = $(if ($ole) { $ole.GetAttribute('ProgID') } else { $null }); paragraph = $index
+          position = $(if ($position) { [double]$position.GetAttribute('val', $w) / 2 } else { 0 }); width = (& $size 'width'); height = (& $size 'height'); style = $styleName }
+      }
+    }
     # hyperlinks as elements or as HYPERLINK fields; an equation is in a field link when it lies between its separator and end
     $links = $x.SelectNodes('//w:hyperlink', $ns).Count + @($x.SelectNodes('//w:instrText', $ns) | Where-Object { $_.InnerText -match 'HYPERLINK' }).Count
     $linkMath = $x.SelectNodes('//w:hyperlink//m:oMath', $ns).Count
@@ -162,7 +268,7 @@ switch ($Action) {
       elseif ($type -eq 'end') { $field = $null }
       elseif ($n.LocalName -eq 'oMath' -and $field -eq 'result') { $linkMath++ }
     }
-    Out-Json @{ equations = $eqs; paragraphs = $paras; links = $links; ccs = $x.SelectNodes('//w:sdt', $ns).Count
+    Out-Json @{ equations = $eqs; objects = $objects; paragraphs = $paras; links = $links; ccs = $x.SelectNodes('//w:sdt', $ns).Count
       revs = $x.SelectNodes('//w:ins|//w:del', $ns).Count; linkMath = $linkMath; ccMath = $x.SelectNodes('//w:sdt//m:oMath', $ns).Count }
   }
   'caret' {
@@ -232,6 +338,20 @@ switch ($Action) {
     $d.InlineShapes.Item($Index).Range.Select()
     'selected object ' + $Index
   }
+  'object-size' {
+    # object n's size in points and whether its proportions are locked (Word reads an OLE object's scale as 0)
+    $s = (Get-Doc).InlineShapes.Item($Index)
+    Out-Json @{ width = $s.Width; height = $s.Height; lock = $s.LockAspectRatio }
+  }
+  'scale-object' {
+    # what dragging object n's handles does: -Where corner sets both scales to -Offset per cent; -Where side sets
+    # only its width to -Offset per cent of what it is
+    $s = (Get-Doc).InlineShapes.Item($Index)
+    if ($Where -eq 'corner') { $s.ScaleWidth = $Offset; $s.ScaleHeight = $Offset }
+    elseif ($Where -eq 'side') { $s.Width = $s.Width * $Offset / 100 }
+    else { throw "unknown handle $Where" }
+    'scaled object ' + $Index + ' (' + $Where + ' ' + $Offset + ' %)'
+  }
   'caret-after-object' {
     $d = Get-Doc
     $d.Activate()
@@ -252,6 +372,11 @@ switch ($Action) {
     $cc = 'content control: '
     try { [void]$d.ContentControls.Add(0, $d.Range($p.Start, $p.Start + 7)); $cc += 'added' } catch { $cc += 'not supported: ' + $_.Exception.Message }
     [void](AddParagraph 'tracked text')
+    # paragraph 6: a heading with its own indents, spacing and alignment
+    $p = (AddParagraph 'styled text').Paragraphs.Item(1)
+    $p.Style = -2
+    $f = $p.Format
+    $f.LeftIndent = 36; $f.RightIndent = 18; $f.FirstLineIndent = 12; $f.SpaceBefore = 6; $f.SpaceAfter = 18; $f.Alignment = 2
     $d.Save()
     'set up; ' + $cc
   }
@@ -265,6 +390,12 @@ switch ($Action) {
     $d.Activate()
     $r = $d.Paragraphs.Item($Index).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
     'selected paragraph ' + $Index
+  }
+  'paragraph-format' {
+    $p = (Get-Doc).Paragraphs.Item($Index)
+    $f = $p.Format
+    Out-Json @{ style = [string]$p.Style.NameLocal; left = $f.LeftIndent; right = $f.RightIndent; first = $f.FirstLineIndent;
+      before = $f.SpaceBefore; after = $f.SpaceAfter; align = [int]$f.Alignment; outline = [int]$f.OutlineLevel }
   }
   'heading' {
     # a built-in heading style (Heading 1 = -2, Heading 2 = -3, ...), whatever the language
@@ -303,6 +434,21 @@ switch ($Action) {
     $d = Get-Doc
     $last = $d.Paragraphs.Last.Range; $last.MoveEnd(1, -1) | Out-Null; $last.Text = $Name
     'last paragraph: ' + $Name
+  }
+  'select-math' {
+    # WPS (out-of-process COM sees no equations): the paragraph of equation n, found in the saved file, selected
+    # without its mark
+    $d = Get-Doc
+    $d.Activate()
+    $p = (Math-Paragraphs $d)[$Index - 1]
+    $r = $d.Paragraphs.Item($p).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
+    'selected paragraph ' + $p + ' of equation ' + $Index
+  }
+  'delete-math' {
+    $d = Get-Doc
+    $p = (Math-Paragraphs $d)[$Index - 1]
+    $d.Paragraphs.Item($p).Range.Delete() | Out-Null
+    'deleted paragraph ' + $p + ' of equation ' + $Index
   }
   'delete-omath' {
     $d = Get-Doc
@@ -352,6 +498,49 @@ switch ($Action) {
       }
       if ($r.OMaths.Count -gt 0 -and $r.Text.Contains('#')) { $kind = 'word' }
       if ($kind) { $out += @{ kind = $kind; parts = @($parts); text = $r.Text } }
+    }
+    Out-Json @($out)
+  }
+  'xnumbers' {
+    # the same read from the saved file (WPS: out-of-process COM sees no equations): fields in document order, nested,
+    # with the text of their results
+    $x = Read-Saved (Get-Doc)
+    $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+    $ns.AddNamespace('w', $w)
+    $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/officeDocument/2006/math')
+    $out = @()
+    foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) {
+      $fields = @(); $stack = New-Object Collections.ArrayList; $text = ''
+      foreach ($n in $p.SelectNodes('.//w:fldChar|.//w:instrText|.//w:t|.//m:t|.//w:fldSimple', $ns)) {
+        switch ($n.LocalName) {
+          'fldChar' {
+            $type = $n.GetAttribute('fldCharType', $w)
+            if ($type -eq 'begin') { [void]$stack.Add(@{ code = ''; result = ''; inResult = $false }) }
+            elseif ($type -eq 'separate' -and $stack.Count) { $stack[$stack.Count - 1].inResult = $true }
+            elseif ($type -eq 'end' -and $stack.Count) { $fields += $stack[$stack.Count - 1]; $stack.RemoveAt($stack.Count - 1) }
+          }
+          'instrText' {
+            # WPS writes the results of fields nested in a code (MathType's number) as instruction text
+            if ($stack.Count -and $stack[$stack.Count - 1].inResult) { foreach ($f in $stack) { if ($f.inResult) { $f.result += $n.InnerText } } }
+            elseif ($stack.Count) { $stack[$stack.Count - 1].code += $n.InnerText }
+          }
+          'fldSimple' { $fields += @{ code = $n.GetAttribute('instr', $w); result = $n.InnerText } }
+          default {
+            # an instruction inside an equation may be math text (WPS's form): text before the separator is code
+            if ($stack.Count -and -not $stack[$stack.Count - 1].inResult) { $stack[$stack.Count - 1].code += $n.InnerText; continue }
+            $text += $n.InnerText
+            foreach ($f in $stack) { if ($f.inResult) { $f.result += $n.InnerText } }
+          }
+        }
+      }
+      $kind = $null; $parts = @()
+      foreach ($f in $fields) {
+        if ($f.code -match 'MTPlaceRef') { $kind = 'mathtype' }
+        if ($f.code -match '^\s*SEQ\s' -and $f.code -notmatch '\\h') { $parts += $f.result }
+      }
+      if ($p.SelectNodes('.//m:oMath', $ns).Count -gt 0 -and $text.Contains('#')) { $kind = 'word' }
+      if ($kind) { $out += @{ kind = $kind; parts = @($parts); text = $text } }
     }
     Out-Json @($out)
   }

@@ -86,11 +86,9 @@ internal static class EquationReferences
     {
         var written = RangeQueries.At(story, start, start + 1);
         var paragraph = RangeQueries.ParagraphOf(written);
-        var fields = paragraph.Fields;
-        try { fields.Update(); }
+        try { NumberUpdate.Fields(paragraph); }
         finally
         {
-            ComObjects.Release(fields);
             ComObjects.Release(paragraph);
             ComObjects.Release(written);
         }

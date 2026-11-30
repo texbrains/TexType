@@ -35,44 +35,40 @@ internal static class MathTypeLayout
     /// <summary>The plan for a display equation at <paramref name="caret"/>; <paramref name="same"/>: an earlier plan of the same write.</summary>
     public static Plan Read(Range caret, Plan? same = null)
     {
-        if (same is not null) return new Plan(same.Style, ReadLineWidth(caret));
-        return new Plan(ReadStyle(caret), ReadLineWidth(caret));
+        var document = caret.Document;
+        try
+        {
+            var exists = same?.Style.Exists ?? StyleExists(document);
+            var cell = DisplayColumns.CellWidth(caret);
+            // the page setup is read only when a width comes from it, and then once (it is slow to get in Word)
+            var (page, column) = cell is null || !exists ? DisplayColumns.PageAndColumn(document, caret) : (0f, 0f);
+            return new Plan(same?.Style ?? new DisplayStyleState(exists, page), cell ?? column);
+        }
+        finally
+        {
+            ComObjects.Release(document);
+        }
     }
 
-    private static float ReadLineWidth(Range caret)
+    private static bool StyleExists(Document document)
     {
-        var document = caret.Document;
-        try { return DisplayColumns.Width(document, caret); }
-        finally { ComObjects.Release(document); }
-    }
-
-    private static DisplayStyleState ReadStyle(Range caret)
-    {
-        var document = caret.Document;
         var styles = document.Styles;
-        var setup = document.PageSetup;
         Style? style = null;
-        var exists = false;
         try
         {
             object name = DisplayStyle;
-            try
-            {
-                style = styles[ref name];
-                exists = true;
-            }
-            catch (COMException)
-            {
-                // the document has none yet
-            }
-            return new DisplayStyleState(exists, Math.Max(72f, setup.PageWidth - setup.LeftMargin - setup.RightMargin));
+            style = styles[ref name];
+            return true;
+        }
+        catch (COMException)
+        {
+            // the document has none yet
+            return false;
         }
         finally
         {
             ComObjects.Release(style);
-            ComObjects.Release(setup);
             ComObjects.Release(styles);
-            ComObjects.Release(document);
         }
     }
 

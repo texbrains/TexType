@@ -52,8 +52,12 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             return;
         }
         var mathTypes = pick.Where(equation => equation.Format == EquationFormat.MathType).ToList();
-        MathTypeLayout.Plan? shared = null;
-        var plans = mathTypes.Select(equation => shared = MathTypeLayout.Read(equation.Range, shared)).ToList();
+        List<MathTypeLayout.Plan> Plans()
+        {
+            MathTypeLayout.Plan? shared = null;
+            return mathTypes.Select(equation => shared = MathTypeLayout.Read(equation.Range, shared)).ToList();
+        }
+        var plans = Plans();
         Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(),
             new EquationNumbering(series, format), Texts.UndoNumberEquations,
             before: () => DocumentNumbering.SetFormat(document, format),
@@ -63,7 +67,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                     AddMathTypeNumber(document, mathTypes[index].Range, format, plans[index]);
                 EquationBreaks.Ensure(document, format, series);
             },
-            held: mathTypes);
+            held: mathTypes, restart: () => plans = Plans());
         if (inTables > 0) word.StatusBar = Texts.Status(Texts.SkippedInTables(inTables));
     }
 
@@ -165,7 +169,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                     // a new break restarts the counters only where the format numbers by it
                     EquationBreaks.Retarget(document, format);
                 },
-                after: () => NumberUpdate.All(document));
+                after: () => NumberUpdate.Numbers(document));
         }
         finally
         {
@@ -183,11 +187,12 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
     // left as it is and listed. The document is released at the end; the ribbon is told (the format menu shows the
     // document's format).
     private void Renumber(Document document, List<FoundEquation> equations, EquationNumbering? number, string undoName,
-        Action before, Action afterEquations, List<FoundEquation> held)
+        Action before, Action afterEquations, List<FoundEquation> held, Action? restart = null)
     {
         void Write(IReadOnlyList<Converted>? converted, IReadOnlyList<string> exports)
         {
             using var batch = new FormulaBatch(word, undoName);
+            foreach (var equation in held) batch.Hold(equation.Range);
             // the bookmarks references point at, put back over each rewritten number (none when the number is removed)
             var bookmarks = new List<List<string>>();
             var renames = new List<(string Old, string New)>();
@@ -209,8 +214,13 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             {
                 afterEquations();
                 EquationReferences.Rewrite(document, renames);
-                NumberUpdate.All(document);
-            }, each: (index, range) => renames.AddRange(EquationReferences.Rebind(document, bookmarks[index], range, mathType: false)));
+                NumberUpdate.Numbers(document);
+            }, each: (index, range) => renames.AddRange(EquationReferences.Rebind(document, bookmarks[index], range, mathType: false)),
+                restart: () =>
+                {
+                    renames.Clear();
+                    restart?.Invoke();
+                });
             changed();
         }
 

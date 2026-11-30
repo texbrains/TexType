@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -75,8 +76,8 @@ internal static class MathTypeNumber
     public static int? EndOf(Range shape) => SpanOf(shape)?.End;
 
     /// <summary>
-    /// The number deleted to the character, from its field's start mark to its end mark (a MACROBUTTON has no result,
-    /// so the end mark follows the code). Field.Delete would take the paragraph mark after the field with it (Word's
+    /// The number deleted to the character, from its field's start mark to its end mark (Word's MACROBUTTON has no
+    /// result, so the end mark follows the code; see <see cref="SpanOf"/> for WPS). Field.Delete would take the paragraph mark after the field with it (Word's
     /// smart paragraph deletion) and join the next paragraph. Returns where the field was.
     /// </summary>
     public static int? Delete(Range shape)
@@ -106,9 +107,20 @@ internal static class MathTypeNumber
         var field = FieldOf(shape);
         if (field is null) return null;
         var code = field.Code;
-        try { return (code.Start - 1, code.End + 1); }
+        var paragraph = RangeQueries.ParagraphOf(shape);
+        try
+        {
+            var end = code.End + 1;
+            // WPS gives the MACROBUTTON a separator and an empty result when it updates it (12.1.0.29690), so the
+            // field ends further on. The number ends its paragraph in MathType's layout: field marks alone up to the
+            // paragraph mark are the rest of it.
+            var last = paragraph.End - 1;
+            if (last > end && RangeQueries.TextAt(shape, code.End, last).All(char.IsControl)) end = last;
+            return (code.Start - 1, end);
+        }
         finally
         {
+            ComObjects.Release(paragraph);
             ComObjects.Release(code);
             ComObjects.Release(field);
         }

@@ -241,9 +241,10 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
             {
                 EquationReferences.Rewrite(document, renames);
                 EquationBreaks.Ensure(document, numbering.Format, numbering.Label);
-                NumberUpdate.All(document);
+                NumberUpdate.Numbers(document);
             }, each: (index, written) =>
-                renames.AddRange(EquationReferences.Rebind(document, bookmarks[index].Names, written, bookmarks[index].MathType)));
+                renames.AddRange(EquationReferences.Rebind(document, bookmarks[index].Names, written, bookmarks[index].MathType)),
+                restart: renames.Clear);
         }
         finally
         {

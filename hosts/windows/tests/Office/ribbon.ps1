@@ -4,10 +4,13 @@
 #                                          -Item, opens the menu and clicks its item <n>
 #   ribbon.ps1 -Wps -Nth <n>               WPS Writer: its large Ribbon buttons have no UI Automation name, so the
 #                                          tab is selected through UI Automation and a click is posted to the
-#                                          window under the centre of the tab's n-th large button (KToolButton,
-#                                          left to right; the groups are centred, so no fixed place)
+#                                          window under the centre of the tab's n-th button or menu (KToolButton,
+#                                          KMenuButton, left to right; the groups are centred, so no fixed place)
+#   ribbon.ps1 -Wps -Nth <n> -Down <k>     WPS Writer: the n-th control is a menu; its items have no UI Automation
+#                                          name either, so item k is chosen with k arrow keys and Enter posted to
+#                                          the open menu's window (separators are skipped)
 #   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: the same at a point (physical pixels relative to the window)
-param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0)
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 function Dec($s) { if ($s -like 'b64:*') { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s.Substring(4))) } else { $s } }
@@ -81,6 +84,7 @@ public static class Win {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint c, uint t);
   public static string Cls(IntPtr h) { var c = new StringBuilder(256); GetClassName(h, c, 256); return c.ToString(); }
   public static List<IntPtr> Children(IntPtr p) { var r = new List<IntPtr>(); EnumChildWindows(p, (h, l) => { if (IsWindowVisible(h)) r.Add(h); return true; }, IntPtr.Zero); return r; }
 }
@@ -112,8 +116,9 @@ Start-Sleep -Milliseconds 1000
 $r = New-Object Win+RECT; [void][Win]::GetWindowRect($top, [ref]$r)
 if ($Nth -gt 0) {
   $below = $tab.Current.BoundingRectangle.Bottom
-  $buttons = @($AE::FromHandle($ribbonHost).FindAll($TS::Descendants,
-      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KToolButton'))) |
+  $buttons = @($AE::FromHandle($ribbonHost).FindAll($TS::Descendants, (New-Object Windows.Automation.OrCondition(
+      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KToolButton')),
+      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KMenuButton'))))) |
     Where-Object { $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.Top -ge $below } |
     Sort-Object { $_.Current.BoundingRectangle.Left })
   if ($buttons.Count -lt $Nth) { throw ('the tab has ' + $buttons.Count + ' large buttons, not ' + $Nth) }
@@ -137,4 +142,27 @@ Start-Sleep -Milliseconds 40
 [void][Win]::PostMessage($h, 0x0201, [IntPtr]1, $lparam)   # WM_LBUTTONDOWN
 Start-Sleep -Milliseconds 80
 [void][Win]::PostMessage($h, 0x0202, [IntPtr]0, $lparam)   # WM_LBUTTONUP
-'clicked ' + [Win]::Cls($h) + ' at ' + $pt.X + ',' + $pt.Y
+$clicked = 'clicked ' + [Win]::Cls($h) + ' at ' + $pt.X + ',' + $pt.Y
+if ($Down -le 0) { return $clicked }
+
+# the open menu: a new top-level popup window of WPS
+$popup = [IntPtr]::Zero
+for ($i = 0; $i -lt 20 -and $popup -eq [IntPtr]::Zero; $i++) {
+  Start-Sleep -Milliseconds 150
+  [void][Win]::EnumWindows({ param($w, $l)
+    $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($w, [ref]$p)
+    if ($pids -contains $p -and [Win]::IsWindowVisible($w) -and [Win]::Cls($w) -eq 'Qt5QWindowPopupSaveBits') { $script:popup = $w; return $false }
+    return $true }, [IntPtr]::Zero)
+}
+if ($popup -eq [IntPtr]::Zero) { throw ($clicked + '; no menu opened') }
+Start-Sleep -Milliseconds 300
+function Key($vk, $extended) {
+  $l = 1 -bor ([Win]::MapVirtualKey($vk, 0) -shl 16) -bor $(if ($extended) { 1 -shl 24 } else { 0 })
+  [void][Win]::PostMessage($popup, 0x0100, [IntPtr]$vk, [IntPtr]$l)                  # WM_KEYDOWN
+  Start-Sleep -Milliseconds 60
+  [void][Win]::PostMessage($popup, 0x0101, [IntPtr]$vk, [IntPtr]($l -bor 0xC0000000))  # WM_KEYUP
+  Start-Sleep -Milliseconds 120
+}
+for ($i = 0; $i -lt $Down; $i++) { Key 0x28 $true }   # Down
+Key 0x0D $false                                       # Enter
+$clicked + '; menu item ' + $Down
