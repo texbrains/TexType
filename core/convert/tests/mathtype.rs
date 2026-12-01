@@ -359,7 +359,10 @@ fn fractions_without_a_bar_are_written_as_mathtype_writes_them() {
             row["display"].as_bool().unwrap(),
         )
         .unwrap();
-        let (theirs, ours) = (without_colors(&theirs.records), without_colors(&ours.records));
+        let (theirs, ours) = (
+            without_colors(&theirs.records),
+            without_colors(&ours.records),
+        );
         if ours != theirs {
             failures.push(side_by_side(source, &ours, &theirs));
         }
@@ -425,7 +428,8 @@ const MATHTYPE_LIMITS: [(&str, &str); 45] = [
     ),
 ];
 const GROUP_SCRIPT: &str = "a script on a group of items";
-const BARLESS: &str = "a fraction without a bar, written as MathType's import writes it: a matrix of one column";
+const BARLESS: &str =
+    "a fraction without a bar, written as MathType's import writes it: a matrix of one column";
 const LONG_ARROW: &str = "a long arrow, written as MathType's ordinary arrow";
 const ACCENT_SCRIPT: &str =
     "a script on a lone accent mark: the accent goes on the character before it";

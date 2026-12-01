@@ -892,7 +892,7 @@ impl Converter<'_> {
             return convert_token(value);
         }
         // a capital Greek letter in text (MathType's Text style, which its own LaTeX import gives \Gamma) is \Gamma,
-        // as an upright one in math is (changed against VisualTeX, owner 2026-12-01)
+        // as an upright one in math is (owner 2026-12-01, docs/SOURCES.md)
         if code_units.len() == 1 && is_upper_greek(code_units[0]) {
             return convert_token(value);
         }
@@ -1032,9 +1032,11 @@ impl Converter<'_> {
             {
                 return plain;
             }
-            // A symbol TeX always sets upright needs no \mathrm: an upright \infty is \infty (changed against
-            // VisualTeX, owner 2026-12-01).
-            if (explicitly_upright && name == "mi" && !matches!(token.as_str(), "\u{221E}" | "\u{2205}" | "\u{2207}"))
+            // A symbol TeX always sets upright needs no \mathrm: an upright \infty is \infty (owner 2026-12-01,
+            // docs/SOURCES.md).
+            if (explicitly_upright
+                && name == "mi"
+                && !matches!(token.as_str(), "\u{221E}" | "\u{2205}" | "\u{2207}"))
                 || ((explicitly_upright || variant.is_empty())
                     && TOKEN_DEFAULT_MATH_VARIANTS.get(token.as_str()) == Some(&"italic"))
             {
@@ -1089,9 +1091,12 @@ fn convert_greek_identifier(
         _ => variant,
     };
     match variant.as_str() {
-        // TeX's capital Greek letters are upright: \Gamma, not \mathrm{Γ} (changed against VisualTeX, owner
-        // 2026-12-01); an upright small one stays \mathrm{α}
-        "normal" | "upright" if all_upper => token.chars().map(|c| convert_token(&c.to_string())).collect(),
+        // TeX's capital Greek letters are upright: \Gamma, not \mathrm{Γ} (owner 2026-12-01, docs/SOURCES.md); an
+        // upright small one stays \mathrm{α}
+        "normal" | "upright" if all_upper => token
+            .chars()
+            .map(|c| convert_token(&c.to_string()))
+            .collect(),
         "normal" | "upright" => format!("\\mathrm{{{token}}}"),
         "italic" => format!("\\mathit{{{token}}}"),
         "bold" => match TOKEN_MAP.get(token) {

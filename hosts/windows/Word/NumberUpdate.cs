@@ -52,11 +52,11 @@ internal static class NumberUpdate
 
     /// <summary>
     /// The numbers after a change at <paramref name="position"/> (an equation numbered, its number removed, a break
-    /// placed) brought up to date, as VisualTeX 1.3.2 does after an insert (<c>BulkUpdateFrom</c>): only the part a change
+    /// placed) brought up to date, as an earlier add-in does after an insert (docs/SOURCES.md): only the part a change
     /// there can renumber, from its paragraph to the next break that restarts the equation counters (to the end with a
     /// continuous format), as numbers before it and after that break count the same. In it, the SEQ fields of MathType's
     /// counters and of <paramref name="series"/>, one by one (a Word equation's number is inside the equation, where
-    /// Word's update of a range leaves fields out: VisualTeX). Then the references to the numbers in that part, found by
+    /// Word's update of a range leaves fields out). Then the references to the numbers in that part, found by
     /// their bookmarks' names in every story. Changes from <paramref name="position"/> to <paramref name="through"/>: to
     /// the first restart after <paramref name="through"/>. With <paramref name="toEnd"/> (a break was placed or changed:
     /// the chapter or section of everything after it changes) to the end. In WPS and in a document with tracked changes:

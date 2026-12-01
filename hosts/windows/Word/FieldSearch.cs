@@ -7,13 +7,12 @@ using TexType.Shared;
 namespace TexType.Word;
 
 /// <summary>
-/// Finding fields, chapter breaks and headings in a long document without visiting all of them (Word only; VisualTeX
-/// 1.3.2 <c>WordNumberingFieldCollection</c>, <c>MathTypeFieldLocator</c>): Word's Find over the field codes or a
-/// paragraph format, then the fields of the paragraph it found. <c>Document.Fields</c> and <c>Document.Paragraphs</c>
+/// Finding fields, chapter breaks and headings in a long document without visiting all of them (Word only; the method
+/// of an earlier add-in, docs/SOURCES.md): Word's Find over the field codes or a paragraph format, then the fields of the paragraph it found. <c>Document.Fields</c> and <c>Document.Paragraphs</c>
 /// walk the whole document (a thesis of 1,256 paragraphs and 1,585 fields: the outline level of every paragraph 2.9 s,
 /// Find by outline level 0.15 to 0.26 s, both out of process; measured). Not in WPS, whose Find does not search the field
 /// codes inside equations. A document with tracked changes is not searched this way either: a field with a revised
-/// result can be missing from Find (VisualTeX).
+/// result can be missing from Find.
 /// </summary>
 internal static class FieldSearch
 {
@@ -57,7 +56,7 @@ internal static class FieldSearch
         var search = RangeQueries.At(scope, start, end);
         var retrieval = search.TextRetrievalMode;
         Find? find = null;
-        // Word's retrieval mode outlives the range it was set on (later Range.Text reads follow it: VisualTeX), so it is put back
+        // Word's retrieval mode outlives the range it was set on (later Range.Text reads follow it), so it is put back
         var (codes, hidden) = (retrieval.IncludeFieldCodes, retrieval.IncludeHiddenText);
         try
         {
@@ -188,7 +187,7 @@ internal static class FieldSearch
 
     /// <summary>
     /// The fields of <paramref name="range"/> alone. Word lists the fields before a table too when the range ends at a
-    /// cell's end mark (Word 16), so that mark is left out (VisualTeX <c>WordFormulaHost.GetLocalFields</c>).
+    /// cell's end mark (Word 16), so that mark is left out.
     /// </summary>
     public static Fields Local(Range range)
     {
@@ -232,7 +231,7 @@ internal static class FieldSearch
 
     /// <summary>
     /// Visits the fields of the story from <paramref name="start"/> to <paramref name="end"/> in order, 32 paragraphs at
-    /// a time (VisualTeX: a range's own Fields stays bounded where <c>Document.Fields</c> walks every earlier field), each
+    /// a time (a range's own Fields stays bounded where <c>Document.Fields</c> walks every earlier field), each
     /// field once: by where its code starts. <paramref name="visit"/> gets the field and answers whether it keeps it (the
     /// others are released after it).
     /// </summary>

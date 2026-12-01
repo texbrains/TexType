@@ -7,8 +7,8 @@ namespace TexType.Shared;
 
 // JSON (RFC 8259) for the protocol, written here instead of taken from System.Text.Json: Office loads every COM add-in
 // into one AppDomain, where a library is loaded once under its name, so the add-in ships no library another add-in may
-// ship in another version (with VisualTeX's add-in loaded too, one of them got the other's System.Text.Json and failed,
-// measured 2026-11-30). A value read is null, a bool, a string, a JsonNumber, a JsonArray or a JsonObject.
+// ship in another version (with another add-in that ships System.Text.Json loaded too, one of them got the other's copy
+// and failed, measured 2026-11-30). A value read is null, a bool, a string, a JsonNumber, a JsonArray or a JsonObject.
 
 /// <summary>A JSON number as it was written; the protocol's readers take the type a field needs from it.</summary>
 public sealed class JsonNumber(string text)
