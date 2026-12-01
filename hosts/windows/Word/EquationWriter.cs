@@ -31,7 +31,7 @@ internal static class EquationWriter
         using var pending = XmlImport.ReplaceRange(
             at, EquationXml.SingleEquationPackage(equation, wpsInline ? WpsInlineSeparator : null));
 
-        OMath? math = EquationLocator.Imported(at, start);
+        OMath? math = Imported(at, ref start);
         try
         {
             if (wpsInline)
@@ -58,6 +58,22 @@ internal static class EquationWriter
         finally
         {
             ComObjects.Release(math);
+        }
+    }
+
+    // The equation the import made at `start`. WPS recounts the document's SEQ fields when an import brings new ones,
+    // which can change the text before the place (MathType numbers written again; 12.1.0.29690, measured: 47 characters
+    // in a 200-formula document); the target range moved with it, so its place is the import's then.
+    private static OMath Imported(Range at, ref int start)
+    {
+        try
+        {
+            return EquationLocator.Imported(at, start);
+        }
+        catch (InvalidOperationException) when (OfficeHost.IsWps && at.Start != start)
+        {
+            start = at.Start;
+            return EquationLocator.Imported(at, start);
         }
     }
 
