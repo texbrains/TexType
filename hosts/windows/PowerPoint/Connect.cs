@@ -24,6 +24,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private OfficeDispatcher? dispatcher;
     private HostFeedback? feedback;
     private EquationCommands? commands;
+    private ConversionCommands? conversions;
     private SettingsCache? settings;
     private DoubleClickHook? doubleClicks;
     // Passed in by Office when the ribbon loads: kept, never released.
@@ -42,6 +43,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         settings.Changed += () => ribbon?.Invalidate();
         var cache = settings;
         commands = new EquationCommands(app, dispatcher, hello, feedback, () => cache.Current);
+        conversions = new ConversionCommands(app, dispatcher, hello, feedback);
         doubleClicks = new DoubleClickHook(commands.ClaimDoubleClick, commands.AfterDoubleClick);
         try
         {
@@ -63,6 +65,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         dispatcher = null;
         feedback = null;
         commands = null;
+        conversions = null;
         settings = null;
         ribbon = null;
     }
@@ -88,7 +91,11 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case RibbonXml.DisplayButton: commands!.Insert(display: true); break;
                 case RibbonXml.EditButton: commands!.EditSelected(); break;
                 default:
-                    throw new NotSupportedException("The conversions on slides are not written yet.");
+                    if (RibbonXml.ConversionOf(control.Id) is { } conversion)
+                        conversions!.Convert(conversion.Target, conversion.Whole);
+                    else if (RibbonXml.LatexToEquationsOf(control.Id) is { } whole)
+                        conversions!.LatexToEquations(whole);
+                    break;
             }
         }
         catch (Exception error)

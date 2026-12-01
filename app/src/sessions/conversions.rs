@@ -27,12 +27,12 @@ pub async fn convert_equations(
             .iter()
             .map(|equation| {
                 converted(|| {
-                    let (latex, size) = source_latex(equation)?;
+                    let (latex, size, display) = source_latex(equation)?;
                     written(
                         &app,
                         host,
                         &latex,
-                        equation.display,
+                        display,
                         size,
                         request.target,
                         &request.math_font,
@@ -129,16 +129,24 @@ pub async fn number_equations(request: NumberEquations) -> ResponseBody {
     .await
 }
 
-/// An equation's LaTeX, as the editor opens it, and its size.
-fn source_latex(equation: &ConvertEquation) -> Result<(String, f64)> {
+/// An equation's LaTeX, as the editor opens it, its size, and whether it is a display equation (a MathType object on
+/// a slide by its own data: no paragraph says so).
+fn source_latex(equation: &ConvertEquation) -> Result<(String, f64, bool)> {
     match equation.format {
         EquationFormat::WordEquation => equation_latex(&equation.word_open_xml, equation.display)
-            .map(|latex| (latex, equation.font_size_pt)),
+            .map(|latex| (latex, equation.font_size_pt, equation.display)),
         EquationFormat::MathType => mathtype_latex(
             &equation.word_open_xml,
             equation.math_type_object.as_deref(),
         )
-        .map(|(latex, size, _)| (latex, size)),
+        .map(|(latex, size, display)| {
+            let display = if equation.math_type_object.is_some() {
+                display
+            } else {
+                equation.display
+            };
+            (latex, size, display)
+        }),
     }
     .map_err(|error| anyhow!(error))
 }

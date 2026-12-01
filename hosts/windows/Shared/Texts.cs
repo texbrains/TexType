@@ -84,6 +84,12 @@ public static class Texts
     public static string NoPresentationEquation => Pick("PowerPoint 没有生成公式。", "PowerPoint did not create the equation.");
     public static string ClipboardHeldBy(string program) => Pick($"剪贴板被 {program} 占用", $"clipboard held by {program}");
     public static string NoSlide => Pick("请先打开一个演示文稿并选中一张幻灯片。", "Open a presentation and select a slide first.");
+    public static string ConvertPresentationQuestion => Pick("转换整个演示文稿中的所有公式？", "Convert every formula of the presentation?");
+    public static string LatexPresentationQuestion => Pick("把整个演示文稿中的 LaTeX 代码转为公式？", "Turn all LaTeX code in the presentation into formulas?");
+    public static string SkippedInGroups(int count) => Pick($"组合中的 {count} 个公式没有转换。", $"{count} formula(s) in groups were not converted.");
+    public static string EquationSharesText => Pick("与文字同在一个文本框中的公式不能转为 MathType 公式（MathType 公式是独立的形状）。", "An equation sharing its text box with text cannot become a MathType equation (a MathType equation is a shape of its own).");
+    public static string LatexSharesText => Pick("只有独占一个文本框的 LaTeX 才能转为 MathType 公式。", "Only LaTeX alone in its text box can become a MathType equation.");
+    public static string LatexStayedMath => Pick("LaTeX 代码仍在公式中。", "The LaTeX code is still inside an equation.");
     public static string AnimationsNotCopied => Pick("PowerPoint 没有复制公式的全部动画，公式保持原样。", "PowerPoint did not copy every animation of the formula; it was left as it is.");
     public static string LinkedMathType => Pick("链接的 MathType 公式不能编辑。", "A linked MathType equation cannot be edited.");
     public static string RotatedMathType => Pick("旋转或翻转的 MathType 公式不能编辑（PowerPoint 不支持）。", "A rotated or flipped MathType equation cannot be edited (PowerPoint does not support it).");

@@ -36,6 +36,16 @@ internal static class MathTypeShapes
         }
     }
 
+    /// <summary>A new MathType object on the slide at its picture's size (the caller places and releases it).</summary>
+    public static Shape Make(Application application, Slide slide, MathTypeFormula formula)
+    {
+        var shape = Paste(application, slide, formula);
+        shape.LockAspectRatio = MsoTriState.msoTrue;
+        shape.Width = (float)formula.WidthPt;
+        shape.Height = (float)formula.HeightPt;
+        return shape;
+    }
+
     /// <summary>A new MathType object in the middle of the slide with <paramref name="slideId"/>, selected.</summary>
     public static void Insert(Application application, Presentation presentation, int slideId, MathTypeFormula formula)
     {
@@ -44,12 +54,9 @@ internal static class MathTypeShapes
         {
             SlideWrite.Run(application, () =>
             {
-                var shape = Paste(application, slide, formula);
+                var shape = Make(application, slide, formula);
                 try
                 {
-                    shape.LockAspectRatio = MsoTriState.msoTrue;
-                    shape.Width = (float)formula.WidthPt;
-                    shape.Height = (float)formula.HeightPt;
                     Placement.Center(slide, shape);
                     shape.Select();
                 }

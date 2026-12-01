@@ -7,12 +7,15 @@
 #   slides.ps1 -Action select-shape -Path <pptx> -Index <shape>
 #   slides.ps1 -Action cell -Path <pptx> -Index <shape> -Row <r> -Column <c> -Offset <k>   the caret in a table cell
 #   slides.ps1 -Action no-selection -Path <pptx>                              nothing selected on the slide
+#   slides.ps1 -Action set-text -Path <pptx> -Index <shape> -Text <text>      a shape's whole text
 #   slides.ps1 -Action state -Path <pptx>       the slide's shapes as JSON (from a saved copy: equations are read there)
 #   slides.ps1 -Action snapshot -Path <pptx>    the slide's saved XML without proofing marks (for exact comparisons)
 #   slides.ps1 -Action undo|redo|save|reopen|quit -Path <pptx>
-param([string]$Action, [string]$Path, [int]$Index = 1, [int]$Offset = 0, [int]$Length = 0, [int]$Row = 1, [int]$Column = 1)
+param([string]$Action, [string]$Path, [int]$Index = 1, [int]$Offset = 0, [int]$Length = 0, [int]$Row = 1, [int]$Column = 1,
+  [string]$Text = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+if ($Text -like 'b64:*') { $Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Text.Substring(4))) }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 function Get-App { [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application') }
@@ -74,6 +77,12 @@ switch ($Action) {
     $deck = Get-Deck; [void](Show-Slide $deck)
     (Get-Shape $deck $Index).TextFrame.TextRange.Characters($Offset + 1, 0).Select()
     'caret in shape ' + $Index + ' after ' + $Offset
+  }
+  'set-text' {
+    # shape n's whole text (b64 allowed); a line feed starts a new paragraph
+    $deck = Get-Deck
+    (Get-Shape $deck $Index).TextFrame.TextRange.Text = $Text.Replace("`n", "`r")
+    'text of shape ' + $Index + ' set'
   }
   'select-text' {
     $deck = Get-Deck; [void](Show-Slide $deck)

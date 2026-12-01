@@ -54,6 +54,7 @@ node hosts/windows/tests/Office/e2e-slides.mjs powerpoint full
 | Mode | Checks |
 | --- | --- |
 | `full` | an inline equation in a text box's text (the spaces around it kept, the text's size), a display one in a centred paragraph of its own, one in a table cell (three Undo steps: PowerPoint records its own Insert Equation and Professional commands as steps), one without a caret in a new text box at 18 pt, an edit in place, Cancel, save and reopen |
+| `convert` | LaTeX in two text boxes to PowerPoint equations (inline in its text, display alone in its box), the whole presentation to MathType (the equation alone in its box becomes an object in its place; the one sharing its box with text stays and the summary says so), back to PowerPoint equations, and to LaTeX text; one Undo and one Redo for each |
 | `mathtype` | with "Insert as" MathType: a MathType object in the middle of the slide, another with the caret in text (its own shape, the text untouched), an edit of an animated object (in place at the same scale, the animation moved to it, one Undo and one Redo), save and reopen |
 
 The double-click on a formula is not run: Windows hands the add-in's mouse hook only real input, and the runs post no
@@ -61,7 +62,8 @@ global input.
 
 Each write is followed by Undo and Redo, which must give back exactly the slide before and after (its saved XML;
 neighbouring runs of the same formatting count as one, as PowerPoint's undo leaves a run split where it was cut, and a
-table's modification counter is left out).
+table's modification counter and an object's VML id are left out). A redo is compared without the spaces of text runs:
+PowerPoint's own Redo of an equation pasted into text drops a space right after it.
 
 Every insert, edit and conversion in `inserts`, `edge`, `mathtype`, `convert` and `numbering` is followed by one Undo, which must give back exactly the
 document before, and one Redo, which must give back exactly the result. `mathtype` changes the app's insert format
