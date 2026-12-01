@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
+    <!-- compiled into each add-in instead: it loads this library -->
+    <Compile Remove="Loader\**" />
   </ItemGroup>
 </Project>

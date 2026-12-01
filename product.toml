@@ -10,6 +10,9 @@ pipe_name = "textype"
 # The Word and WPS Writer add-in (a COM add-in): its class name and class identifier.
 word_addin_progid = "TexType.WordAddIn"
 word_addin_clsid = "3BCA64E4-A161-4DBB-8020-FA0E1A6DE1BC"
+# The PowerPoint and WPS Presentation add-in (a COM add-in): its class name and class identifier.
+powerpoint_addin_progid = "TexType.PowerPointAddIn"
+powerpoint_addin_clsid = "5210D65B-EA93-4701-9BE0-194347555B51"
 # Word equation numbers: the prefix of the bookmark a reference points at.
 word_bookmark_prefix = "TexTypeEq_"
 # The formula format (docs/FORMULA-FORMAT.md): the record's format name and the OLE object's streams.

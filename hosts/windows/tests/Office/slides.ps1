@@ -1,0 +1,181 @@
+# The test presentation of a PowerPoint run, through PowerPoint's COM objects (no global input). ASCII only; strings
+# may be passed as b64:<utf-8>.
+#   slides.ps1 -Action launch                    starts PowerPoint (it loads the add-in); prints its process id
+#   slides.ps1 -Action newdeck -Path <pptx>     makes the test deck in the running PowerPoint
+#   slides.ps1 -Action caret -Path <pptx> -Index <shape> -Offset <k>          the caret after k characters of a shape
+#   slides.ps1 -Action select-text -Path <pptx> -Index <shape> -Offset <k> -Length <n>
+#   slides.ps1 -Action select-shape -Path <pptx> -Index <shape>
+#   slides.ps1 -Action cell -Path <pptx> -Index <shape> -Row <r> -Column <c> -Offset <k>   the caret in a table cell
+#   slides.ps1 -Action no-selection -Path <pptx>                              nothing selected on the slide
+#   slides.ps1 -Action state -Path <pptx>       the slide's shapes as JSON (from a saved copy: equations are read there)
+#   slides.ps1 -Action snapshot -Path <pptx>    the slide's saved XML without proofing marks (for exact comparisons)
+#   slides.ps1 -Action undo|redo|save|reopen|quit -Path <pptx>
+param([string]$Action, [string]$Path, [int]$Index = 1, [int]$Offset = 0, [int]$Length = 0, [int]$Row = 1, [int]$Column = 1)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+function Get-App { [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application') }
+function Get-Deck {
+  $app = Get-App
+  foreach ($open in $app.Presentations) { if ($open.FullName -eq $Path) { return $open } }
+  throw ('not open: ' + $Path)
+}
+function Get-Shape($deck, $n) { $deck.Slides.Item(1).Shapes.Item($n) }
+function Show-Slide($deck) { $w = $deck.Windows.Item(1); $w.Activate(); $w.View.GotoSlide(1); $w }
+
+# The saved slide 1 of a copy of the deck.
+function Read-Slide($deck) {
+  $copy = Join-Path ([IO.Path]::GetTempPath()) ('slide-test-' + [guid]::NewGuid().ToString('N') + '.pptx')
+  $deck.SaveCopyAs($copy)
+  try {
+    $zip = [IO.Compression.ZipFile]::OpenRead($copy)
+    try {
+      $reader = New-Object IO.StreamReader($zip.GetEntry('ppt/slides/slide1.xml').Open(), [Text.Encoding]::UTF8)
+      try { [xml]$reader.ReadToEnd() } finally { $reader.Close() }
+    } finally { $zip.Dispose() }
+  } finally { Remove-Item $copy -ErrorAction SilentlyContinue }
+}
+
+$A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+$M = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
+$PML = 'http://schemas.openxmlformats.org/presentationml/2006/main'
+$MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+
+# A shape element in the branch PowerPoint shows (not in an mc:Fallback).
+function Is-Shown($e) {
+  for ($n = $e.ParentNode; $null -ne $n; $n = $n.ParentNode) { if ($n.LocalName -eq 'Fallback' -and $n.NamespaceURI -eq $MC) { return $false } }
+  return $true
+}
+
+switch ($Action) {
+  'launch' {
+    $exe = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\powerpnt.exe').'(default)'
+    $proc = Start-Process -FilePath $exe -PassThru
+    'pid ' + $proc.Id
+  }
+  'newdeck' {
+    if (Test-Path $Path) { Remove-Item $Path }
+    $app = Get-App
+    $deck = $app.Presentations.Add(-1)
+    $slide = $deck.Slides.Add(1, 12)  # blank
+    $box = $slide.Shapes.AddTextbox(1, 40, 40, 600, 60)
+    $box.TextFrame.TextRange.Text = 'Before after.'
+    $box.TextFrame.TextRange.Font.Size = 24
+    $two = $slide.Shapes.AddTextbox(1, 40, 140, 600, 120)
+    $two.TextFrame.TextRange.Text = "Line one.`rLine two."
+    $two.TextFrame.TextRange.Font.Size = 20
+    $table = $slide.Shapes.AddTable(2, 2, 40, 300, 400, 80)
+    $table.Table.Cell(1, 1).Shape.TextFrame.TextRange.Text = 'Cell'
+    $deck.SaveAs($Path)
+    'deck ' + $deck.Name
+  }
+  'caret' {
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    (Get-Shape $deck $Index).TextFrame.TextRange.Characters($Offset + 1, 0).Select()
+    'caret in shape ' + $Index + ' after ' + $Offset
+  }
+  'select-text' {
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    (Get-Shape $deck $Index).TextFrame.TextRange.Characters($Offset + 1, $Length).Select()
+    'selected ' + $Length + ' characters of shape ' + $Index + ' after ' + $Offset
+  }
+  'select-shape' {
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    (Get-Shape $deck $Index).Select()
+    'selected shape ' + $Index
+  }
+  'cell' {
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    (Get-Shape $deck $Index).Table.Cell($Row, $Column).Shape.TextFrame.TextRange.Characters($Offset + 1, 0).Select()
+    'caret in cell ' + $Row + ',' + $Column + ' after ' + $Offset
+  }
+  'no-selection' {
+    $deck = Get-Deck; $w = Show-Slide $deck
+    $w.Selection.Unselect()
+    'nothing selected'
+  }
+  'state' {
+    $deck = Get-Deck
+    $slide = Read-Slide $deck
+    $shapes = @()
+    foreach ($sp in $slide.GetElementsByTagName('sp', $PML)) {
+      if (-not (Is-Shown $sp)) { continue }
+      $paragraphs = @()
+      foreach ($para in $sp.GetElementsByTagName('p', $A)) {
+        $text = ''
+        $math = @()
+        foreach ($n in $para.SelectNodes('.//*')) {
+          if ($n.LocalName -eq 't' -and $n.NamespaceURI -eq $A) {
+            $inMath = $false
+            for ($q = $n.ParentNode; $null -ne $q -and -not [object]::ReferenceEquals($q, $para); $q = $q.ParentNode) { if ($q.NamespaceURI -eq $M) { $inMath = $true } }
+            if (-not $inMath) { $text += $n.InnerText }
+          }
+          if ($n.LocalName -eq 'oMath' -and $n.NamespaceURI -eq $M) {
+            $t = ($n.GetElementsByTagName('t', $M) | ForEach-Object { $_.InnerText }) -join ''
+            $sizes = @($n.GetElementsByTagName('rPr', $A) | ForEach-Object { $_.GetAttribute('sz') } | Select-Object -Unique)
+            $math += [pscustomobject]@{ text = $t; sizes = $sizes }
+            $text += '[' + $t + ']'
+          }
+        }
+        # Item(0): a pipeline would unroll an element into its children
+        $ppr = $para.GetElementsByTagName('pPr', $A).Item(0)
+        $align = if ($ppr) { $ppr.GetAttribute('algn') } else { '' }
+        $paragraphs += [pscustomobject]@{ text = $text; align = $align; math = $math }
+      }
+      $id = $sp.GetElementsByTagName('cNvPr', $PML).Item(0)
+      $shapes += [pscustomobject]@{ id = $id.GetAttribute('id'); name = $id.GetAttribute('name'); paragraphs = $paragraphs }
+    }
+    $cells = @()
+    foreach ($tc in $slide.GetElementsByTagName('tc', $A)) {
+      if (-not (Is-Shown $tc)) { continue }
+      $cells += (($tc.GetElementsByTagName('t', $A) | ForEach-Object { $_.InnerText }) -join '') + ' math=' + $tc.GetElementsByTagName('oMath', $M).Count
+    }
+    ConvertTo-Json -Depth 8 -Compress ([pscustomobject]@{ shapes = $shapes; cells = $cells })
+  }
+  'snapshot' {
+    $deck = Get-Deck
+    $slide = Read-Slide $deck
+    foreach ($e in @($slide.SelectNodes('//*[@dirty or @err or @smtClean]'))) {
+      foreach ($attribute in 'dirty', 'err', 'smtClean') { if ($e.HasAttribute($attribute)) { $e.RemoveAttribute($attribute) } }
+    }
+    # a table's modification counter (p14:modId) changes with every change, also one undone
+    foreach ($e in @($slide.GetElementsByTagName('modId', 'http://schemas.microsoft.com/office/powerpoint/2010/main'))) { $e.SetAttribute('val', '0') }
+    # neighbouring text runs of the same formatting as one (PowerPoint's undo leaves a run split where it was cut)
+    foreach ($para in @($slide.GetElementsByTagName('p', $A))) {
+      $prev = $null
+      foreach ($child in @($para.ChildNodes)) {
+        $isRun = $child.LocalName -eq 'r' -and $child.NamespaceURI -eq $A
+        if ($isRun -and $null -ne $prev) {
+          $rp = $prev.GetElementsByTagName('rPr', $A).Item(0); $rc = $child.GetElementsByTagName('rPr', $A).Item(0)
+          # $null first: an element on the left of -eq filters its children
+          $same = ($null -eq $rp -and $null -eq $rc) -or ($null -ne $rp -and $null -ne $rc -and $rp.OuterXml -eq $rc.OuterXml)
+          if ($same) {
+            $prev.GetElementsByTagName('t', $A).Item(0).InnerText += $child.GetElementsByTagName('t', $A).Item(0).InnerText
+            [void]$para.RemoveChild($child)
+            continue
+          }
+        }
+        $prev = if ($isRun) { $child } else { $null }
+      }
+    }
+    $slide.DocumentElement.OuterXml
+  }
+  'undo' { $deck = Get-Deck; [void](Show-Slide $deck); $deck.Application.CommandBars.ExecuteMso('Undo'); Start-Sleep -Milliseconds 400; 'undo' }
+  'redo' { $deck = Get-Deck; [void](Show-Slide $deck); $deck.Application.CommandBars.ExecuteMso('Redo'); Start-Sleep -Milliseconds 400; 'redo' }
+  'save' { (Get-Deck).Save(); 'saved' }
+  'reopen' {
+    $deck = Get-Deck; $app = $deck.Application
+    $deck.Close()
+    Start-Sleep -Milliseconds 500
+    $again = $app.Presentations.Open($Path)
+    'reopened ' + $again.Name
+  }
+  'quit' {
+    try { $app = Get-App } catch { 'PowerPoint is not running'; return }
+    foreach ($open in @($app.Presentations)) { $open.Saved = -1; $open.Close() }
+    $app.Quit()
+    'PowerPoint quit'
+  }
+  default { throw ('unknown action ' + $Action) }
+}

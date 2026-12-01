@@ -25,12 +25,14 @@ pub use pipe::start;
 use crate::editor_window::{self, EditError, EditorInput};
 use anyhow::{anyhow, Result};
 use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
-use protocol::{EditEquation, EquationFormat, ErrorCode, Formula, NumberFormat, ResponseBody};
+use protocol::{
+    EditEquation, EquationFormat, ErrorCode, Formula, Host, NumberFormat, ResponseBody,
+};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 /// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
-pub async fn edit_equation(app: &AppHandle, request: EditEquation) -> ResponseBody {
+pub async fn edit_equation(app: &AppHandle, host: Host, request: EditEquation) -> ResponseBody {
     if request.word_open_xml.is_some() && request.format.is_none() {
         return error(
             ErrorCode::BadRequest,
@@ -65,7 +67,7 @@ pub async fn edit_equation(app: &AppHandle, request: EditEquation) -> ResponseBo
         let (app, request) = (app.clone(), request.clone());
         async move {
             tauri::async_runtime::spawn_blocking(move || {
-                inserted(&app, &request, format, &latex, font_size_pt)
+                inserted(&app, host, &request, format, &latex, font_size_pt)
             })
             .await
             .map_err(|error| format!("the conversion stopped: {error}"))?
@@ -89,6 +91,7 @@ pub async fn edit_equation(app: &AppHandle, request: EditEquation) -> ResponseBo
 /// The answer for the inserted LaTeX: the formula to write (an edited MathType equation keeps its other records).
 fn inserted(
     app: &AppHandle,
+    host: Host,
     request: &EditEquation,
     format: EquationFormat,
     latex: &str,
@@ -110,6 +113,7 @@ fn inserted(
             math_font: &request.math_font,
             original: original.as_deref(),
             number: request.number.as_ref(),
+            host,
         },
     )?;
     Ok(ResponseBody::FormulaEdited { formula })
@@ -210,6 +214,7 @@ pub fn command(args: &[String]) -> Result<bool> {
             math_font: &math_font,
             original: None,
             number: None,
+            host: Host::Word,
         };
         match produce(app, &wanted)? {
             Formula::WordEquation { omml, .. } => println!("{omml}"),

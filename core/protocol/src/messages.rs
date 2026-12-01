@@ -122,7 +122,8 @@ pub struct FoundLatex {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "format", rename_all = "camelCase")]
 pub enum Formula {
-    /// One m:oMath to import; the add-in gives it this size in points.
+    /// One m:oMath to import; the add-in gives it this size in points. For a presentation host (PowerPoint, WPS
+    /// Presentation) it is in PowerPoint's form: its runs carry DrawingML run properties, with that size.
     #[serde(rename_all = "camelCase")]
     WordEquation { omml: String, font_size_pt: f64 },
     /// A MathType object (an OLE compound file) and its picture (a placeable WMF), both base64, and the picture's
@@ -159,7 +160,7 @@ pub enum Converted {
 #[serde(rename_all = "camelCase")]
 pub struct EditEquation {
     /// The equation being edited as the host exports it (its range's WordOpenXML: the m:oMath, or the run holding
-    /// the MathType object), or none for a new equation.
+    /// the MathType object; in a presentation the m:oMath as the slide stores it), or none for a new equation.
     pub word_open_xml: Option<String>,
     /// The edited equation's format; for a new one, none means the format the user inserts in (`insertFormat` in
     /// the settings).

@@ -10,7 +10,9 @@
 #                                          name either, so item k is chosen with k arrow keys and Enter posted to
 #                                          the open menu's window (separators are skipped)
 #   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: the same at a point (physical pixels relative to the window)
-param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0)
+#   -App PowerPoint                        the Office forms in PowerPoint instead of Word
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0,
+  [ValidateSet('Word', 'PowerPoint')] [string]$App = 'Word')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 function Dec($s) { if ($s -like 'b64:*') { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s.Substring(4))) } else { $s } }
@@ -23,12 +25,14 @@ $tabName = 'TexType'
 function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 if (-not $Wps) {
-  # Word's document window (class OpusApp): the process's "main window" may be a tooltip (a link's, in a table of contents)
-  $p = Get-Process -Name WINWORD | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if (-not $p) { throw 'no Word window' }
+  # the host's frame window (Word: OpusApp, PowerPoint: PPTFrameClass): the process's "main window" may be a tooltip
+  # (a link's, in a table of contents)
+  $process, $frameClass = if ($App -eq 'PowerPoint') { 'POWERPNT', 'PPTFrameClass' } else { 'WINWORD', 'OpusApp' }
+  $p = Get-Process -Name $process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if (-not $p) { throw ('no ' + $App + ' window') }
   $opus = $AE::RootElement.FindFirst($TS::Children, (New-Object Windows.Automation.AndCondition(
     (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)),
-    (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'OpusApp')))))
+    (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, $frameClass)))))
   $main = if ($opus) { $opus } else { $AE::FromHandle($p.MainWindowHandle) }
   $tabCond = New-Object Windows.Automation.AndCondition(
     (New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)),

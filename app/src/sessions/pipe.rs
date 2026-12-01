@@ -7,8 +7,8 @@ use super::{
     set_number_format, settings,
 };
 use protocol::{
-    decode_request, encode_response, frame, welcome, ErrorCode, Request, RequestBody, Response,
-    ResponseBody, MAX_MESSAGE_BYTES,
+    decode_request, encode_response, frame, welcome, ErrorCode, Host, Request, RequestBody,
+    Response, ResponseBody, MAX_MESSAGE_BYTES,
 };
 use std::io;
 use tauri::AppHandle;
@@ -68,11 +68,14 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
     let Some(bytes) = read_message(&mut pipe).await? else {
         return Ok(());
     };
+    // the host the add-in runs in: a formula for a slide is written in PowerPoint's form
+    let mut host = Host::Word;
     let accepted = match decode_request(&bytes) {
         Ok(Request {
             id,
             body: RequestBody::Hello(hello),
         }) => {
+            host = hello.host;
             let body = welcome(&hello, env!("CARGO_PKG_VERSION"));
             let accepted = matches!(body, ResponseBody::Welcome { .. });
             write_message(&mut pipe, &Response { id, body }).await?;
@@ -127,13 +130,13 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
             RequestBody::GetSettings => settings(app),
             RequestBody::SetInsertFormat { format } => set_insert_format(app, format),
             RequestBody::SetNumberFormat { format } => set_number_format(app, format),
-            RequestBody::ConvertEquations(request) => convert_equations(app, request).await,
-            RequestBody::LatexToEquations(request) => latex_to_equations(app, request).await,
+            RequestBody::ConvertEquations(request) => convert_equations(app, host, request).await,
+            RequestBody::LatexToEquations(request) => latex_to_equations(app, host, request).await,
             RequestBody::NumberEquations(request) => number_equations(request).await,
             RequestBody::EditEquation(edit) => {
                 let mut probe = [0u8; 1];
                 tokio::select! {
-                    body = edit_equation(app, edit) => body,
+                    body = edit_equation(app, host, edit) => body,
                     // the add-in sends nothing while it waits: end of file, an error or stray bytes mean it is gone
                     _ = pipe.read(&mut probe) => {
                         if let Err(error) = crate::editor_window::abort(app) {

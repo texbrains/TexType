@@ -1,14 +1,13 @@
 using System;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
-using Task = System.Threading.Tasks.Task;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
 
 namespace TexType.Word;
 
 /// <summary>
 /// The commands: insert an inline or display equation, edit the selected or double-clicked one. The document is read
-/// when the command starts; the app's editor is awaited off Word's UI thread; the answer is written back on it.
+/// when the command starts; the app's editor is awaited and its answer written back by <see cref="EditSession"/>.
 /// </summary>
 internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui, Hello hello)
 {
@@ -49,40 +48,6 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
     private IEquationEdit? Existing(Selection selection, SettingsView settings) =>
         (IEquationEdit?)ExistingMathType.At(word, selection) ?? ExistingEquation.At(word, selection, settings.NumberFormat);
 
-    private void Start(IEquationEdit edit) => _ = RunAsync(edit);
-
-    private async Task RunAsync(IEquationEdit edit)
-    {
-        try
-        {
-            var answer = await AppClient.SendAsync(hello, edit.Request).ConfigureAwait(false);
-            switch (answer)
-            {
-                case FormulaEdited edited:
-                    await ui.InvokeAsync(() => edit.Apply(edited.Formula)).ConfigureAwait(false);
-                    break;
-                case Cancelled:
-                    break;
-                default:
-                    throw new ProtocolException($"the app answered editEquation with {answer.GetType().Name}");
-            }
-        }
-        catch (Exception error)
-        {
-            await ui.InvokeAsync(() => Feedback.Report(word, error)).ConfigureAwait(false);
-        }
-        finally
-        {
-            await ui.InvokeAsync(edit.Dispose).ConfigureAwait(false);
-        }
-    }
-}
-
-/// <summary>One equation being edited: the request for the app, and how its answer is written into the document.</summary>
-internal interface IEquationEdit : IDisposable
-{
-    EditEquation Request { get; }
-
-    /// <summary>Writes the edited formula into the document (through <see cref="FormulaWriter"/>); on Word's UI thread.</summary>
-    void Apply(Formula formula);
+    // Each edit writes its answer through FormulaWriter.
+    private void Start(IEquationEdit edit) => _ = EditSession.RunAsync(hello, edit, ui, error => Feedback.Report(word, error));
 }

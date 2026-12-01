@@ -1,14 +1,16 @@
-# Registers the built Word / WPS Writer add-in for the current user, for development (no administrator rights).
-# The class identifier and class name come from product.toml; the assembly from the build output
-# (dotnet build hosts/windows -c <Configuration> -p:Platform=<Platform>).
+# Registers a built add-in for the current user, for development (no administrator rights): the Word / WPS Writer one,
+# or with -App PowerPoint the PowerPoint / WPS Presentation one. The class identifier and class name come from
+# product.toml; the assembly from the build output (dotnet build hosts/windows -c <Configuration> -p:Platform=<Platform>).
 #
-#   powershell -ExecutionPolicy Bypass -File hosts/windows/tests/dev-register.ps1 [-Platform x64|x86] [-Configuration Release|Debug]
-#   powershell -ExecutionPolicy Bypass -File hosts/windows/tests/dev-register.ps1 -Unregister [-Platform x64|x86]
+#   powershell -ExecutionPolicy Bypass -File hosts/windows/tests/dev-register.ps1 [-App Word|PowerPoint] [-Platform x64|x86] [-Configuration Release|Debug]
+#   powershell -ExecutionPolicy Bypass -File hosts/windows/tests/dev-register.ps1 [-App Word|PowerPoint] -Unregister [-Platform x64|x86]
 #
-# The COM class goes into the registry view of the platform (Word or WPS of that bitness loads it). Word reads
-# HKCU\Software\Microsoft\Office\Word\Addins; WPS Writer reads the same key and, where its add-in whitelist is on,
-# HKCU\Software\Kingsoft\Office\WPS\AddinsWL. Close Word and WPS before running it.
+# The COM class goes into the registry view of the platform (Office or WPS of that bitness loads it). Word reads
+# HKCU\Software\Microsoft\Office\Word\Addins and PowerPoint ...\PowerPoint\Addins; WPS reads the same keys and, where
+# its add-in whitelist is on, HKCU\Software\Kingsoft\Office\WPS\AddinsWL (Writer) or ...\WPP\AddinsWL (Presentation).
+# Close the host and WPS before running it.
 param(
+    [ValidateSet('Word', 'PowerPoint')] [string] $App = 'Word',
     [ValidateSet('x64', 'x86')] [string] $Platform = 'x64',
     [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
     [switch] $Unregister
@@ -20,10 +22,11 @@ $product = @{}
 foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $root 'product.toml'))) {
     if ($line -match '^(\w+)\s*=\s*"([^"]*)"') { $product[$Matches[1]] = $Matches[2] }
 }
-$progId = $product['word_addin_progid']
-$clsid = '{' + $product['word_addin_clsid'] + '}'
-if (-not $progId -or $clsid -eq '{}') { throw 'product.toml has no word_addin_progid or word_addin_clsid' }
-$className = 'TexType.Word.Connect'
+$key = $App.ToLowerInvariant()
+$progId = $product["${key}_addin_progid"]
+$clsid = '{' + $product["${key}_addin_clsid"] + '}'
+if (-not $progId -or $clsid -eq '{}') { throw "product.toml has no ${key}_addin_progid or ${key}_addin_clsid" }
+$className = "TexType.$App.Connect"
 
 $view = if ($Platform -eq 'x86') { [Microsoft.Win32.RegistryView]::Registry32 } else { [Microsoft.Win32.RegistryView]::Registry64 }
 $classesView = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, $view)
@@ -31,8 +34,8 @@ $user = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive
 
 $clsidPath = "Software\Classes\CLSID\$clsid"
 $progIdPath = "Software\Classes\$progId"
-$addinPath = "Software\Microsoft\Office\Word\Addins\$progId"
-$wpsListPath = 'Software\Kingsoft\Office\WPS\AddinsWL'
+$addinPath = "Software\Microsoft\Office\$App\Addins\$progId"
+$wpsListPath = if ($App -eq 'Word') { 'Software\Kingsoft\Office\WPS\AddinsWL' } else { 'Software\Kingsoft\Office\WPP\AddinsWL' }
 
 if ($Unregister) {
     $classesView.DeleteSubKeyTree($clsidPath, $false)
@@ -44,7 +47,7 @@ if ($Unregister) {
     return
 }
 
-$dll = Join-Path $root "target\windows\bin\Word\$Platform\$Configuration\net472\TexType.Word.dll"
+$dll = Join-Path $root "target\windows\bin\$App\$Platform\$Configuration\net472\TexType.$App.dll"
 if (-not (Test-Path $dll)) { throw "Not built: $dll" }
 $assembly = [System.Reflection.AssemblyName]::GetAssemblyName($dll)
 # mscoree takes the path as it is after file:///; an escaped URI (%20) fails to load.
