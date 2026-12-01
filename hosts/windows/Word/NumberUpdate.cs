@@ -8,16 +8,14 @@ using TexType.Shared;
 namespace TexType.Word;
 
 /// <summary>
-/// Equation numbers brought up to date the way MathType's Update Equation Numbers does it: every field of every story
-/// of the document updated, the main text first (WordCmds.dot, MTUpdateFields: Fields.Update per story), so references
-/// in notes, text boxes, headers and footers follow too. It reaches the fields inside Word equations (measured in Word
-/// 16 with TexType's numbered equations), and it is what a collaborator's Ctrl+A, F9 does for the main text, so numbers
-/// written by TexType and by anyone else end in one order.
+/// Equation numbers brought up to date: the fields numbers are made of, in every story (the main text first, then notes,
+/// text boxes, headers and footers), in the order a collaborator's own update (MathType's Update Equation Numbers, Ctrl+A
+/// F9) counts them, so numbers written by TexType and by anyone else end in one order. Not every field as MathType does:
+/// in a thesis that is a minute of Word frozen (288 pages, 1,593 fields: 54 s in Word 16, measured; updating the figure
+/// captions' SEQ and STYLEREF fields alone took 75 s), and the user's other fields (contents, captions) stay as they are.
 /// </summary>
 internal static class NumberUpdate
 {
-    public static void All(Document document) => EachStory(document, Fields);
-
     /// <summary>Updates the fields of <paramref name="range"/>; in WPS the references' results are made plain text again.</summary>
     public static void Fields(Range range)
     {
@@ -34,36 +32,241 @@ internal static class NumberUpdate
     }
 
     /// <summary>
-    /// Every number of the document brought up to date, the quickest way each host has (40 numbers, measured). WPS: only
-    /// what numbers are made of, in every story: every SEQ field, then every REF field (a reference before its equation
-    /// follows the new number), the references' results made plain text again; other fields (a table of contents, dates)
-    /// stay as they are (WPS 12.1: 35 to 60 ms, against 90 to 160 ms for every field). Word: every field of each story in
-    /// one update, as <see cref="All"/> (Word 16: 44 ms, against about 1 s field by field).
+    /// Every number of the document brought up to date: in every story, the SEQ fields of the equation counters
+    /// (MathType's MTEqn, MTChap and MTSec, and each Word-equation series TexType's chapter breaks restart: <c>SEQ label
+    /// \r 0 \h</c>) that show a number other than Word's counting gives them, one by one in document order (the host
+    /// counts a SEQ field from the codes before it, so a hidden one and one that is right need no update: after an insert
+    /// in a thesis only the numbers after it in its chapter change); a field in another form is updated, and the rest of
+    /// its series too. Then the references to numbers (TexType's, MathType's ZEqnNum ones, and Word's own cross-references
+    /// whose bookmark lies in an equation), the references' results made plain text again in WPS.
     /// </summary>
-    public static void Numbers(Document document)
+    /// <remarks>
+    /// <paramref name="series"/>: the Word-equation series, also when no chapter break restarts it (a continuous format).
+    /// In Word a story's fields are read 32 paragraphs at a time (<see cref="FieldSearch.EachField"/>).
+    /// </remarks>
+    public static void Numbers(Document document, string? series = null)
     {
-        if (OfficeHost.IsWps) EachStory(document, NumberFields);
-        else All(document);
+        var usable = FieldSearch.Usable(document);
+        EachStory(document, story => NumberFields(story, series, usable));
     }
 
-    private static void NumberFields(Range range)
+    /// <summary>
+    /// The numbers after a change at <paramref name="position"/> (an equation numbered, its number removed, a break
+    /// placed) brought up to date, as VisualTeX 1.3.2 does after an insert (<c>BulkUpdateFrom</c>): only the part a change
+    /// there can renumber, from its paragraph to the next break that restarts the equation counters (to the end with a
+    /// continuous format), as numbers before it and after that break count the same. In it, the SEQ fields of MathType's
+    /// counters and of <paramref name="series"/>, one by one (a Word equation's number is inside the equation, where
+    /// Word's update of a range leaves fields out: VisualTeX). Then the references to the numbers in that part, found by
+    /// their bookmarks' names in every story. Changes from <paramref name="position"/> to <paramref name="through"/>: to
+    /// the first restart after <paramref name="through"/>. With <paramref name="toEnd"/> (a break was placed or changed:
+    /// the chapter or section of everything after it changes) to the end. In WPS and in a document with tracked changes:
+    /// <see cref="Numbers"/>.
+    /// </summary>
+    public static void From(Document document, int position, string series, bool toEnd = false, int? through = null)
     {
-        var document = range.Document;
-        var fields = range.Fields;
-        var references = new List<Field>();
+        if (!FieldSearch.Usable(document))
+        {
+            Numbers(document);
+            return;
+        }
+        var content = document.Content;
+        Range? changed = null;
         try
         {
-            foreach (Field field in fields)
+            var end = content.End;
+            var point = RangeQueries.At(content, Math.Min(position, end - 1), Math.Min(position, end - 1));
+            int start;
+            try
             {
-                var type = field.Type;
-                if (type == WdFieldType.wdFieldRef)
-                {
-                    references.Add(field);
-                    continue;
-                }
-                try { if (type == WdFieldType.wdFieldSequence) field.Update(); }
-                finally { ComObjects.Release(field); }
+                var paragraph = RangeQueries.ParagraphOf(point);
+                try { start = paragraph.Start; }
+                finally { ComObjects.Release(paragraph); }
             }
+            finally
+            {
+                ComObjects.Release(point);
+            }
+            changed = RangeQueries.At(content, start, toEnd ? end : NextRestart(content, Math.Max(start, through ?? start), end));
+            // counted from the start (Word counts a SEQ from every one before it), updated where wrong: a field update
+            // costs about 2.5 ms in a thesis, reading what a field shows a fraction of that
+            var counted = RangeQueries.At(content, content.Start, changed.End);
+            try { NumberFields(counted, series, bounded: true, withReferences: false); }
+            finally { ComObjects.Release(counted); }
+            UpdateReferences(document, NumberBookmarks(document, changed));
+        }
+        finally
+        {
+            ComObjects.Release(changed);
+            ComObjects.Release(content);
+        }
+    }
+
+    // Where the first break after <start> that restarts MathType's equation counter begins (the Word-series reset beside
+    // it restarts with it: EquationBreaks.Retarget), else <end>.
+    private static int NextRestart(Range content, int start, int end)
+    {
+        var from = start;
+        while (from < end && FieldSearch.Next(content, from, end, Breaks) is { } paragraph)
+        {
+            try
+            {
+                // (a break in the changed paragraph itself, as MathType places one at the caret, ends nothing)
+                if (paragraph.Start > start && Restarts.IsMatch(FieldSearch.TextWithCodes(paragraph))) return paragraph.Start;
+                from = paragraph.End;
+            }
+            finally
+            {
+                ComObjects.Release(paragraph);
+            }
+        }
+        return end;
+    }
+
+    private const string Breaks = "MTEditEquationSection";
+
+    private static readonly Regex Restarts = new(@"SEQ\s+MTEqn\s+\\r", RegexOptions.IgnoreCase);
+
+    // The names of the bookmarks in <range> that mark an equation number references can point at: TexType's, MathType's
+    // ZEqnNum ones, and Word's own (_Ref) when inside an equation. Hidden bookmarks are listed only while shown.
+    private static List<string> NumberBookmarks(Document document, Range range)
+    {
+        var names = new List<string>();
+        var all = document.Bookmarks;
+        var shown = all.ShowHidden;
+        Bookmarks? inside = null;
+        try
+        {
+            all.ShowHidden = true;
+            inside = range.Bookmarks;
+            foreach (Bookmark bookmark in inside)
+            {
+                Range? marked = null;
+                OMaths? maths = null;
+                try
+                {
+                    var name = bookmark.Name;
+                    if (name.StartsWith(Product.WordBookmarkPrefix, StringComparison.OrdinalIgnoreCase)
+                        || name.StartsWith("ZEqnNum", StringComparison.OrdinalIgnoreCase))
+                        names.Add(name);
+                    else if (name.StartsWith("_Ref", StringComparison.OrdinalIgnoreCase))
+                    {
+                        marked = bookmark.Range;
+                        maths = marked.OMaths;
+                        if (maths.Count > 0) names.Add(name);
+                    }
+                }
+                finally
+                {
+                    ComObjects.Release(maths);
+                    ComObjects.Release(marked);
+                    ComObjects.Release(bookmark);
+                }
+            }
+        }
+        finally
+        {
+            all.ShowHidden = shown;
+            ComObjects.Release(inside);
+            ComObjects.Release(all);
+        }
+        return names;
+    }
+
+    // Every REF field to one of <names>, in every story: the paragraphs whose field codes hold the name, found with Find
+    // (milliseconds, where reading every field's code of a thesis took seconds), then the REF fields in them.
+    private static void UpdateReferences(Document document, List<string> names)
+    {
+        if (names.Count == 0) return;
+        var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        EachStory(document, story =>
+        {
+            var done = new HashSet<int>();
+            foreach (var name in names)
+            {
+                foreach (var paragraph in FieldSearch.ParagraphsWith(story, story.Start, story.End, name))
+                {
+                    var fields = FieldSearch.Local(paragraph);
+                    try
+                    {
+                        foreach (Field field in fields)
+                        {
+                            Range? code = null;
+                            try
+                            {
+                                if (field.Type != WdFieldType.wdFieldRef) continue;
+                                code = field.Code;
+                                if (OtherReference.Match(code.Text ?? string.Empty) is { Success: true } reference
+                                    && wanted.Contains(reference.Groups["name"].Value) && done.Add(code.Start))
+                                    field.Update();
+                            }
+                            finally
+                            {
+                                ComObjects.Release(code);
+                                ComObjects.Release(field);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        ComObjects.Release(fields);
+                        ComObjects.Release(paragraph);
+                    }
+                }
+            }
+        });
+    }
+
+    private static readonly string[] MathTypeCounters = ["MTEqn", "MTChap", "MTSec"];
+
+    private static void NumberFields(Range range, string? wordSeries, bool bounded, bool withReferences = true)
+    {
+        var document = range.Document;
+        Fields? fields = null;
+        var sequences = new List<(Field Field, string Name)>();
+        var references = new List<Field>();
+        var series = new HashSet<string>(MathTypeCounters, StringComparer.OrdinalIgnoreCase);
+        if (wordSeries is not null) series.Add(wordSeries);
+        var counters = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // series with a field in another form: Word's count of them is not known from there on
+        var unknown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // whether the field is kept for an update
+        bool Visit(Field field)
+        {
+            var type = field.Type;
+            if (type != WdFieldType.wdFieldSequence && (type != WdFieldType.wdFieldRef || !withReferences)) return false;
+            var code = field.Code;
+            string text;
+            try { text = code.Text ?? string.Empty; }
+            finally { ComObjects.Release(code); }
+            if (type == WdFieldType.wdFieldSequence && SequenceName.Match(text) is { Success: true } sequence)
+            {
+                var name = sequence.Groups["name"].Value.Trim('"');
+                if (SeriesReset.IsMatch(text)) series.Add(name);
+                var counted = Count(text, counters);
+                if (counted is null) unknown.Add(name);
+                if (counted is { Hidden: true } || counted is { } shown && !unknown.Contains(name) && Shows(field, shown.Value))
+                    return false;
+                sequences.Add((field, name));
+                return true;
+            }
+            if (type == WdFieldType.wdFieldRef && NumberReference(document, text))
+            {
+                references.Add(field);
+                return true;
+            }
+            return false;
+        }
+        try
+        {
+            if (bounded) FieldSearch.EachField(range, range.Start, range.End, Visit);
+            else
+            {
+                fields = range.Fields;
+                foreach (Field field in fields)
+                    if (!Visit(field)) ComObjects.Release(field);
+            }
+            foreach (var (field, name) in sequences)
+                if (series.Contains(name)) field.Update();
             foreach (var reference in references)
             {
                 if (OfficeHost.IsWps && AsText(document, reference)) continue;
@@ -73,9 +276,49 @@ internal static class NumberUpdate
         }
         finally
         {
+            sequences.ForEach(item => ComObjects.Release(item.Field));
             references.ForEach(ComObjects.Release);
             ComObjects.Release(fields);
             ComObjects.Release(document);
+        }
+    }
+
+    private static readonly Regex SequenceName = new(@"^\s*SEQ\s+(?<name>""[^""]+""|[^\s\\]+)", RegexOptions.IgnoreCase);
+
+    // the Word-equation series' restart TexType writes into a chapter break, after MathType's own fields
+    private static readonly Regex SeriesReset = new(@"\\r\s+0\s+\\h", RegexOptions.IgnoreCase);
+
+    private static readonly Regex OtherReference = new(@"^\s*REF\s+(?<name>[^\s\\]+)", RegexOptions.IgnoreCase);
+
+    // A reference to an equation number: TexType's, MathType's (REF ZEqnNum...), or Word's own cross-reference whose
+    // bookmark lies inside an equation (a collaborator's Insert Cross-reference to a Word equation's number).
+    private static bool NumberReference(Document document, string code)
+    {
+        if (OwnReference.IsMatch(code)) return true;
+        if (OtherReference.Match(code) is not { Success: true } reference) return false;
+        var name = reference.Groups["name"].Value;
+        if (name.StartsWith("ZEqnNum", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!name.StartsWith("_Ref", StringComparison.OrdinalIgnoreCase)) return false;
+        Bookmarks? bookmarks = null;
+        Bookmark? bookmark = null;
+        Range? marked = null;
+        OMaths? maths = null;
+        try
+        {
+            bookmarks = document.Bookmarks;
+            if (!bookmarks.Exists(name)) return false;
+            object key = name;
+            bookmark = bookmarks[ref key];
+            marked = bookmark.Range;
+            maths = marked.OMaths;
+            return maths.Count > 0;
+        }
+        finally
+        {
+            ComObjects.Release(maths);
+            ComObjects.Release(marked);
+            ComObjects.Release(bookmark);
+            ComObjects.Release(bookmarks);
         }
     }
 
@@ -107,32 +350,8 @@ internal static class NumberUpdate
                     }
                     if (type != WdFieldType.wdFieldSequence) continue;
                     code = field.Code;
-                    var match = Sequence.Match(code.Text ?? string.Empty);
-                    if (!match.Success) return false;
-                    var name = match.Groups["name"].Value.Trim('"');
-                    counters.TryGetValue(name, out var value);
-                    var hidden = false;
-                    var restart = (int?)null;
-                    var repeat = false;
-                    foreach (Capture capture in match.Groups["switch"].Captures)
-                    {
-                        var parts = capture.Value.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                        switch (parts[0].ToLowerInvariant())
-                        {
-                            case "\\h": hidden = true; break;
-                            case "\\c": repeat = true; break;
-                            case "\\n": break;
-                            // MathType writes "\r" with no number before "\h": a restart from 0
-                            case "\\r": restart = parts.Length > 1 && int.TryParse(parts[1], out var to) ? to : 0; break;
-                            case "\\*" when parts.Length > 1 && parts[1].ToUpperInvariant() is "ARABIC" or "MERGEFORMAT" or "CHARFORMAT": break;
-                            default: return false;
-                        }
-                    }
-                    value = restart ?? (repeat ? value : value + 1);
-                    counters[name] = value;
-                    if (hidden) continue;
-                    result = field.Result;
-                    if (Plain(result.Text) != value.ToString(System.Globalization.CultureInfo.InvariantCulture)) return false;
+                    if (Count(code.Text ?? string.Empty, counters) is not { } counted) return false;
+                    if (!counted.Hidden && !Shows(field, counted.Value)) return false;
                 }
                 finally
                 {
@@ -148,6 +367,47 @@ internal static class NumberUpdate
             ComObjects.Release(fields);
             ComObjects.Release(content);
         }
+    }
+
+    /// <summary>
+    /// A SEQ field counted by Word's rules (<c>\r n</c> restarts, <c>\c</c> repeats, <c>\h</c> hides, Arabic numbers),
+    /// <paramref name="counters"/> holding each series' count so far: its series, its value and whether it shows it; null
+    /// for a field in any other form.
+    /// </summary>
+    private static (string Name, int Value, bool Hidden)? Count(string code, Dictionary<string, int> counters)
+    {
+        var match = Sequence.Match(code);
+        if (!match.Success) return null;
+        var name = match.Groups["name"].Value.Trim('"');
+        counters.TryGetValue(name, out var value);
+        var hidden = false;
+        var restart = (int?)null;
+        var repeat = false;
+        foreach (Capture capture in match.Groups["switch"].Captures)
+        {
+            var parts = capture.Value.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            switch (parts[0].ToLowerInvariant())
+            {
+                case "\\h": hidden = true; break;
+                case "\\c": repeat = true; break;
+                case "\\n": break;
+                // MathType writes "\r" with no number before "\h": a restart from 0
+                case "\\r": restart = parts.Length > 1 && int.TryParse(parts[1], out var to) ? to : 0; break;
+                case "\\*" when parts.Length > 1 && parts[1].ToUpperInvariant() is "ARABIC" or "MERGEFORMAT" or "CHARFORMAT": break;
+                default: return null;
+            }
+        }
+        value = restart ?? (repeat ? value : value + 1);
+        counters[name] = value;
+        return (name, value, hidden);
+    }
+
+    // Whether the field's result reads the number.
+    private static bool Shows(Field field, int value)
+    {
+        var result = field.Result;
+        try { return Plain(result.Text) == value.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        finally { ComObjects.Release(result); }
     }
 
     // SEQ <name> followed by switches (each a backslash, its letter or *, and an optional argument)

@@ -1,6 +1,6 @@
 # The message boxes and dialogs of a process (#32770, WinForms), found with plain Win32 window enumeration (UI
 # Automation can stall on WPS's Qt window tree). -Press presses the first button whose caption contains the text
-# (a click message to that button only). JSON output. ASCII only; -Press may be passed as b64:<utf-8>.
+# (a click message to that button only; its record gets the time, "at", in Unix milliseconds). JSON output. ASCII only; -Press may be passed as b64:<utf-8>.
 param([string]$Process = 'WINWORD', [string]$Press = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -46,6 +46,8 @@ foreach ($h in [PopW]::Top($pids)) {
   if ($Press) {
     $b = $buttons | Where-Object { $_.text -like "*$Press*" } | Select-Object -First 1
     if ($b) {
+      # when it was pressed (Unix milliseconds), for the timed runs
+      $rec.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
       if ($cls -like 'WindowsForms10.Window*') {
         # WinForms buttons click on their own mouse-up and ignore a reflected BN_CLICKED: BM_CLICK to the button.
         [void][PopW]::PostMessage([IntPtr]$b.hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)

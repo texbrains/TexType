@@ -89,10 +89,15 @@ internal static class MathTypeObjects
         }
     }
 
-    /// <summary>Whether an inline shape is a MathType equation (Equation.DSMT4, or an older Equation.DSMT3).</summary>
+    /// <summary>
+    /// Whether an inline shape is a MathType equation (Equation.DSMT4, or an older Equation.DSMT3): read from its EMBED
+    /// field's code. Its OLEFormat.ProgID loads the object (35 to 105 ms each, Word 16, measured: minutes in a thesis of
+    /// 631 equations); it is read only where the shape has no field (WPS).
+    /// </summary>
     public static bool IsMathType(InlineShape shape)
     {
         if (shape.Type != WdInlineShapeType.wdInlineShapeEmbeddedOLEObject) return false;
+        if (FieldCode(shape) is { } code) return code.IndexOf("Equation.DSMT", StringComparison.OrdinalIgnoreCase) >= 0;
         var format = shape.OLEFormat;
         try
         {
@@ -102,6 +107,29 @@ internal static class MathTypeObjects
         finally
         {
             ComObjects.Release(format);
+        }
+    }
+
+    // The code of the shape's EMBED field; null when the host gives the shape none.
+    private static string? FieldCode(InlineShape shape)
+    {
+        Field? field = null;
+        Range? code = null;
+        try
+        {
+            field = shape.Field;
+            if (field is null) return null;
+            code = field.Code;
+            return code.Text;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+        finally
+        {
+            ComObjects.Release(code);
+            ComObjects.Release(field);
         }
     }
 

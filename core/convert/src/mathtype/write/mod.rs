@@ -313,6 +313,10 @@ impl Writer {
             "mspace" => self.space(element, size, content),
             "msub" | "msup" | "msubsup" => self.scripts(element, &children, size, content),
             "munder" | "mover" | "munderover" => self.limits(element, &children, size, content),
+            // a fraction without a bar (\binom): MathType's own import writes a matrix of one column
+            "mfrac" if zero_length(element.attribute("linethickness")) => {
+                self.stack(&children[..children.len().min(2)], size, content)
+            }
             "mfrac" => {
                 self.template(TEMPLATE_FRACTION, 0, content, size, |writer, slots| {
                     writer.slot(children.first().copied(), size, slots);
@@ -704,6 +708,28 @@ impl Writer {
         self.template(selector, variation, content, size, |writer, slots| {
             writer.line(children, size, slots)
         });
+    }
+
+    /// Items one above the other, centred, as MathType's import writes a fraction without a bar: a matrix of one column.
+    fn stack(&mut self, items: &[&Element], size: u8, content: &mut Vec<Record>) {
+        self.sized(size, content);
+        self.colored(content);
+        let mut cells = Vec::new();
+        for item in items {
+            self.line_of(&[*item], size, false, &mut cells);
+        }
+        content.push(Record::Matrix(Matrix {
+            options: 0,
+            nudge: None,
+            vertical: 1,
+            horizontal_justification: 1,
+            vertical_justification: 1,
+            rows: items.len() as u8,
+            columns: 1,
+            row_partitions: partitions(None, items.len(), false),
+            column_partitions: partitions(None, 1, false),
+            content: cells,
+        }));
     }
 
     fn table(&mut self, table: &Element, rows: &[&Element], size: u8, content: &mut Vec<Record>) {

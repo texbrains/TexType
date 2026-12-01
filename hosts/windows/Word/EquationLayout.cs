@@ -67,7 +67,9 @@ internal static class EquationLayout
 
     /// <summary>
     /// Makes the collapsed <paramref name="caret"/> the start of an empty paragraph of its own, with a paragraph after it
-    /// for the caret to go to: text before or after the caret is split off into its own paragraph.
+    /// for the caret to go to: text before or after the caret is split off into its own paragraph. Split off a list item,
+    /// the paragraph is no list item (as Enter and Backspace make it in Word): Word refuses to make an equation in a list
+    /// paragraph display ("Command failed", Word 16, measured).
     /// </summary>
     public static void IsolateDisplayParagraph(Range caret)
     {
@@ -82,15 +84,28 @@ internal static class EquationLayout
             // In a table cell the next paragraph may be in the next cell, so the cell gets its own.
             var paragraphAfter = position < paragraph.End - 1 || paragraph.End >= paragraph.StoryLength
                 || RangeQueries.InTable(paragraph);
+            // Marks typed at the caret, as Enter makes them: the paragraphs keep the paragraph's own properties (a
+            // paragraph added after its mark would take the next paragraph's: before a heading, a heading). The mark
+            // takes the formatting of the character before it, after an equation the equation's, as a typed one does.
             var breaks = (textBefore ? "\r" : string.Empty) + (paragraphAfter ? "\r" : string.Empty);
-            if (breaks.Length > 0) caret.Text = breaks;
+            // At the start of a paragraph holding a Word equation the caret may be inside the equation, where Word refuses
+            // a typed mark ("a math object cannot contain a paragraph mark", Word 16, measured): a paragraph is inserted
+            // before it instead.
+            if (!textBefore && paragraphAfter && HasMath(paragraph)) caret.InsertParagraphBefore();
+            else if (breaks.Length > 0) caret.Text = breaks;
             var start = position + (textBefore ? 1 : 0);
             caret.SetRange(start, start);
-            if (bodyStyle is not null)
+            var isolated = RangeQueries.ParagraphOf(caret);
+            var list = isolated.ListFormat;
+            try
             {
-                var isolated = RangeQueries.ParagraphOf(caret);
-                try { isolated.set_Style(ref bodyStyle); }
-                finally { ComObjects.Release(isolated); }
+                if (bodyStyle is not null) isolated.set_Style(ref bodyStyle);
+                if (list.ListType != WdListType.wdListNoNumbering) list.RemoveNumbers(WdNumberType.wdNumberParagraph);
+            }
+            finally
+            {
+                ComObjects.Release(list);
+                ComObjects.Release(isolated);
             }
         }
         finally
@@ -98,6 +113,13 @@ internal static class EquationLayout
             ComObjects.Release(bodyStyle);
             ComObjects.Release(paragraph);
         }
+    }
+
+    private static bool HasMath(Range paragraph)
+    {
+        var maths = paragraph.OMaths;
+        try { return maths.Count > 0; }
+        finally { ComObjects.Release(maths); }
     }
 
     /// <summary>

@@ -9,6 +9,9 @@
 - no conversion and no format knowledge: equation formats, MathType data and pictures come from the app
 - no settings of its own: it asks the app
 - Office is called through the typed object model, directly; there is no adapter layer in between
+- no library but TexType's own: Office loads every COM add-in into one shared space, where a library is loaded once
+  by its name, so a library another add-in also ships would clash (the protocol's JSON is `Shared/Json.cs` and
+  `Shared/MessageJson.cs`; the add-in's library loader answers only for TexType's own files)
 
 First version of this code: see `docs/SOURCES.md`.
 
@@ -25,8 +28,9 @@ dotnet build hosts/windows -c Release -p:Platform=x86
 target/windows/bin/ProtocolCorpus/x64/Release/net472/ProtocolCorpus.exe testing/corpus/protocol
 ```
 
-`ProtocolCorpus` reads every stored message of `testing/corpus/protocol` through the add-ins' message types and
-writes it back to the same JSON. The product identifiers the add-ins need are generated from `product.toml` at build
+`ProtocolCorpus` reads every stored message of `testing/corpus/protocol` through the add-ins' message types and JSON
+code and writes it back to the same JSON (System.Text.Json, in the test only, compares them), and checks that
+malformed messages are refused. The product identifiers the add-ins need are generated from `product.toml` at build
 time (`tools/product-csharp.mjs`).
 
 For a development run, register the built Word add-in for the current user with `tests/dev-register.ps1`

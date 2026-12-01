@@ -61,7 +61,11 @@ internal static class DocumentNumbering
         SetCustomProperty(document, RightProperty, BooleanProperty, true);
     }
 
-    /// <summary>The series of the document's numbered Word equations, else Word's caption label for equations.</summary>
+    /// <summary>
+    /// The series of the document's numbered Word equations, else the one its chapter breaks restart (the series the
+    /// document was numbered in: Word's caption label can be another one now, such as "Equation" for a document numbered
+    /// with "公式"; measured on the dev PC), else Word's caption label for equations.
+    /// </summary>
     public static string Label(WordApplication word, Document document)
     {
         var maths = document.OMaths;
@@ -87,6 +91,7 @@ internal static class DocumentNumbering
         {
             ComObjects.Release(maths);
         }
+        if (EquationBreaks.Series(document) is { } restarted) return restarted;
         // looked up among all labels: WPS (12.1.0.29690) refuses CaptionLabels[id] and CaptionLabels[name]
         var labels = word.CaptionLabels;
         try

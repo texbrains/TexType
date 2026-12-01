@@ -25,7 +25,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         {
             new FormulaBatch(word, Texts.UndoUpdateNumbers).Run(
                 before: () => EquationBreaks.Ensure(document, format, series),
-                after: () => NumberUpdate.All(document));
+                after: () => NumberUpdate.Numbers(document, series));
             word.StatusBar = Texts.Status(Texts.NumbersUpdated);
         }
         finally
@@ -52,6 +52,11 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             return;
         }
         var mathTypes = pick.Where(equation => equation.Format == EquationFormat.MathType).ToList();
+        // The numbers from the first picked equation on change (from the first break placed, to the end, when one was), to
+        // the restart after the last one, read when the numbers are updated: the numbers written before move it on (Word
+        // moves a range along with what is inserted before it). Nothing is inserted before the first one.
+        var first = pick.Min(equation => equation.Range.Start);
+        int? placed = null;
         List<MathTypeLayout.Plan> Plans()
         {
             MathTypeLayout.Plan? shared = null;
@@ -65,17 +70,19 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             {
                 for (var index = mathTypes.Count - 1; index >= 0; index--)
                     AddMathTypeNumber(document, mathTypes[index].Range, format, plans[index]);
-                EquationBreaks.Ensure(document, format, series);
+                placed = EquationBreaks.Ensure(document, format, series);
             },
-            held: mathTypes, restart: () => plans = Plans());
+            held: mathTypes, restart: () => plans = Plans(),
+            update: () => NumberUpdate.From(document, Math.Min(placed ?? int.MaxValue, first), series, toEnd: placed is not null,
+                through: pick.Max(equation => equation.Range.Start)));
         if (inTables > 0) word.StatusBar = Texts.Status(Texts.SkippedInTables(inTables));
     }
 
-    public void RemoveNumbers()
+    public void RemoveNumbers(SettingsView settings)
     {
         var scope = Scope(false, string.Empty);
         if (scope is null) return;
-        var document = word.ActiveDocument;
+        var (document, _, series) = Numbering(settings);
         List<FoundEquation> found;
         try { found = DocumentEquations.In(scope); }
         finally { ComObjects.Release(scope); }
@@ -88,11 +95,13 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             return;
         }
         var mathTypes = pick.Where(equation => equation.Format == EquationFormat.MathType).ToList();
+        var first = pick.Min(equation => equation.Range.Start);
         Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(), null,
             Texts.UndoRemoveNumbers,
             before: () => { },
             afterEquations: () => mathTypes.AsEnumerable().Reverse().ToList().ForEach(equation => MathTypeNumber.Remove(equation.Range)),
-            held: mathTypes);
+            held: mathTypes,
+            update: () => NumberUpdate.From(document, first, series, through: pick.Max(equation => equation.Range.Start)));
     }
 
     public void ChangeFormat(NumberFormat format, SettingsView settings)
@@ -116,9 +125,13 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             {
                 for (var index = mathTypes.Count - 1; index >= 0; index--)
                     ReplaceMathTypeNumber(mathTypes[index].Range, format);
-                EquationBreaks.Ensure(document, format, series);
+                // the breaks only where numbers count from them: in a document without numbers a hidden break at its
+                // start would give text written there its hidden style (WPS, measured: the text replaced in the whole
+                // document took it)
+                if (pick.Count > 0) EquationBreaks.Ensure(document, format, series);
             },
-            held: mathTypes);
+            held: mathTypes,
+            update: () => NumberUpdate.Numbers(document, series));
     }
 
     /// <summary>A reference at the end of the selection to the numbered equation chosen in the dialog.</summary>
@@ -169,7 +182,8 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                     // a new break restarts the counters only where the format numbers by it
                     EquationBreaks.Retarget(document, format);
                 },
-                after: () => NumberUpdate.Numbers(document));
+                // the chapter or section of everything after the new break changes
+                after: () => NumberUpdate.From(document, start, series, toEnd: true));
         }
         finally
         {
@@ -187,7 +201,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
     // left as it is and listed. The document is released at the end; the ribbon is told (the format menu shows the
     // document's format).
     private void Renumber(Document document, List<FoundEquation> equations, EquationNumbering? number, string undoName,
-        Action before, Action afterEquations, List<FoundEquation> held, Action? restart = null)
+        Action before, Action afterEquations, List<FoundEquation> held, Action update, Action? restart = null)
     {
         void Write(IReadOnlyList<Converted>? converted, IReadOnlyList<string> exports)
         {
@@ -214,7 +228,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             {
                 afterEquations();
                 EquationReferences.Rewrite(document, renames);
-                NumberUpdate.Numbers(document);
+                update();
             }, each: (index, range) => renames.AddRange(EquationReferences.Rebind(document, bookmarks[index], range, mathType: false)),
                 restart: () =>
                 {

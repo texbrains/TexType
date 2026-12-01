@@ -37,10 +37,7 @@ internal static class EquationReferences
     /// <summary>Every numbered display equation of the document, in order.</summary>
     public static List<ReferenceTarget> Targets(Document document)
     {
-        var content = document.Content;
-        List<FoundEquation> found;
-        try { found = DocumentEquations.In(content); }
-        finally { ComObjects.Release(content); }
+        var found = DocumentEquations.NumberedCandidates(document);
         var targets = new List<ReferenceTarget>();
         foreach (var equation in found)
         {
@@ -280,8 +277,18 @@ internal static class EquationReferences
         }
     }
 
-    // The fields of a Word equation's number: from the first SEQ field's start to the last one's end.
+    // The fields of a Word equation's number: from the first SEQ field's start to the last one's end. A display equation
+    // is alone in its paragraph, so the paragraph's fields are read when the range gives none (WPS hands back the
+    // written equation's range as its paragraph mark after a MathType display equation was replaced; measured).
     private static (int Start, int End) WordNumberSpan(Range equation)
+    {
+        if (SeqSpan(equation) is { } span) return span;
+        var paragraph = RangeQueries.ParagraphOf(equation);
+        try { return SeqSpan(paragraph) ?? throw new InvalidOperationException(Texts.NoNumberedEquations); }
+        finally { ComObjects.Release(paragraph); }
+    }
+
+    private static (int Start, int End)? SeqSpan(Range equation)
     {
         var fields = equation.Fields;
         try
@@ -306,7 +313,7 @@ internal static class EquationReferences
                     ComObjects.Release(field);
                 }
             }
-            return start is { } first ? (first, end) : throw new InvalidOperationException(Texts.NoNumberedEquations);
+            return start is { } first ? (first, end) : null;
         }
         finally
         {

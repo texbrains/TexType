@@ -17,7 +17,7 @@ namespace TexType.Word;
 [ComDefaultInterface(typeof(IRibbonCallbacks))]
 public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCallbacks
 {
-    // Before any type of TexType.Shared or System.Text.Json is loaded.
+    // Before any type of TexType.Shared is loaded.
     static Connect() => DependencyResolver.Install();
 
     private WordApplication? word;
@@ -110,7 +110,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
                 case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
-                case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(); break;
+                case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
                 case Ribbon.ChapterBreakButton: numbering!.InsertBreak(chapter: true, settings!.Current); break;
                 case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:

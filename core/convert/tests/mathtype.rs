@@ -338,10 +338,56 @@ fn writer_matches_mathtype_s_own_records() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A fraction without a bar (\binom) is written as MathType's own import writes it (a matrix of one column, which
+/// reads back as a table, so `writer_matches_mathtype_s_own_records` does not compare it).
+#[test]
+fn fractions_without_a_bar_are_written_as_mathtype_writes_them() {
+    let mut failures = Vec::new();
+    let mut seen = 0;
+    for row in rows("import.jsonl") {
+        let (Some(native), Some(latex)) = (row["native"].as_str(), row["latex"].as_str()) else {
+            continue;
+        };
+        if !latex.contains("\\binom") {
+            continue;
+        }
+        seen += 1;
+        let source = row["source"].as_str().unwrap();
+        let theirs: Mtef = mtef::from_equation_native(&base64(native)).unwrap();
+        let ours = convert::mathtype::write::from_mathml(
+            row["mathml"].as_str().unwrap(),
+            row["display"].as_bool().unwrap(),
+        )
+        .unwrap();
+        let (theirs, ours) = (without_colors(&theirs.records), without_colors(&ours.records));
+        if ours != theirs {
+            failures.push(side_by_side(source, &ours, &theirs));
+        }
+    }
+    assert!(seen > 0, "the corpus has no \\binom");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Formulas MathType's records cannot hold as given: its scripts follow the one item before them (a script on a
-/// group is drawn the same but read back on the group's last item), it has no strike with an arrow, and no long
-/// arrow (its arrow template hangs MathType 7; the ordinary arrow is written).
-const MATHTYPE_LIMITS: [(&str, &str); 29] = [
+/// group is drawn the same but read back on the group's last item), it has no strike with an arrow, no long arrow
+/// (its arrow template hangs MathType 7; the ordinary arrow is written), and no fraction without a bar.
+const MATHTYPE_LIMITS: [(&str, &str); 45] = [
+    ("omml-0039", BARLESS),
+    ("omml-0040", BARLESS),
+    ("omml-0111", BARLESS),
+    ("omml-0112", BARLESS),
+    ("layout-wide-0313", BARLESS),
+    ("layout-wide-0314", BARLESS),
+    ("layout-wide-0315", BARLESS),
+    ("layout-wide-0316", BARLESS),
+    ("layout-wide-0317", BARLESS),
+    ("layout-wide-0318", BARLESS),
+    ("layout-wide-0319", BARLESS),
+    ("layout-wide-0320", BARLESS),
+    ("layout-wide-0321", BARLESS),
+    ("layout-wide-0322", BARLESS),
+    ("layout-wide-0323", BARLESS),
+    ("layout-wide-0324", BARLESS),
     ("omml-0123", ACCENT_SCRIPT),
     ("omml-0124", ACCENT_SCRIPT),
     ("mhchem-0621", LONG_ARROW),
@@ -379,6 +425,7 @@ const MATHTYPE_LIMITS: [(&str, &str); 29] = [
     ),
 ];
 const GROUP_SCRIPT: &str = "a script on a group of items";
+const BARLESS: &str = "a fraction without a bar, written as MathType's import writes it: a matrix of one column";
 const LONG_ARROW: &str = "a long arrow, written as MathType's ordinary arrow";
 const ACCENT_SCRIPT: &str =
     "a script on a lone accent mark: the accent goes on the character before it";
