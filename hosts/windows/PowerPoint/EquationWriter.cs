@@ -13,8 +13,9 @@ namespace TexType.PowerPoint;
 
 /// <summary>
 /// Writes one PowerPoint equation into text: PowerPoint's own clipboard package (<see cref="EquationPackage"/>), placed
-/// with the user's clipboard saved and put back, pasted over the target characters. Inline, the equation goes between
-/// two word joiners removed afterwards (PowerPoint's paste also removes a space next to it); display, it gets a
+/// with the user's clipboard saved and put back, pasted over the target characters. Inline, the equation goes after a
+/// word joiner removed afterwards (PowerPoint's paste also removes a space before it; one after it stays, measured);
+/// display, it gets a
 /// paragraph of its own, centred and without a bullet, and a list item it splits goes on without a new bullet. The
 /// caret ends after the equation. Text is never deleted with <c>Delete</c>, which also removes a space next to it:
 /// empty text is assigned instead (measured with the earlier add-in).
@@ -73,7 +74,7 @@ internal static class EquationWriter
             var joined = !display && TextLength(frame) > 0;
             if (joined)
             {
-                Assign(frame, start, length, new string(WordJoiner, 2));
+                Assign(frame, start, length, new string(WordJoiner, 1));
                 start++;
                 length = 0;
             }
@@ -139,14 +140,12 @@ internal static class EquationWriter
         }
     }
 
-    // The joiners on both sides of the pasted equation taken out (the one after first, so the one before keeps its place).
+    // The joiner before the pasted equation taken out.
     private static void RemoveJoiners(TextFrame frame, int pastedStart, int pastedLength)
     {
         var text = Text(frame);
-        int before = pastedStart - 2, after = pastedStart - 1 + pastedLength;
-        if (before < 0 || after >= text.Length || text[before] != WordJoiner || text[after] != WordJoiner)
-            throw new InvalidOperationException(Texts.NoPresentationEquation);
-        Assign(frame, after + 1, 1, string.Empty);
+        var before = pastedStart - 2;
+        if (before < 0 || text[before] != WordJoiner) throw new InvalidOperationException(Texts.NoPresentationEquation);
         Assign(frame, before + 1, 1, string.Empty);
     }
 

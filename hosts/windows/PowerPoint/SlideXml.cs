@@ -30,16 +30,40 @@ internal static class SlideXml
     /// <summary>The saved text of <paramref name="host"/> on the slide with <paramref name="slideId"/>.</summary>
     public static XElement Text(Presentation presentation, int slideId, TextHost host)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"slide-copy-{Guid.NewGuid():N}.pptx");
-        try
+        using var copy = new Snapshot(presentation);
+        return copy.Text(host);
+    }
+
+    /// <summary>
+    /// One saved copy of the presentation, for reading many texts and objects from it (a conversion reads everything it
+    /// converts from one copy); the copy is deleted when disposed.
+    /// </summary>
+    public sealed class Snapshot : IDisposable
+    {
+        private readonly string path = Path.Combine(Path.GetTempPath(), $"slide-copy-{Guid.NewGuid():N}.pptx");
+        private readonly System.Collections.Generic.Dictionary<int, XDocument> slides = [];
+        private readonly Stream stream;
+
+        public Snapshot(Presentation presentation)
         {
             presentation.SaveCopyAs(path, PpSaveAsFileType.ppSaveAsOpenXMLPresentation);
-            using var stream = File.OpenRead(path);
-            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-            return Host(Slide(archive, slideId), host);
+            stream = File.OpenRead(path);
+            Archive = new ZipArchive(stream, ZipArchiveMode.Read);
         }
-        finally
+
+        public ZipArchive Archive { get; }
+
+        /// <summary>The saved text of a text host.</summary>
+        public XElement Text(TextHost host)
         {
+            if (!slides.TryGetValue(host.SlideId, out var slide)) slides[host.SlideId] = slide = Slide(Archive, host.SlideId);
+            return Host(slide, host);
+        }
+
+        public void Dispose()
+        {
+            Archive.Dispose();
+            stream.Dispose();
             try { File.Delete(path); }
             catch (IOException) { /* a temporary copy left behind */ }
         }

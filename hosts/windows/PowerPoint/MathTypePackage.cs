@@ -36,12 +36,15 @@ internal static class MathTypePackage
     /// <summary>The MathType object of the shape with <paramref name="shapeId"/> on the slide with <paramref name="slideId"/>.</summary>
     public static Equation Read(Presentation presentation, int slideId, int shapeId)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"slide-copy-{Guid.NewGuid():N}.pptx");
-        try
+        using var copy = new SlideXml.Snapshot(presentation);
+        return Read(copy, slideId, shapeId);
+    }
+
+    /// <summary>The MathType object of a shape, from a saved copy of the presentation.</summary>
+    public static Equation Read(SlideXml.Snapshot copy, int slideId, int shapeId)
+    {
         {
-            presentation.SaveCopyAs(path, PpSaveAsFileType.ppSaveAsOpenXMLPresentation);
-            using var file = File.OpenRead(path);
-            using var archive = new ZipArchive(file, ZipArchiveMode.Read);
+            var archive = copy.Archive;
             const string presentationPart = "ppt/presentation.xml";
             var slide = ReadXml(archive, presentationPart).Descendants(P + "sldId")
                 .SingleOrDefault(element => (int?)element.Attribute("id") == slideId)
@@ -61,11 +64,6 @@ internal static class MathTypePackage
             stream.CopyTo(buffer);
             return new Equation(buffer.ToArray(),
                 (float)((double?)ole.Attribute("imgW") ?? 0) / 12700f, (float)((double?)ole.Attribute("imgH") ?? 0) / 12700f);
-        }
-        finally
-        {
-            try { File.Delete(path); }
-            catch (IOException) { /* a temporary copy left behind */ }
         }
     }
 
