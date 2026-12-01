@@ -2,7 +2,7 @@
 // formulas are LaTeX text: the run makes them Word equations or MathType objects with the add-in's own commands.
 //   thesis    a thesis of about 290 pages: 8 chapters of 5 sections, Chinese body text, a table of contents, 80
 //             figures with numbered captions and cross-references, 250 citation fields, 600 inline formulas and 31
-//             display formulas in chapters 3 and 5 (VisualTeX's thesis288 measurement document, rebuilt)
+//             display formulas in chapters 3 and 5 (an earlier add-in's thesis measurement document, rebuilt)
 //   formulas  200 formulas in 10 chapters: in each, 14 inline in 7 paragraphs and 6 display ones
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
