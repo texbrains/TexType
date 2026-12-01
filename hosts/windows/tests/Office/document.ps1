@@ -456,6 +456,23 @@ switch ($Action) {
     $r = $d.Paragraphs.Item($p).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Select()
     'selected paragraph ' + $p + ' of equation ' + $Index
   }
+  'caret-in-numbered' {
+    # WPS: the caret inside the n-th numbered Word equation, found by the paragraphs' text (WPS shows an equation's text
+    # and its "#" there, though not the equation; the saved file's paragraphs do not match: WPS saves a display equation
+    # and the text after it in one w:p), before the last character of its paragraph
+    $d = Get-Doc
+    $d.Activate()
+    $seen = 0
+    foreach ($p in $d.Paragraphs) {
+      $r = $p.Range
+      if (-not $r.Text.Contains('#')) { continue }
+      $seen++
+      if ($seen -lt $Index) { continue }
+      $c = $d.Range($r.End - 2, $r.End - 2); $c.Select()
+      return ('caret in numbered equation ' + $Index + ' at ' + $c.Start)
+    }
+    throw ('no numbered equation ' + $Index)
+  }
   'delete-math' {
     $d = Get-Doc
     $p = (Math-Paragraphs $d)[$Index - 1]
@@ -520,14 +537,19 @@ switch ($Action) {
   }
   'xnumbers' {
     # the same read from the saved file (WPS: out-of-process COM sees no equations): fields in document order, nested,
-    # with the text of their results
+    # with the text of their results; a Word equation's number per equation (it is inside the equation, and WPS saves a
+    # display equation and the text after it in one w:p), a MathType number per paragraph
     $x = Read-Saved (Get-Doc)
     $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
     $ns.AddNamespace('w', $w)
     $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/officeDocument/2006/math')
     $out = @()
-    foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) {
+    $units = foreach ($p in $x.SelectNodes('//w:body//w:p', $ns)) {
+      $numbered = @($p.SelectNodes('.//m:oMath', $ns) | Where-Object { $_.InnerText.Contains('#') })
+      if ($numbered.Count) { $numbered } else { $p }
+    }
+    foreach ($p in $units) {
       $fields = @(); $stack = New-Object Collections.ArrayList; $text = ''
       foreach ($n in $p.SelectNodes('.//w:fldChar|.//w:instrText|.//w:t|.//m:t|.//w:fldSimple', $ns)) {
         switch ($n.LocalName) {
@@ -556,7 +578,7 @@ switch ($Action) {
         if ($f.code -match 'MTPlaceRef') { $kind = 'mathtype' }
         if ($f.code -match '^\s*SEQ\s' -and $f.code -notmatch '\\h') { $parts += $f.result }
       }
-      if ($p.SelectNodes('.//m:oMath', $ns).Count -gt 0 -and $text.Contains('#')) { $kind = 'word' }
+      if ($p.LocalName -eq 'oMath' -and $text.Contains('#')) { $kind = 'word' }
       if ($kind) { $out += @{ kind = $kind; parts = @($parts); text = $text } }
     }
     Out-Json @($out)
@@ -750,8 +772,11 @@ switch ($Action) {
       if ($h -eq [IntPtr]::Zero) { $h = (Get-Process -Name $(if ($Wps) { 'wps' } else { 'WINWORD' }) | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle }
       [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
       $deadline = (Get-Date).AddSeconds($Times)
+      $quiet = (Get-Date).AddSeconds(8)
       $last = $null
       while ((Get-Date) -lt $deadline) {
+        # no stall at all (the click comes a second or two after ready): the command was shorter than a stall
+        if (-not $last -and (Get-Date) -gt $quiet) { return 'done none' }
         $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $r = [IntPtr]::Zero
         [void][Watch.Win]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 0, 120000, [ref]$r)

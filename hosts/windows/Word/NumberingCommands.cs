@@ -344,6 +344,13 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         }
     }
 
+    private static int ParagraphEnd(Range range)
+    {
+        var paragraph = RangeQueries.ParagraphOf(range);
+        try { return paragraph.End; }
+        finally { ComObjects.Release(paragraph); }
+    }
+
     // MathType's number written again in another format, where it was.
     private static void ReplaceMathTypeNumber(Range shape, NumberFormat format)
     {
@@ -352,6 +359,9 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         try { bookmarks = EquationReferences.BookmarksIn(paragraph); }
         finally { ComObjects.Release(paragraph); }
         if (MathTypeNumber.Delete(shape) is not { } start) return;
+        // WPS: where the number was, read again: deleting a number a reference points at changed the text before the
+        // object (12.1.0.29690, measured: 32 characters), and the number ends the object's paragraph
+        if (OfficeHost.IsWps) start = ParagraphEnd(shape) - 1;
         var at = RangeQueries.At(shape, start, start);
         try
         {

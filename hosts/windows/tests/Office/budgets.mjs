@@ -25,13 +25,17 @@ const BUDGETS = {
     "200: all to MathType": 45000, "200: all to Word equations": 80000, "200: all to LaTeX": 25000,
   },
 };
-// WPS 12.1.0.29690 (32-bit), 2026-11-30; the steps after "thesis: number format" keep Word's budgets until measured
+// WPS 12.1.0.29690 (32-bit), 2026-11-30; the steps after "200: all to MathType" keep Word's budgets until measured
 BUDGETS.wps = {
   ...BUDGETS.word,
   "thesis: LaTeX to MathType (631)": 30000, "thesis: number all (31)": 8000, "thesis: inline Word equation": 1600,
   "thesis: numbered MathType in chapter 3": 4500, "thesis: numbered Word equation in chapter 3": 4500,
   "thesis: display MathType at the end": 2000, "thesis: edit a MathType object": 1700, "thesis: update numbers": 4500,
-  "thesis: reference dialog": 3000, "thesis: insert reference": 2000,
+  "thesis: reference dialog": 3000, "thesis: insert reference": 2000, "thesis: number format": 12000,
+  "thesis: all to Word equations (631)": 30000,
+  "200: LaTeX to Word equations": 6000, "200: number all (60)": 5000, "200: number format": 14000,
+  "200: update numbers": 1000, "200: numbered at the start": 1000, "200: edit an equation in the middle": 1000,
+  "200: all to MathType": 16000,
 };
 
 const results = [];
@@ -72,6 +76,7 @@ async function timed(name, file, what, trigger, extra = {}, always = false) {
   const seen = await lines;
   // busy: the end of the last stall after the click (none: the command did not hold the window)
   const stalls = [...seen.matchAll(/stall (\d+) (\d+)/g)].map((m) => Number(m[2])).filter((end) => end > t0);
+  // (busy, "done none": the window never stalled, the command took less than a stall's 60 ms: recorded as 0)
   const done = what === "busy" && /done/.test(seen) ? Math.max(t0, ...stalls) : Number((seen.match(/done (\d+)/) ?? [])[1]);
   const shown = (await popupList()).filter((p) => !/插入公式引用/.test(p.title));
   if (shown.length) throw new Error(`${name}: a message box: ${JSON.stringify(shown)}`);
@@ -200,7 +205,8 @@ async function measure() {
   await timed("200: numbered at the start", formulas, "end", editor("编号公式", "u=v"));
   const middle = list(JSON.parse(await f(WPS ? "xnumbers" : "numbers"))).length;
   check(middle === 61, `61 numbers: ${middle}`);
-  log(await f(WPS ? "select-math" : "select-omath", { Index: 100 }));
+  // (WPS: the caret in the 30th numbered equation; selecting by the saved file's paragraphs does not match WPS's)
+  log(await f(WPS ? "caret-in-numbered" : "select-omath", { Index: WPS ? 30 : 100 }));
   await timed("200: edit an equation in the middle", formulas, "end", editor("编辑公式", null));
   await timed("200: all to MathType", formulas, "end", confirmed(() => menu("转换", "全部转为 MathType")));
   await timed("200: all to Word equations", formulas, "end", confirmed(() => menu("转换", "全部转为 Word 公式")));
