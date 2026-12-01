@@ -22,7 +22,11 @@ public sealed record GetSettings : RequestBody;
 /// </summary>
 public sealed record EditEquation(
     string? WordOpenXml, EquationFormat? Format, bool Display, EquationNumbering? Number, string MathFont, double FontSizePt)
-    : RequestBody;
+    : RequestBody
+{
+    /// <summary>A MathType object on a slide being edited: the object itself (base64), which a slide does not export.</summary>
+    public string? MathTypeObject { get; init; }
+}
 
 /// <summary>
 /// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, or the one the
@@ -60,7 +64,11 @@ public sealed record ConvertEquations(ConvertEquation[] Equations, ConvertTarget
 /// <paramref name="Number"/> for a numbered equation converted into a Word equation (a MathType result's number is
 /// fields the add-in writes).
 /// </summary>
-public sealed record ConvertEquation(string WordOpenXml, EquationFormat Format, bool Display, double FontSizePt, EquationNumbering? Number);
+public sealed record ConvertEquation(string WordOpenXml, EquationFormat Format, bool Display, double FontSizePt, EquationNumbering? Number)
+{
+    /// <summary>A MathType object on a slide: the object itself (base64); <see cref="WordOpenXml"/> is empty then.</summary>
+    public string? MathTypeObject { get; init; }
+}
 
 public enum ConvertTarget
 {

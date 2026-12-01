@@ -70,8 +70,9 @@ internal static class MessageJson
                 Type(json, "getSettings");
                 break;
             case EditEquation edit:
-                Type(json, "editEquation").Name("wordOpenXml").String(edit.WordOpenXml)
-                    .Name("format").String(edit.Format is { } format ? Name(format, EquationFormats) : null)
+                Type(json, "editEquation").Name("wordOpenXml").String(edit.WordOpenXml);
+                if (edit.MathTypeObject is { } editedObject) json.Name("mathTypeObject").String(editedObject);
+                json.Name("format").String(edit.Format is { } format ? Name(format, EquationFormats) : null)
                     .Name("display").Bool(edit.Display).Name("number");
                 Numbering(json, edit.Number).Name("mathFont").String(edit.MathFont).Name("fontSizePt").Number(edit.FontSizePt);
                 break;
@@ -85,8 +86,9 @@ internal static class MessageJson
                 Type(json, "convertEquations").Name("equations").StartArray();
                 foreach (var equation in convert.Equations)
                 {
-                    json.StartObject().Name("wordOpenXml").String(equation.WordOpenXml)
-                        .Name("format").String(Name(equation.Format, EquationFormats)).Name("display").Bool(equation.Display)
+                    json.StartObject().Name("wordOpenXml").String(equation.WordOpenXml);
+                    if (equation.MathTypeObject is { } convertedObject) json.Name("mathTypeObject").String(convertedObject);
+                    json.Name("format").String(Name(equation.Format, EquationFormats)).Name("display").Bool(equation.Display)
                         .Name("fontSizePt").Number(equation.FontSizePt).Name("number");
                     Numbering(json, equation.Number).EndObject();
                 }
@@ -121,7 +123,10 @@ internal static class MessageJson
             "getSettings" => new GetSettings(),
             "editEquation" => new EditEquation(StringOrNull(body, "wordOpenXml"),
                 Field(body, "format") is null ? null : Enum(body, "format", EquationFormats), Bool(body, "display"),
-                NumberingOrNull(body, "number"), String(body, "mathFont"), Double(body, "fontSizePt")),
+                NumberingOrNull(body, "number"), String(body, "mathFont"), Double(body, "fontSizePt"))
+            {
+                MathTypeObject = OptionalString(body, "mathTypeObject"),
+            },
             "setInsertFormat" => new SetInsertFormat(Enum(body, "format", EquationFormats)),
             "setNumberFormat" => new SetNumberFormat(Enum(body, "format", NumberFormats)),
             "convertEquations" => new ConvertEquations(
@@ -129,7 +134,10 @@ internal static class MessageJson
                 {
                     var e = AsObject(item, "an equation");
                     return new ConvertEquation(String(e, "wordOpenXml"), Enum(e, "format", EquationFormats), Bool(e, "display"),
-                        Double(e, "fontSizePt"), NumberingOrNull(e, "number"));
+                        Double(e, "fontSizePt"), NumberingOrNull(e, "number"))
+                    {
+                        MathTypeObject = OptionalString(e, "mathTypeObject"),
+                    };
                 }),
                 Enum(body, "target", ConvertTargets), String(body, "mathFont")),
             "latexToEquations" => new LatexToEquations(
@@ -324,6 +332,10 @@ internal static class MessageJson
     private static string String(JsonObject obj, string name) => Field(obj, name) as string ?? throw Wrong(name, "a string");
 
     private static string? StringOrNull(JsonObject obj, string name) => Field(obj, name) is null ? null : String(obj, name);
+
+    // A field the protocol leaves out when it has no value.
+    private static string? OptionalString(JsonObject obj, string name) =>
+        obj.TryGet(name, out var value) && value is not null ? value as string ?? throw Wrong(name, "a string") : null;
 
     private static bool Bool(JsonObject obj, string name) => Field(obj, name) is bool value ? value : throw Wrong(name, "true or false");
 

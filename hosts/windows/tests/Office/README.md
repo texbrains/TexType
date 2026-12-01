@@ -54,6 +54,10 @@ node hosts/windows/tests/Office/e2e-slides.mjs powerpoint full
 | Mode | Checks |
 | --- | --- |
 | `full` | an inline equation in a text box's text (the spaces around it kept, the text's size), a display one in a centred paragraph of its own, one in a table cell (three Undo steps: PowerPoint records its own Insert Equation and Professional commands as steps), one without a caret in a new text box at 18 pt, an edit in place, Cancel, save and reopen |
+| `mathtype` | with "Insert as" MathType: a MathType object in the middle of the slide, another with the caret in text (its own shape, the text untouched), an edit of an animated object (in place at the same scale, the animation moved to it, one Undo and one Redo), save and reopen |
+
+The double-click on a formula is not run: Windows hands the add-in's mouse hook only real input, and the runs post no
+global input.
 
 Each write is followed by Undo and Redo, which must give back exactly the slide before and after (its saved XML;
 neighbouring runs of the same formatting count as one, as PowerPoint's undo leaves a run split where it was cut, and a

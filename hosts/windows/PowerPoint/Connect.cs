@@ -8,7 +8,7 @@ namespace TexType.PowerPoint;
 
 /// <summary>
 /// The COM add-in PowerPoint and WPS Presentation load (through mscoree; dev registration:
-/// tests/dev-register.ps1 -App PowerPoint): the ribbon and its commands.
+/// tests/dev-register.ps1 -App PowerPoint): the ribbon and its commands, and the double-click on a formula.
 /// </summary>
 [ComVisible(true)]
 [Guid(Product.PowerpointAddinClsid)]
@@ -25,6 +25,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private HostFeedback? feedback;
     private EquationCommands? commands;
     private SettingsCache? settings;
+    private DoubleClickHook? doubleClicks;
     // Passed in by Office when the ribbon loads: kept, never released.
     private IRibbonUI? ribbon;
 
@@ -37,13 +38,26 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         feedback = new HostFeedback(() => Window(app), status: null);
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsPresentation : Host.PowerPoint, app.Version,
             Product.Version);
-        commands = new EquationCommands(app, dispatcher, hello, feedback);
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
+        var cache = settings;
+        commands = new EquationCommands(app, dispatcher, hello, feedback, () => cache.Current);
+        doubleClicks = new DoubleClickHook(commands.ClaimDoubleClick, commands.AfterDoubleClick);
+        try
+        {
+            doubleClicks.Start();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // no double-click: the Edit button still opens a formula
+            doubleClicks = null;
+        }
     }
 
     public void OnDisconnection(int removeMode, ref Array custom)
     {
+        doubleClicks?.Dispose();
+        doubleClicks = null;
         dispatcher?.Dispose();
         application = null;
         dispatcher = null;

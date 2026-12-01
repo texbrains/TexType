@@ -1,19 +1,16 @@
 using System;
 using System.IO;
 using Microsoft.Office.Interop.Word;
-using Microsoft.Win32;
 using TexType.Shared;
 
 namespace TexType.Word;
 
 /// <summary>
 /// Finds MathType objects (embedded Equation.DSMT4 objects): the one a selection is, the one an import has just made;
-/// and tells whether MathType itself is installed (it may then open its equations on a double-click).
+/// (whether MathType itself is installed: MathTypeProgram).
 /// </summary>
 internal static class MathTypeObjects
 {
-    private const string MathTypeClass = "{0002CE03-0000-0000-C000-000000000046}";
-
     /// <summary>
     /// The range of the MathType object <paramref name="selected"/> is (that object and nothing else), or null. An
     /// embedded object is an EMBED field: its range is the whole field, its code hidden.
@@ -131,18 +128,5 @@ internal static class MathTypeObjects
             ComObjects.Release(code);
             ComObjects.Release(field);
         }
-    }
-
-    /// <summary>Whether MathType is installed: its equation class has a server program that exists.</summary>
-    public static bool MathTypeInstalled()
-    {
-        using var key = Registry.ClassesRoot.OpenSubKey($@"CLSID\{MathTypeClass}\LocalServer32");
-        var command = key?.GetValue(null) as string;
-        if (string.IsNullOrWhiteSpace(command)) return false;
-        var program = command!.Trim();
-        program = program.StartsWith("\"", StringComparison.Ordinal)
-            ? program.Substring(1, Math.Max(0, program.IndexOf('"', 1) - 1))
-            : program.Split(' ')[0];
-        return File.Exists(program);
     }
 }

@@ -36,7 +36,7 @@ internal sealed class EquationCommands(WordApplication word, OfficeDispatcher ui
     {
         var edit = Existing(selection, settings);
         if (edit is null) return false;
-        if (edit is ExistingMathType && !settings.MathTypeDoubleClickOpensEditor && MathTypeObjects.MathTypeInstalled())
+        if (edit is ExistingMathType && !MathTypeProgram.EditorOpens(settings))
         {
             edit.Dispose();
             return false;

@@ -84,6 +84,10 @@ public static class Texts
     public static string NoPresentationEquation => Pick("PowerPoint 没有生成公式。", "PowerPoint did not create the equation.");
     public static string ClipboardHeldBy(string program) => Pick($"剪贴板被 {program} 占用", $"clipboard held by {program}");
     public static string NoSlide => Pick("请先打开一个演示文稿并选中一张幻灯片。", "Open a presentation and select a slide first.");
+    public static string AnimationsNotCopied => Pick("PowerPoint 没有复制公式的全部动画，公式保持原样。", "PowerPoint did not copy every animation of the formula; it was left as it is.");
+    public static string LinkedMathType => Pick("链接的 MathType 公式不能编辑。", "A linked MathType equation cannot be edited.");
+    public static string RotatedMathType => Pick("旋转或翻转的 MathType 公式不能编辑（PowerPoint 不支持）。", "A rotated or flipped MathType equation cannot be edited (PowerPoint does not support it).");
+    public static string NoMathTypeCreated => Pick("PowerPoint 没有插入 MathType 公式。", "PowerPoint did not insert the MathType equation.");
     public static string NoObjectInCell => Pick("表格单元格只能容纳文字和 PowerPoint 公式，不能放入 MathType 公式。", "A table cell holds only text and PowerPoint equations, not MathType equations.");
     public static string NoTableCellInWps => Pick("WPS 演示的表格单元格中不能插入公式。", "WPS Presentation cannot take an equation in a table cell.");
     public static string NoObjectCreated => Pick("Word 没有插入 MathType 公式。", "Word did not insert the MathType equation.");

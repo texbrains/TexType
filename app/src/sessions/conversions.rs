@@ -134,7 +134,11 @@ fn source_latex(equation: &ConvertEquation) -> Result<(String, f64)> {
     match equation.format {
         EquationFormat::WordEquation => equation_latex(&equation.word_open_xml, equation.display)
             .map(|latex| (latex, equation.font_size_pt)),
-        EquationFormat::MathType => mathtype_latex(&equation.word_open_xml),
+        EquationFormat::MathType => mathtype_latex(
+            &equation.word_open_xml,
+            equation.math_type_object.as_deref(),
+        )
+        .map(|(latex, size, _)| (latex, size)),
     }
     .map_err(|error| anyhow!(error))
 }
