@@ -25,7 +25,7 @@ const BUDGETS = {
     "200: all to MathType": 45000, "200: all to Word equations": 80000, "200: all to LaTeX": 25000,
   },
 };
-// WPS 12.1.0.29690 (32-bit), 2026-11-30; the steps after "200: all to MathType" keep Word's budgets until measured
+// WPS 12.1.0.29690 (32-bit), 2026-11-30
 BUDGETS.wps = {
   ...BUDGETS.word,
   "thesis: LaTeX to MathType (631)": 30000, "thesis: number all (31)": 8000, "thesis: inline Word equation": 1600,
@@ -35,7 +35,7 @@ BUDGETS.wps = {
   "thesis: all to Word equations (631)": 30000,
   "200: LaTeX to Word equations": 6000, "200: number all (60)": 5000, "200: number format": 14000,
   "200: update numbers": 1000, "200: numbered at the start": 1000, "200: edit an equation in the middle": 1000,
-  "200: all to MathType": 16000,
+  "200: all to MathType": 16000, "200: all to Word equations": 14000, "200: all to LaTeX": 8000,
 };
 
 const results = [];
