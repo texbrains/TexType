@@ -1,15 +1,14 @@
 using System;
-using TexType.Shared;
 using Task = System.Threading.Tasks.Task;
 
-namespace TexType.Word;
+namespace TexType.Shared;
 
 /// <summary>
 /// The settings the add-in acts on, as the app last gave them: read when the add-in starts, after each command and
 /// after the user changes one in the ribbon. The ribbon and the double-click need an answer at once, so they read this copy; until the app
 /// has answered it holds the defaults. The settings themselves are the app's (core/settings).
 /// </summary>
-internal sealed class SettingsCache(OfficeDispatcher ui, Hello hello)
+public sealed class SettingsCache(OfficeDispatcher ui, Hello hello)
 {
     public SettingsView Current { get; private set; } = SettingsView.Default;
 

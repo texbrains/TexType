@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TexType.PowerPoint</AssemblyName>
+    <RootNamespace>TexType.PowerPoint</RootNamespace>
+    <ProductKeys>powerpoint_addin_progid powerpoint_addin_clsid</ProductKeys>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\Shared.csproj" />
+    <Compile Include="..\Shared\Loader\DependencyResolver.cs" Link="DependencyResolver.cs" />
+    <!-- records need it; internal to each assembly -->
+    <Compile Include="..\Shared\IsExternalInit.cs" Link="IsExternalInit.cs" />
+    <!-- PowerPoint's and Office's shared types are embedded into the add-in (no interop assembly to ship; WPS has none
+         installed). -->
+    <PackageReference Include="Microsoft.Office.Interop.PowerPoint" Version="15.0.4420.1018" ExcludeAssets="runtime" />
+    <!-- Office's shared types (MsoTriState ...), which PowerPoint's members take -->
+    <PackageReference Include="MicrosoftOfficeCore" Version="15.0.0" ExcludeAssets="runtime" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+  <Target Name="EmbedOfficeInteropTypes" AfterTargets="ResolveLockFileReferences">
+    <ItemGroup>
+      <Reference Condition="'%(Reference.NuGetPackageId)' == 'Microsoft.Office.Interop.PowerPoint' Or '%(Reference.NuGetPackageId)' == 'MicrosoftOfficeCore'">
+        <EmbedInteropTypes>true</EmbedInteropTypes>
+      </Reference>
+    </ItemGroup>
+  </Target>
+</Project>

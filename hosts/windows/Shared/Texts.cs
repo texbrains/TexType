@@ -45,9 +45,10 @@ public static class Texts
     public static string Convert => Pick("转换", "Convert");
     public static string Selection => Pick("所选内容", "Selection");
     public static string WholeDocument => Pick("全文", "Whole Document");
-    public static string ToHostEquation(bool wps, bool all) => To(HostEquationFormat(wps), all);
-    public static string ToMathType(bool all) => To("MathType", all);
-    private static string To(string target, bool all) =>
+    public static string PresentationEquationFormat(bool wps) =>
+        wps ? Pick("WPS 公式", "WPS Equation") : Pick("PowerPoint 公式", "PowerPoint Equation");
+    public static string WholePresentation => Pick("整个演示文稿", "Whole Presentation");
+    public static string To(string target, bool all) =>
         all ? Pick($"全部转为 {target}", $"All to {target}") : Pick($"转为 {target}", $"To {target}");
     public static string Latex => "LaTeX";
     public static string LatexToEquations(bool all) =>
@@ -78,6 +79,13 @@ public static class Texts
     public static string EquationChanged => Pick("公式在编辑期间被删除或修改，未写入。", "The equation was removed or changed while it was being edited; nothing was written.");
     public static string NoTextSize => Pick("无法读取插入位置的字号。", "The text size at the insertion point cannot be read.");
     public static string NoEquationCreated => Pick("Word 没有生成公式。", "Word did not create the equation.");
+    public static string EquationsNotRead => Pick("公式与保存的幻灯片不一致，无法读取。", "The equations do not match the saved slide; they cannot be read.");
+    public static string TextChanged => Pick("文字在编辑期间被修改，未写入公式；请重新选择位置。", "The text changed while the editor was open; nothing was written. Choose the place again.");
+    public static string NoPresentationEquation => Pick("PowerPoint 没有生成公式。", "PowerPoint did not create the equation.");
+    public static string ClipboardHeldBy(string program) => Pick($"剪贴板被 {program} 占用", $"clipboard held by {program}");
+    public static string NoSlide => Pick("请先打开一个演示文稿并选中一张幻灯片。", "Open a presentation and select a slide first.");
+    public static string NoObjectInCell => Pick("表格单元格只能容纳文字和 PowerPoint 公式，不能放入 MathType 公式。", "A table cell holds only text and PowerPoint equations, not MathType equations.");
+    public static string NoTableCellInWps => Pick("WPS 演示的表格单元格中不能插入公式。", "WPS Presentation cannot take an equation in a table cell.");
     public static string NoObjectCreated => Pick("Word 没有插入 MathType 公式。", "Word did not insert the MathType equation.");
     public static string SelectContentFirst => Pick("请先选中要转换的内容。", "Select what to convert first.");
     public static string ConvertDocumentQuestion => Pick("转换全文所有公式？", "Convert every equation of the document?");

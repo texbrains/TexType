@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace TexType.Word;
+namespace TexType.Shared;
 
 // The Office add-in interfaces, declared here because the type libraries that define them (Extensibility, the
 // Office core library) cannot be referenced with `dotnet build` (COMReference, MSB4803). Identifiers and member

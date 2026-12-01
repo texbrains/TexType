@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Word;
+using TexType.Loader;
 using TexType.Shared;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
 
@@ -102,9 +103,9 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             switch (control.Id)
             {
-                case Ribbon.InlineButton: edits.Insert(display: false); break;
-                case Ribbon.DisplayButton: edits.Insert(display: true); break;
-                case Ribbon.EditButton: edits.EditSelected(settings!.Current); break;
+                case RibbonXml.InlineButton: edits.Insert(display: false); break;
+                case RibbonXml.DisplayButton: edits.Insert(display: true); break;
+                case RibbonXml.EditButton: edits.EditSelected(settings!.Current); break;
                 case Ribbon.NumberedButton: edits.InsertNumbered(settings!.Current); break;
                 case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
                 case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
@@ -114,9 +115,9 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.ChapterBreakButton: numbering!.InsertBreak(chapter: true, settings!.Current); break;
                 case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:
-                    if (Ribbon.ConversionOf(control.Id) is { } conversion)
-                        conversions!.Convert(conversion.Target, conversion.WholeDocument, settings!.Current);
-                    else if (Ribbon.LatexToEquationsOf(control.Id) is { } wholeDocument)
+                    if (RibbonXml.ConversionOf(control.Id) is { } conversion)
+                        conversions!.Convert(conversion.Target, conversion.Whole, settings!.Current);
+                    else if (RibbonXml.LatexToEquationsOf(control.Id) is { } wholeDocument)
                         conversions!.LatexToEquations(wholeDocument);
                     break;
             }
@@ -130,7 +131,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public bool GetPressed(IRibbonControl control)
     {
-        if (Ribbon.FormatOf(control.Id) is { } format) return settings?.Current.InsertFormat == format;
+        if (RibbonXml.FormatOf(control.Id) is { } format) return settings?.Current.InsertFormat == format;
         if (Ribbon.NumberFormatOf(control.Id) is not { } numberFormat || word is null) return false;
         // the active document's number format; none open: nothing pressed
         try
@@ -173,7 +174,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     }
 
     public string GetLabel(IRibbonControl control) =>
-        Ribbon.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, OfficeHost.IsWps);
+        RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat,
+            Texts.HostEquationFormat(OfficeHost.IsWps));
 
     // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it). A number
     // format is the active document's: every number is rewritten in it, and the next document without numbers starts
@@ -183,7 +185,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         var app = word!;
         try
         {
-            if (Ribbon.FormatOf(control.Id) is { } format)
+            if (RibbonXml.FormatOf(control.Id) is { } format)
                 settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
             else if (Ribbon.NumberFormatOf(control.Id) is { } numberFormat)
             {

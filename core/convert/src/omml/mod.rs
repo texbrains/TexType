@@ -1,15 +1,19 @@
 //! Word equations (OMML), in both directions:
 //! - `write`: MathML -> OMML, the numbered equation host (Word's own # and SEQ field) and the document's math font
 //!   on every run;
-//! - `read`: OMML -> MathML -> LaTeX, written the way people type it.
+//! - `read`: OMML -> MathML -> LaTeX, written the way people type it;
+//! - `presentation`: an equation in PowerPoint's form (DrawingML run properties).
 //!
 //! Both are byte-exact ports of a C# converter running on .NET 8, so they reproduce .NET's XML tree, strings and
 //! Unicode data (`dotnet`). testing/corpus/omml holds that converter's output; the ports must reproduce it exactly
 //! (core/convert/tests/omml.rs). Errors are the C# exceptions as text ("InvalidDataException: ...").
 
 mod dotnet;
+mod presentation;
 mod read;
 mod write;
+
+pub use presentation::presentation_omml;
 
 /// A TexType-numbered Word equation's number: its series (Word's caption label for equations), and whether the
 /// chapter (and the section) from the hidden chapter / section breaks come first, with the separator before the

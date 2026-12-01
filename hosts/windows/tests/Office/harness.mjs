@@ -10,6 +10,9 @@ export const run = promisify(execFile);
 export const HOST = process.argv[2] ?? "word";
 export const MODE = process.argv[3] ?? "full";
 export const WPS = HOST === "wps";
+// PowerPoint: the presentation runs (e2e-slides.mjs)
+export const SLIDES = HOST === "powerpoint";
+const PROCESS = SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
 // WPS Writer's Ribbon buttons and menus by their order on the tab, and each menu's items by their order in it (none of
 // them has a UI Automation name); items are named as in Word ("Word 公式" reads "WPS 公式" there)
 const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3, "编号公式": 5, "插入引用": 6, "更新编号": 7 };
@@ -25,7 +28,7 @@ export const root = path.resolve(kit, "..", "..", "..", "..");
 const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(4, 15);
 export const work = path.join(root, "target", "office-tests", `${HOST}-${MODE}-${stamp}`);
 mkdirSync(work, { recursive: true });
-export const doc = path.join(work, "test.docx");
+export const doc = path.join(work, SLIDES ? "test.pptx" : "test.docx");
 const logFile = path.join(work, "e2e.log");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const log = (...a) => { const line = `${new Date().toTimeString().slice(0, 8)} ${a.join(" ")}`; console.log(line); appendFileSync(logFile, line + "\n"); };
@@ -51,17 +54,17 @@ export const eqs = async () => (await state()).equations.map((e) => ({ text: e.t
 // (PowerShell writes an empty list as nothing)
 export const numbers = async () => list(JSON.parse((await word(WPS ? "xnumbers" : "numbers")) || "[]")).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
 export const pick = (n) => word(WPS ? "select-math" : "select-omath", { Index: n });
-export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process", WPS ? "wps" : "WINWORD", ...(press ? ["-Press", b64(press)] : [])])) || "[]");
+export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process", PROCESS, ...(press ? ["-Press", b64(press)] : [])])) || "[]");
 // a TexType Ribbon button
 export async function press(button) {
-  if (!WPS) return ps("ribbon.ps1", ["-Name", b64(button)]);
+  if (!WPS) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
   const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPS_BUTTONS[button])]);
   if (!/bosa_sdm/.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
 // a TexType Ribbon menu: with an item, clicks it; without, its label (Word only: WPS's label cannot be read)
 export async function menu(prefix, item) {
-  if (!WPS) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
+  if (!WPS) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : []), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
   if (!item) return null;
   const [nth, ...items] = WPS_MENUS[prefix];
   const down = items.indexOf(item) + 1;
@@ -135,8 +138,8 @@ export async function finish(re) {
   }
   await sleep(1200);
   if ((await popups()).length) {
-    // the add-in's error is in the status bar too
-    log("status bar:", await word("statusbar").catch((e) => e.message));
+    // the add-in's error is in the status bar too (PowerPoint has none)
+    if (!SLIDES) log("status bar:", await word("statusbar").catch((e) => e.message));
     throw new Error("a message box appeared");
   }
 }

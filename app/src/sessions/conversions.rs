@@ -10,12 +10,16 @@ use anyhow::{anyhow, Result};
 use convert::latex_text;
 use protocol::{
     ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, EquationNumbering,
-    ErrorCode, Formula, FoundLatex, LatexToEquations, NumberEquations, ResponseBody,
+    ErrorCode, Formula, FoundLatex, Host, LatexToEquations, NumberEquations, ResponseBody,
 };
 use tauri::AppHandle;
 
 /// The answer to `convertEquations`.
-pub async fn convert_equations(app: &AppHandle, request: ConvertEquations) -> ResponseBody {
+pub async fn convert_equations(
+    app: &AppHandle,
+    host: Host,
+    request: ConvertEquations,
+) -> ResponseBody {
     let app = app.clone();
     blocking(move || {
         let equations = request
@@ -26,6 +30,7 @@ pub async fn convert_equations(app: &AppHandle, request: ConvertEquations) -> Re
                     let (latex, size) = source_latex(equation)?;
                     written(
                         &app,
+                        host,
                         &latex,
                         equation.display,
                         size,
@@ -42,7 +47,11 @@ pub async fn convert_equations(app: &AppHandle, request: ConvertEquations) -> Re
 }
 
 /// The answer to `latexToEquations`: the formulas in each paragraph, in the format the user inserts in.
-pub async fn latex_to_equations(app: &AppHandle, request: LatexToEquations) -> ResponseBody {
+pub async fn latex_to_equations(
+    app: &AppHandle,
+    host: Host,
+    request: LatexToEquations,
+) -> ResponseBody {
     let format = match read_settings(app) {
         Ok(settings) => settings.insert_format,
         Err(message) => {
@@ -73,6 +82,7 @@ pub async fn latex_to_equations(app: &AppHandle, request: LatexToEquations) -> R
                         result: converted(|| {
                             written(
                                 &app,
+                                host,
                                 &found.latex,
                                 found.display,
                                 paragraph.font_size_pt,
@@ -131,8 +141,10 @@ fn source_latex(equation: &ConvertEquation) -> Result<(String, f64)> {
 
 /// LaTeX as an equation of the target format (or as text), as the editor's insert writes it; a Word equation
 /// numbered when `number` says so (text has no number).
+#[allow(clippy::too_many_arguments)]
 fn written(
     app: &AppHandle,
+    host: Host,
     latex: &str,
     display: bool,
     size_pt: f64,
@@ -157,6 +169,7 @@ fn written(
         math_font,
         original: None,
         number,
+        host,
     };
     Ok(Converted::Formula {
         formula: produce(app, &wanted)?,

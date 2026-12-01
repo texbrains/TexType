@@ -7,7 +7,7 @@ use anyhow::{anyhow, Result};
 use convert::mathtype::equation;
 use convert::mathtype::picture::Fonts;
 use convert::omml::EquationNumber;
-use protocol::{EquationFormat, EquationNumbering, Formula, NumberFormat};
+use protocol::{EquationFormat, EquationNumbering, Formula, Host, NumberFormat};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use tauri::AppHandle;
@@ -24,6 +24,8 @@ pub(super) struct Wanted<'a> {
     pub math_font: &'a str,
     pub original: Option<&'a [u8]>,
     pub number: Option<&'a EquationNumbering>,
+    /// The add-in it is for: a slide's equation is written in PowerPoint's form.
+    pub host: Host,
 }
 
 /// The formula an add-in writes for `wanted`. Waits for the render page (LaTeX to MathML).
@@ -37,9 +39,14 @@ pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
                 omml = convert::omml::numbered_equation(&omml, &equation_number(numbering))
                     .map_err(|error| anyhow!(error))?;
             }
+            let mut omml = convert::omml::insertion_omml(&omml, wanted.math_font)
+                .map_err(|error| anyhow!(error))?;
+            if matches!(wanted.host, Host::PowerPoint | Host::WpsPresentation) {
+                omml = convert::omml::presentation_omml(&omml, wanted.size_pt)
+                    .map_err(|error| anyhow!(error))?;
+            }
             Ok(Formula::WordEquation {
-                omml: convert::omml::insertion_omml(&omml, wanted.math_font)
-                    .map_err(|error| anyhow!(error))?,
+                omml,
                 font_size_pt: wanted.size_pt,
             })
         }

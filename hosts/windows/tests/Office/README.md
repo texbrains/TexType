@@ -44,6 +44,21 @@ host and the editor. It stops at the first failure and ends with `RESULT: PASSED
 
 Every mode starts with "Insert as" set to Word equations (the app keeps the format chosen last).
 
+PowerPoint runs (`e2e-slides.mjs`, the deck through `slides.ps1`; PowerPoint is quit through COM before and after, as a
+killed PowerPoint asks about its safe mode on the next start, which the run answers with No):
+
+```powershell
+node hosts/windows/tests/Office/e2e-slides.mjs powerpoint full
+```
+
+| Mode | Checks |
+| --- | --- |
+| `full` | an inline equation in a text box's text (the spaces around it kept, the text's size), a display one in a centred paragraph of its own, one in a table cell (three Undo steps: PowerPoint records its own Insert Equation and Professional commands as steps), one without a caret in a new text box at 18 pt, an edit in place, Cancel, save and reopen |
+
+Each write is followed by Undo and Redo, which must give back exactly the slide before and after (its saved XML;
+neighbouring runs of the same formatting count as one, as PowerPoint's undo leaves a run split where it was cut, and a
+table's modification counter is left out).
+
 Every insert, edit and conversion in `inserts`, `edge`, `mathtype`, `convert` and `numbering` is followed by one Undo, which must give back exactly the
 document before, and one Redo, which must give back exactly the result. `mathtype` changes the app's insert format
 and sets it back to Word equations at its end.
