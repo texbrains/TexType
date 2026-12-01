@@ -85,6 +85,27 @@ switch ($Action) {
     (Get-Shape $deck $Index).Select()
     'selected shape ' + $Index
   }
+  'animate-object' {
+    # a fade on the n-th embedded object, in the main sequence
+    $deck = Get-Deck
+    $n = 0
+    foreach ($s in $deck.Slides.Item(1).Shapes) { if ($s.Type -eq 7) { $n++; if ($n -eq $Index) { [void]$deck.Slides.Item(1).TimeLine.MainSequence.AddEffect($s, 10); return ('fade on object ' + $Index) } } }
+    throw ('no object ' + $Index)
+  }
+  'animations' {
+    # the main sequence's effects: the class of the shape each animates (an object's ProgID, else its type)
+    $deck = Get-Deck
+    $effects = @()
+    foreach ($e in $deck.Slides.Item(1).TimeLine.MainSequence) { $s = $e.Shape; $effects += $(if ($s.Type -eq 7) { $s.OLEFormat.ProgID + ' at ' + [math]::Round($s.Left, 1) } else { 'type ' + $s.Type }) }
+    ConvertTo-Json -Compress @($effects)
+  }
+  'select-object' {
+    # the n-th embedded object of the slide
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    $n = 0
+    foreach ($s in $deck.Slides.Item(1).Shapes) { if ($s.Type -eq 7) { $n++; if ($n -eq $Index) { $s.Select(); return ('selected object ' + $Index + ' (' + $s.OLEFormat.ProgID + ')') } } }
+    throw ('no object ' + $Index)
+  }
   'cell' {
     $deck = Get-Deck; [void](Show-Slide $deck)
     (Get-Shape $deck $Index).Table.Cell($Row, $Column).Shape.TextFrame.TextRange.Characters($Offset + 1, 0).Select()
@@ -131,7 +152,18 @@ switch ($Action) {
       if (-not (Is-Shown $tc)) { continue }
       $cells += (($tc.GetElementsByTagName('t', $A) | ForEach-Object { $_.InnerText }) -join '') + ' math=' + $tc.GetElementsByTagName('oMath', $M).Count
     }
-    ConvertTo-Json -Depth 8 -Compress ([pscustomobject]@{ shapes = $shapes; cells = $cells })
+    # embedded objects (graphic frames holding an oleObj): class and frame in points
+    $objects = @()
+    # (PowerPoint saves an object's oleObj twice in its frame: a VML choice and a fallback with the picture)
+    foreach ($frame in $slide.GetElementsByTagName('graphicFrame', $PML)) {
+      $ole = $frame.GetElementsByTagName('oleObj', $PML).Item(0)
+      if ($null -eq $ole -or -not (Is-Shown $frame)) { continue }
+      # the frame's own transform (an a:ext also stands in extension lists)
+      $xfrm = $frame.GetElementsByTagName('xfrm', $PML).Item(0)
+      $off = $xfrm.GetElementsByTagName('off', $A).Item(0); $ext = $xfrm.GetElementsByTagName('ext', $A).Item(0)
+      $objects += [pscustomobject]@{ progId = $ole.GetAttribute('progId'); x = [math]::Round([double]$off.GetAttribute('x') / 12700, 1); y = [math]::Round([double]$off.GetAttribute('y') / 12700, 1); w = [math]::Round([double]$ext.GetAttribute('cx') / 12700, 1); h = [math]::Round([double]$ext.GetAttribute('cy') / 12700, 1) }
+    }
+    ConvertTo-Json -Depth 8 -Compress ([pscustomobject]@{ shapes = $shapes; cells = $cells; objects = $objects })
   }
   'snapshot' {
     $deck = Get-Deck
@@ -139,6 +171,8 @@ switch ($Action) {
     foreach ($e in @($slide.SelectNodes('//*[@dirty or @err or @smtClean]'))) {
       foreach ($attribute in 'dirty', 'err', 'smtClean') { if ($e.HasAttribute($attribute)) { $e.RemoveAttribute($attribute) } }
     }
+    # an object's VML shape id (spid) is handed out again by a redo
+    foreach ($e in @($slide.GetElementsByTagName('oleObj', $PML))) { if ($e.HasAttribute('spid')) { $e.RemoveAttribute('spid') } }
     # a table's modification counter (p14:modId) changes with every change, also one undone
     foreach ($e in @($slide.GetElementsByTagName('modId', 'http://schemas.microsoft.com/office/powerpoint/2010/main'))) { $e.SetAttribute('val', '0') }
     # neighbouring text runs of the same formatting as one (PowerPoint's undo leaves a run split where it was cut)

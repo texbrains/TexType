@@ -32,8 +32,9 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 /// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
-pub async fn edit_equation(app: &AppHandle, host: Host, request: EditEquation) -> ResponseBody {
-    if request.word_open_xml.is_some() && request.format.is_none() {
+pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquation) -> ResponseBody {
+    let existing = request.word_open_xml.is_some() || request.math_type_object.is_some();
+    if existing && request.format.is_none() {
         return error(
             ErrorCode::BadRequest,
             "an existing equation was sent without its format".into(),
@@ -46,14 +47,22 @@ pub async fn edit_equation(app: &AppHandle, host: Host, request: EditEquation) -
             Err(message) => return error(ErrorCode::SettingsUnreadable, message),
         },
     };
-    let (latex, font_size_pt) = match (&request.word_open_xml, format) {
-        (None, _) => (None, request.font_size_pt),
-        (Some(xml), EquationFormat::WordEquation) => match equation_latex(xml, request.display) {
+    let object = request.math_type_object.as_deref();
+    let xml = request.word_open_xml.as_deref().unwrap_or_default();
+    let (latex, font_size_pt) = match format {
+        _ if !existing => (None, request.font_size_pt),
+        EquationFormat::WordEquation => match equation_latex(xml, request.display) {
             Ok(latex) => (Some(latex), request.font_size_pt),
             Err(message) => return error(ErrorCode::UnreadableEquation, message),
         },
-        (Some(xml), EquationFormat::MathType) => match mathtype_latex(xml) {
-            Ok((latex, size)) => (Some(latex), size),
+        EquationFormat::MathType => match mathtype_latex(xml, object) {
+            Ok((latex, size, display)) => {
+                // a MathType object on a slide is inline or display by its own data (no paragraph says so)
+                if object.is_some() {
+                    request.display = display;
+                }
+                (Some(latex), size)
+            }
             Err(message) => return error(ErrorCode::UnreadableEquation, message),
         },
     };
@@ -97,10 +106,15 @@ fn inserted(
     latex: &str,
     font_size_pt: f64,
 ) -> Result<ResponseBody> {
-    let original = match (&request.word_open_xml, format) {
-        (Some(xml), EquationFormat::MathType) => {
-            Some(mathtype_object(xml).map_err(|error| anyhow!(error))?)
-        }
+    let existing = request.word_open_xml.is_some() || request.math_type_object.is_some();
+    let original = match format {
+        EquationFormat::MathType if existing => Some(
+            mathtype_object(
+                request.word_open_xml.as_deref().unwrap_or_default(),
+                request.math_type_object.as_deref(),
+            )
+            .map_err(|error| anyhow!(error))?,
+        ),
         _ => None,
     };
     let formula = produce(

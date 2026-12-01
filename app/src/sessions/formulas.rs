@@ -94,8 +94,15 @@ pub(super) fn equation_latex(word_open_xml: &str, display: bool) -> Result<Strin
     convert::omml::word_equation_latex(&mathml)
 }
 
-/// The MathType object in a range's export.
-pub(super) fn mathtype_object(word_open_xml: &str) -> Result<Vec<u8>, String> {
+/// The MathType object an add-in sent: on a slide the object itself (base64), in a document the export of the run
+/// holding it.
+pub(super) fn mathtype_object(
+    word_open_xml: &str,
+    object: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    if let Some(object) = object {
+        return convert::base64::decode(object);
+    }
     let object = convert::mathtype::word::exported_object(word_open_xml)?;
     if !convert::mathtype::word::is_mathtype(&object.prog_id) {
         return Err(format!(
@@ -106,12 +113,17 @@ pub(super) fn mathtype_object(word_open_xml: &str) -> Result<Vec<u8>, String> {
     Ok(object.bytes)
 }
 
-/// A MathType equation (the export of the run holding it) as the LaTeX the editor opens, and its size.
-pub(super) fn mathtype_latex(word_open_xml: &str) -> Result<(String, f64), String> {
-    let read = equation::read(&mathtype_object(word_open_xml)?)?;
+/// A MathType equation (as `mathtype_object` takes it) as the LaTeX the editor opens, its size, and whether it is a
+/// display equation by its own data.
+pub(super) fn mathtype_latex(
+    word_open_xml: &str,
+    object: Option<&str>,
+) -> Result<(String, f64, bool), String> {
+    let read = equation::read(&mathtype_object(word_open_xml, object)?)?;
     Ok((
         convert::omml::word_equation_latex(&read.mathml)?,
         read.size_pt,
+        read.display,
     ))
 }
 

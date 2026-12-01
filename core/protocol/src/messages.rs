@@ -70,8 +70,11 @@ pub struct ConvertEquations {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConvertEquation {
-    /// The equation as the host exports it (as in `editEquation`).
+    /// The equation as the host exports it (as in `editEquation`; empty for a MathType object on a slide).
     pub word_open_xml: String,
+    /// A MathType object on a slide: the object itself (an OLE compound file, base64), as in `editEquation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub math_type_object: Option<String>,
     pub format: EquationFormat,
     pub display: bool,
     /// The equation's size in points (a MathType equation's own size is read from its data).
@@ -162,6 +165,10 @@ pub struct EditEquation {
     /// The equation being edited as the host exports it (its range's WordOpenXML: the m:oMath, or the run holding
     /// the MathType object; in a presentation the m:oMath as the slide stores it), or none for a new equation.
     pub word_open_xml: Option<String>,
+    /// A MathType object on a slide being edited: the object itself (an OLE compound file, base64), which a
+    /// presentation does not export as a range; none otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub math_type_object: Option<String>,
     /// The edited equation's format; for a new one, none means the format the user inserts in (`insertFormat` in
     /// the settings).
     pub format: Option<EquationFormat>,

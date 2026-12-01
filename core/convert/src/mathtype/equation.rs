@@ -16,11 +16,13 @@ pub struct Drawn {
     pub depth_pt: f64,
 }
 
-/// An equation read from a document: its MathML and its full size.
+/// An equation read from a document: its MathML, its full size, and whether it is a display equation (MathType's
+/// equation options: not marked inline).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Read {
     pub mathml: String,
     pub size_pt: f64,
+    pub display: bool,
 }
 
 /// The equation in a MathType object.
@@ -29,6 +31,7 @@ pub fn read(object_bytes: &[u8]) -> Result<Read, String> {
     Ok(Read {
         mathml: read::to_mathml(&equation),
         size_pt: sizes::full_size_pt(&equation),
+        display: equation.equation_options & 0x01 == 0,
     })
 }
 

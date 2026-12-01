@@ -40,7 +40,12 @@ async function undoable(name, button, place, typed, expected, steps = 1) {
   }
   check(undone === before, `${name}: ${steps} undo restore${steps > 1 ? "" : "s"} the slide exactly`);
   for (let step = 0; step < steps; step++) log(await slides("redo"));
-  check((await snapshot()) === after, `${name}: redo restores it`);
+  const redone = await snapshot();
+  if (redone !== after) {
+    writeFileSync(path.join(work, `${name}-after.xml`), after);
+    writeFileSync(path.join(work, `${name}-redone.xml`), redone);
+  }
+  check(redone === after, `${name}: redo restores it`);
 }
 
 async function full() {
@@ -80,6 +85,47 @@ async function full() {
   same(await paragraphs(1), ["Before [a+b+1]after.|"], "kept through save and reopen");
 }
 
+// MathType objects: each its own shape, also with a caret in text; an edit in place at the same scale
+async function mathtype() {
+  await insertFormat("MathType");
+  try {
+    await undoable("new MathType", "行间公式", () => slides("no-selection"), "x", async () => {
+      const objects = (await state()).objects;
+      same(objects.map((o) => o.progId), ["Equation.DSMT4"], "a MathType object on the slide");
+      check(objects[0].w > 5 && objects[0].h > 5, `at its picture's size: ${JSON.stringify(objects[0])}`);
+    });
+    await undoable("MathType at a caret", "行内公式", () => slides("caret", { Index: 1, Offset: 7 }), "y", async () => {
+      same((await state()).objects.length, 2, "a second object, its own shape");
+      same(await paragraphs(1), ["Before after.|"], "the text is left as it was");
+    });
+    // an edit: in place at the same scale, its animation kept, one Undo and one Redo
+    const before = (await state()).objects[0];
+    log(await slides("animate-object", { Index: 1 }));
+    const slideBefore = await snapshot();
+    log(await slides("select-object", { Index: 1 }));
+    check((await openEditor("编辑公式")) === "x", "the editor opens the MathType object");
+    await page.end();
+    await page.type("+1");
+    await finish(INSERT);
+    const slideAfter = await snapshot();
+    const objects = (await state()).objects;
+    same(objects.length, 2, "the edited object replaced, not added");
+    const edited = objects.find((o) => o.x === before.x && o.y === before.y);
+    check(edited && edited.w > before.w, `the edit at the same place, wider: ${JSON.stringify(objects)} (was ${JSON.stringify(before)})`);
+    same(JSON.parse(await slides("animations")), [`Equation.DSMT4 at ${before.x}`], "its animation moved to the edited object");
+    log(await slides("undo"));
+    check((await snapshot()) === slideBefore, "one undo restores the object before the edit");
+    log(await slides("redo"));
+    check((await snapshot()) === slideAfter, "redo restores the edit");
+    log(await slides("save"));
+    log(await slides("reopen"));
+    await sleep(1500);
+    same((await state()).objects.length, 2, "kept through save and reopen");
+  } finally {
+    await insertFormat("PowerPoint 公式");
+  }
+}
+
 // ---------- the run ----------
 let app = null;
 let failed = null;
@@ -110,7 +156,7 @@ try {
   await sleep(2000);
   // every mode starts inserting PowerPoint equations: the app keeps the format chosen last
   if (!(await menu("插入为")).endsWith("PowerPoint 公式")) await insertFormat("PowerPoint 公式");
-  await { full }[MODE]();
+  await { full, mathtype }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);
