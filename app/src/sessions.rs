@@ -17,8 +17,8 @@ mod formulas;
 #[cfg(windows)]
 mod pipe;
 
+#[cfg(windows)]
 pub use conversions::{convert_equations, latex_to_equations, number_equations};
-
 #[cfg(windows)]
 pub use pipe::start;
 
