@@ -23,4 +23,12 @@ reference, and equations MathType saved are the reader's. The C# MathType codec 
   PC's install, which draws the same). `misdrawn.txt` lists the pictures MathType draws wrongly itself; the test
   leaves them out.
 
+  MathType 7.9.1 check (2026-12-01, clean install in Windows Sandbox, all 1941 rows): 1880 draw the same (1850
+  item by item, 30 with the text runs grouped or ordered differently), 6 are in `misdrawn.txt`. 38 differ only where
+  regular Euclid Math One, Euclid Fraktur and Euclid Symbol glyphs take no room, the state of a broken font
+  registration seen on the test PC on 2026-11-25 (that Sandbox showed duplicate unreadable Euclid font files);
+  1 MathType 5 equation (`genuine/mathtype5_frac_sub`) sets the space after "=" narrower. 16 were not drawn
+  (MathType's API crashed the drawing process), among them simple formulas MathType 7 drew on the test PC on
+  2026-11-25. The rows stay MathType 6.9b's.
+
 Made with a test kit outside the repository on 2026-11-25 (MathType 6.9b and 7.9.1 on Windows, Word 16).

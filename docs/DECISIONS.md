@@ -45,6 +45,7 @@ relied on. A proposal becomes a decision only when the owner says yes; it then k
 | 2026-11-28 | Reference targets are bookmarks named `TexTypeEq_...` (in `product.toml`). |
 | 2026-11-29 | The document's equation number format is kept only in MathType's custom document property `MTEquationNumber2` (no product document variable: it only duplicated the property). Word-equation numbers and MathType numbers count separately (their own series), by design. A document without numbers starts with the format the user chose last in the numbering menu (remembered in the settings). MathType number formats other than the five are not read or kept. |
 | 2026-11-30 | The Office add-ins ship no library but TexType's own: Office loads every COM add-in into one shared space, where a library name is loaded once, so a library another add-in also ships breaks one of them (measured: with TexType's System.Text.Json 10 loaded, VisualTeX 1.3.2's MathType insert failed). The protocol's JSON is TexType's own code (`hosts/windows/Shared/Json.cs`, `MessageJson.cs`), checked against the stored messages by `tests/ProtocolCorpus`; the add-in's library loader answers only for TexType's own files. |
+| 2026-12-01 | The step 6 MathType 7 milestone check is done: MathType 7.9.1 draws the picture corpus as MathType 6.9b does (testing/corpus/mathtype/README.md); the differences come from that Sandbox's font state, not from TexType's data. No second run. |
 
 ## Earlier proposals, decided by the owner on 2026-11-24
 
