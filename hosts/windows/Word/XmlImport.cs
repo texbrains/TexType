@@ -73,6 +73,7 @@ internal static class XmlImport
     /// </summary>
     public static bool Finish(Range imported, Pending pending)
     {
+        if (!OfficeHost.IsWps) KeepTrackedMark(imported);
         var rejoined = RejoinParagraph(imported, pending.AfterParagraph);
         if (pending.Format is not null)
         {
@@ -129,6 +130,48 @@ internal static class XmlImport
         return changed;
     }
 
+    // With Track Changes on, Word imports the package's paragraph mark also at a paragraph's end and records the
+    // paragraph's own mark as deleted (Word 16, measured; with Track Changes off it drops the package's mark there): the
+    // deletion is rejected, so the package's mark is the one the paragraph is rejoined without and only the content is
+    // a tracked insertion.
+    private static void KeepTrackedMark(Range imported)
+    {
+        var document = imported.Document;
+        try
+        {
+            if (!document.TrackRevisions) return;
+            var paragraph = RangeQueries.ParagraphOf(imported);
+            var after = RangeQueries.At(imported, imported.End, Math.Min(paragraph.End + 1, imported.StoryLength));
+            var revisions = after.Revisions;
+            try
+            {
+                foreach (Revision revision in revisions)
+                {
+                    var range = revision.Range;
+                    try
+                    {
+                        if (revision.Type == WdRevisionType.wdRevisionDelete && range.Text == "\r") revision.Reject();
+                    }
+                    finally
+                    {
+                        ComObjects.Release(range);
+                        ComObjects.Release(revision);
+                    }
+                }
+            }
+            finally
+            {
+                ComObjects.Release(revisions);
+                ComObjects.Release(after);
+                ComObjects.Release(paragraph);
+            }
+        }
+        finally
+        {
+            ComObjects.Release(document);
+        }
+    }
+
     private static ParagraphFormat SavedFormat(Range paragraph)
     {
         var format = paragraph.ParagraphFormat;
@@ -145,9 +188,22 @@ internal static class XmlImport
             var end = paragraph.End;
             if (RangeQueries.TextAt(imported, end - 1, end) != "\r")
                 throw new InvalidOperationException("The import broke the paragraph somewhere else than at a paragraph mark.");
+            // the package's mark goes for good: with Track Changes on, Word would keep it as a tracked deletion (and
+            // accepting it would join the paragraph with the next one; Word 16, measured)
             var mark = RangeQueries.At(imported, end - 1, end);
-            try { mark.Delete(); }
-            finally { ComObjects.Release(mark); }
+            var document = imported.Document;
+            var tracking = document.TrackRevisions;
+            try
+            {
+                if (tracking) document.TrackRevisions = false;
+                mark.Delete();
+            }
+            finally
+            {
+                if (tracking) document.TrackRevisions = true;
+                ComObjects.Release(document);
+                ComObjects.Release(mark);
+            }
             return true;
         }
         finally

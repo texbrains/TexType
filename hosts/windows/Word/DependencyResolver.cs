@@ -5,9 +5,10 @@ using System.Reflection;
 namespace TexType.Word;
 
 /// <summary>
-/// Loads the add-in's own libraries (TexType.Shared, System.Text.Json and its dependencies) from the add-in's folder.
-/// Office's process has no configuration for them, so a library asking for another version of one of them than the
-/// one shipped would fail to load; the shipped one is used.
+/// Loads the add-in's own libraries (TexType.Shared) from the add-in's folder, which Office's process does not search.
+/// Only TexType's: Office loads every COM add-in into one AppDomain, and answering another add-in's request for a
+/// library with one of ours would hand it a version it was not built for. For the same reason the add-in ships no
+/// library but its own (Shared/Json.cs).
 /// </summary>
 internal static class DependencyResolver
 {
@@ -17,7 +18,9 @@ internal static class DependencyResolver
 
     private static Assembly? Resolve(object? sender, ResolveEventArgs args)
     {
-        var path = Path.Combine(Folder, new AssemblyName(args.Name).Name + ".dll");
+        var name = new AssemblyName(args.Name).Name;
+        if (!name.StartsWith("TexType.", StringComparison.Ordinal)) return null;
+        var path = Path.Combine(Folder, name + ".dll");
         return File.Exists(path) ? Assembly.LoadFrom(path) : null;
     }
 }

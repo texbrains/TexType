@@ -40,14 +40,47 @@ internal static class DocumentEquations
 {
     public static List<FoundEquation> In(Range scope)
     {
+        var found = WordEquations(scope).ToList();
+        found.AddRange(MathTypes(scope));
+        return found.OrderBy(equation => equation.Range.Start).ToList();
+    }
+
+    /// <summary>
+    /// The numbered equations of the main text and maybe others, in document order: every Word equation (a number is
+    /// inside it), and the MathType objects of the paragraphs whose field codes hold MathType's number field, found with
+    /// Word's Find (VisualTeX 1.3.2: the objects of a thesis are not read one by one). In WPS and in a document with
+    /// tracked changes every MathType object.
+    /// </summary>
+    public static List<FoundEquation> NumberedCandidates(Document document)
+    {
+        var content = document.Content;
+        try
+        {
+            if (!FieldSearch.Usable(document)) return In(content);
+            var found = WordEquations(content).ToList();
+            foreach (var paragraph in FieldSearch.ParagraphsWith(content, content.Start, content.End, "MTPlaceRef"))
+            {
+                try { found.AddRange(MathTypes(paragraph)); }
+                finally { ComObjects.Release(paragraph); }
+            }
+            return found.OrderBy(equation => equation.Range.Start).ToList();
+        }
+        finally
+        {
+            ComObjects.Release(content);
+        }
+    }
+
+    /// <summary>The MathType objects of a range, in document order.</summary>
+    public static List<FoundEquation> MathTypes(Range scope)
+    {
         var found = new List<FoundEquation>();
-        found.AddRange(WordEquations(scope));
         var shapes = scope.InlineShapes;
         try
         {
-            for (var index = 1; index <= shapes.Count; index++)
+            // (one pass: Item(i) walks the list from its start every time)
+            foreach (InlineShape shape in shapes)
             {
-                var shape = shapes[index];
                 try
                 {
                     if (!MathTypeObjects.IsMathType(shape)) continue;
@@ -64,7 +97,7 @@ internal static class DocumentEquations
         {
             ComObjects.Release(shapes);
         }
-        return found.OrderBy(equation => equation.Range.Start).ToList();
+        return found;
     }
 
     /// <summary>

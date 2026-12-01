@@ -27,6 +27,13 @@
 #   xnumbers                        the same read from the saved file (out-of-process COM sees no equations in WPS)
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
+#   body-xml                        JSON: each paragraph's XML without the formulas (see the action)
+#   select-last -Where omath|object | counts | list (a bulleted list at the end)
+#   copy-math -Index n -Where copy|cut | copy-object -Index n -Where copy|cut | paste-before -Name <paragraph start>
+#   pack -Name <folder>             a .docx from a folder of package parts
+#   open [-Name <open test document>] | close
+#   watch -Where end|fields|text|shape|busy -Times <s>   prints ready, then done <Unix ms> when the command has
+#                                   finished
 param(
   [Parameter(Mandatory = $true)][string]$Action,
   [Parameter(Mandatory = $true)][string]$Path,
@@ -406,8 +413,13 @@ switch ($Action) {
   'caret-end-of' {
     $d = Get-Doc
     $d.Activate()
+    # a table of contents' lines start with the headings' text: not those
+    $tocs = @(); foreach ($t in $d.TablesOfContents) { $tocs += , @($t.Range.Start, $t.Range.End) }
     foreach ($p in $d.Paragraphs) {
-      if ($p.Range.Text.StartsWith($Name)) { $r = $p.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Collapse(0); $r.Select(); return ('caret after ' + $Name) }
+      if (-not $p.Range.Text.StartsWith($Name)) { continue }
+      $at = $p.Range.Start
+      if ($tocs | Where-Object { $at -ge $_[0] -and $at -lt $_[1] }) { continue }
+      $r = $p.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Collapse(0); $r.Select(); return ('caret after ' + $Name + ' at ' + $r.Start)
     }
     throw ('no paragraph starts with ' + $Name)
   }
@@ -461,6 +473,8 @@ switch ($Action) {
     $d.Content.InsertParagraphAfter()
     $last = $d.Paragraphs.Last; $last.Style = -1
     $r = $last.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Text = $Name
+    # -Where caret: the caret at its end
+    if ($Where -eq 'caret') { $d.Activate(); $r = $d.Paragraphs.Last.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Collapse(0); $r.Select() }
     'appended ' + $Name
   }
   'heading-of' {
@@ -492,7 +506,10 @@ switch ($Action) {
       $r = $p.Range
       $kind = $null; $parts = @()
       foreach ($f in $r.Fields) {
-        $code = $f.Code.Text
+        # (a table cell's paragraph lists the fields of the paragraph before the table too)
+        $c = $f.Code
+        if ($c.Start -lt $r.Start -or $c.Start -ge $r.End) { continue }
+        $code = $c.Text
         if ($code -match 'MTPlaceRef') { $kind = 'mathtype' }
         if ($code -match '^\s*SEQ\s' -and $code -notmatch '\\h') { $parts += $f.Result.Text }
       }
@@ -574,6 +591,200 @@ switch ($Action) {
       $out += ($pos.ToString() + ':' + ((([char[]]($d.Range($pos, $pos + 1).Text + '')) | ForEach-Object { '{0:X}' -f [int]$_ }) -join '+'))
     }
     'paragraph ' + $Index + ': ' + ($out -join ' ')
+  }
+  'body-xml' {
+    # JSON: every paragraph of the saved file as XML, without the formulas: equations, MathType objects (their runs),
+    # chapter / section break paragraphs, and paragraphs that held a formula and no text are left out; revision ids,
+    # bookmarks, proofing marks and the paragraph ids each save makes are dropped, and neighbouring text runs of the
+    # same formatting are joined (a formula written inside a run splits it)
+    $x = Read-Saved (Get-Doc)
+    $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+    $ns.AddNamespace('w', $w)
+    $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/officeDocument/2006/math')
+    $out = @()
+    foreach ($p in @($x.SelectNodes('//w:body//w:p', $ns))) {
+      if (@($p.SelectNodes('.//w:instrText', $ns) | Where-Object { $_.InnerText -match 'MTEditEquationSection' }).Count) { continue }
+      $q = $p.CloneNode($true)
+      $formula = $false
+      foreach ($n in @($q.SelectNodes('.//m:oMathPara|.//m:oMath', $ns))) { if ($n.ParentNode) { [void]$n.ParentNode.RemoveChild($n); $formula = $true } }
+      foreach ($n in @($q.SelectNodes('.//w:r[w:object]', $ns))) { [void]$n.ParentNode.RemoveChild($n); $formula = $true }
+      # a tracked insertion of nothing but the formula
+      foreach ($n in @($q.SelectNodes('.//w:ins[not(*)]|.//w:del[not(*)]', $ns))) { [void]$n.ParentNode.RemoveChild($n) }
+      # and the paragraph mark a display formula splits a paragraph with (Track Changes records it as inserted; WPS gives
+      # it its East Asian font hint and language): the mark's formatting is not compared in WPS
+      foreach ($n in @($q.SelectNodes($(if ($Wps) { 'w:pPr/w:rPr' } else { 'w:pPr/w:rPr[not(*)]' }), $ns))) { [void]$n.ParentNode.RemoveChild($n) }
+      foreach ($n in @($q.SelectNodes('w:pPr[not(*)]', $ns))) { [void]$n.ParentNode.RemoveChild($n) }
+      if ($formula -and -not ($q.SelectNodes('.//w:t', $ns) | Where-Object { $_.InnerText.Length })) { continue }
+      foreach ($n in @($q.SelectNodes('.//w:bookmarkStart|.//w:bookmarkEnd|.//w:proofErr|.//w:lastRenderedPageBreak', $ns))) { [void]$n.ParentNode.RemoveChild($n) }
+      foreach ($n in @($q.SelectNodes('descendant-or-self::*', $ns))) {
+        foreach ($a in @($n.Attributes)) {
+          if ($a.LocalName -like 'rsid*' -or $a.NamespaceURI -like '*office/word/20*' -or $a.Name -eq 'xml:space') { [void]$n.Attributes.Remove($a) }
+        }
+      }
+      # neighbouring runs that hold only text, with the same formatting, as one
+      $runs = @($q.SelectNodes('.//w:r', $ns))
+      for ($i = $runs.Count - 1; $i -gt 0; $i--) {
+        $a = $runs[$i - 1]; $b = $runs[$i]
+        if ($a.NextSibling -ne $b) { continue }
+        $only = { param($r) -not ($r.ChildNodes | Where-Object { $_.LocalName -ne 'rPr' -and $_.LocalName -ne 't' }) -and $r.SelectSingleNode('w:t', $ns) }
+        if (-not ((& $only $a) -and (& $only $b))) { continue }
+        $fa = $a.SelectSingleNode('w:rPr', $ns); $fb = $b.SelectSingleNode('w:rPr', $ns)
+        if ([string]$(if ($fa) { $fa.OuterXml }) -ne [string]$(if ($fb) { $fb.OuterXml })) { continue }
+        $ta = $a.SelectSingleNode('w:t', $ns)
+        $ta.InnerText = $ta.InnerText + (-join @($b.SelectNodes('w:t', $ns) | ForEach-Object { $_.InnerText }))
+        [void]$b.ParentNode.RemoveChild($b)
+      }
+      $out += ($q.OuterXml -replace ' xmlns:\w+="[^"]*"', '')
+    }
+    Out-Json @($out)
+  }
+  'select-last' {
+    # selects the document's last formula: -Where omath (Word equation; WPS: the caret inside it, before the last
+    # character of its paragraph, found in the saved file: a formula ends its paragraph, and a paragraph that holds text
+    # too is no selected equation) or object (MathType object)
+    $d = Get-Doc
+    $d.Activate()
+    if ($Where -eq 'object') { $s = $d.InlineShapes; $s.Item($s.Count).Range.Select(); return ('selected object ' + $s.Count) }
+    if ($Wps) {
+      $all = @(Math-Paragraphs $d)
+      $p = $d.Paragraphs.Item($all[$all.Count - 1]).Range
+      $r = $d.Range($p.End - 2, $p.End - 2); $r.Select()
+      return ('caret in the equation of paragraph ' + $all[$all.Count - 1] + ' at ' + $r.Start)
+    }
+    $d.OMaths.Item($d.OMaths.Count).Range.Select()
+    'selected equation ' + $d.OMaths.Count
+  }
+  'last-formula' {
+    # JSON: the numbers of equations and MathType objects, and the last one's kind (-Where omath|object): display
+    # (its paragraph holds nothing else but its number) and numbered (a Word equation's "#", MathType's MTPlaceRef)
+    $d = Get-Doc
+    $x = Read-Saved $d
+    $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+    $ns.AddNamespace('w', $w)
+    $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/officeDocument/2006/math')
+    $maths = @($x.SelectNodes('//w:body//m:oMath', $ns))
+    $objects = @($x.SelectNodes('//w:body//w:object', $ns))
+    $last = if ($Where -eq 'object') { $objects[$objects.Count - 1] } else { $maths[$maths.Count - 1] }
+    $p = $last.SelectSingleNode('ancestor::w:p[1]', $ns)
+    $text = -join @($p.SelectNodes('.//w:t[not(ancestor::m:oMath)]', $ns) | ForEach-Object { $_.InnerText })
+    $code = -join @($p.SelectNodes('.//w:instrText', $ns) | ForEach-Object { $_.InnerText })
+    $numbered = if ($Where -eq 'object') { $code -match 'MTPlaceRef' } else { (-join @($last.SelectNodes('.//m:t', $ns) | ForEach-Object { $_.InnerText })).Contains('#') }
+    $display = if ($Where -eq 'object') { $p.SelectNodes('.//w:tab[not(ancestor::w:tabs)]', $ns).Count -gt 0 -and -not ($text -replace '\(.*\)', '').Trim() } else { $last.ParentNode.LocalName -eq 'oMathPara' }
+    Out-Json @{ equations = $maths.Count; objects = $objects.Count; display = [bool]$display; numbered = [bool]$numbered; paragraph = $text }
+  }
+  'counts' {
+    # JSON: the numbers of equations (WPS: from the saved file), MathType objects and paragraphs
+    $d = Get-Doc
+    $maths = if ($Wps) { @(Math-Paragraphs $d).Count } else { $d.OMaths.Count }
+    $objects = 0; foreach ($s in $d.InlineShapes) { if ($s.Type -eq 1) { $objects++ } }
+    Out-Json @{ equations = $maths; objects = $objects; paragraphs = $d.Paragraphs.Count }
+  }
+  'list' {
+    # two paragraphs "Item one", "Item two" at the end, in a bulleted list, and a body paragraph after them
+    $d = Get-Doc
+    foreach ($t in 'Item one', 'Item two', 'After the list.') {
+      $d.Content.InsertParagraphAfter()
+      $last = $d.Paragraphs.Last; $r = $last.Range; $r.MoveEnd(1, -1) | Out-Null; $r.Text = $t
+    }
+    $n = $d.Paragraphs.Count
+    $d.Range($d.Paragraphs.Item($n - 2).Range.Start, $d.Paragraphs.Item($n - 1).Range.End).ListFormat.ApplyBulletDefault()
+    'list added: ' + $d.Paragraphs.Item($n - 2).Range.ListFormat.ListType
+  }
+  'copy-math' {
+    # copies (-Where copy) or cuts (-Where cut) the paragraph of equation n (Word: OMaths; WPS: found in the saved file)
+    # with its mark, through the clipboard (back it up first: clipboard.ps1)
+    $d = Get-Doc
+    $r = if ($Wps) { $p = (Math-Paragraphs $d)[$Index - 1]; $d.Paragraphs.Item($p).Range } else { $p = 'of'; $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range }
+    if ($Where -eq 'cut') { $r.Cut() } else { $r.Copy() }
+    $Where + ' paragraph ' + $p + ' of equation ' + $Index
+  }
+  'copy-object' {
+    # the same for the paragraph of MathType object n
+    $d = Get-Doc
+    $r = $d.InlineShapes.Item($Index).Range.Paragraphs.Item(1).Range
+    if ($Where -eq 'cut') { $r.Cut() } else { $r.Copy() }
+    $Where + ' the paragraph of object ' + $Index
+  }
+  'paste-before' {
+    # pastes the clipboard at the start of the paragraph that starts with the text
+    $d = Get-Doc
+    $d.Activate()
+    foreach ($p in $d.Paragraphs) {
+      if ($p.Range.Text.StartsWith($Name)) { $r = $p.Range; $r.Collapse(1); $r.Select(); $d.Application.Selection.Paste(); return ('pasted before ' + $Name) }
+    }
+    throw ('no paragraph starts with ' + $Name)
+  }
+  'pack' {
+    # a .docx at -Path from the files of the folder -Name (the parts of a package, as written by fixtures.mjs)
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    if (Test-Path $Path) { Remove-Item $Path }
+    [IO.Compression.ZipFile]::CreateFromDirectory($Name, $Path)
+    'packed ' + $Path + ' (' + [Math]::Round((Get-Item $Path).Length / 1KB) + ' KB)'
+  }
+  'open' {
+    # opens the document in the running host (Word: the one with the test document -Name)
+    if ($Wps) { Start-Process -FilePath (Get-Exe) -ArgumentList ('"' + $Path + '"'); for ($i = 0; $i -lt 120 -and -not [Rot]::Find($Path); $i++) { Start-Sleep -Milliseconds 500 }; return ('opened ' + $Path) }
+    $other = [Rot]::Find($Name)
+    if (-not $other) { throw ('not open: ' + $Name) }
+    $d = $other.Application.Documents.Open($Path)
+    $d.Activate()
+    'opened ' + $d.Name
+  }
+  'close' { $d = Get-Doc; $d.Close(0); 'closed ' + $Path }
+  'watch' {
+    # waits for the host to finish a command that starts after this prints "ready": -Where end (the document's length
+    # changes), fields (its number of fields), text (its text), shape (the size of object -Index), busy (the host's
+    # window answers no messages for a while: the command runs; the status bar cannot be read back; each stall is
+    # printed, done 4 s after the last); a host busy with the command answers once it is done. Prints "done <Unix ms>"
+    # with the time of the last change once nothing changed for 600 ms, or "timeout" after -Times seconds.
+    $d = Get-Doc
+    $app = $d.Application
+    Add-Type -Name Win -Namespace Watch -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h, int m, System.IntPtr w, System.IntPtr l, int flags, int timeout, out System.IntPtr result);
+'@
+    if ($Where -eq 'busy') {
+      $h = [IntPtr]::Zero
+      try { $h = [IntPtr][int64]$d.ActiveWindow.Hwnd } catch { }
+      if ($h -eq [IntPtr]::Zero) { $h = (Get-Process -Name $(if ($Wps) { 'wps' } else { 'WINWORD' }) | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle }
+      [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
+      $deadline = (Get-Date).AddSeconds($Times)
+      $last = $null
+      while ((Get-Date) -lt $deadline) {
+        $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $r = [IntPtr]::Zero
+        [void][Watch.Win]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 0, 120000, [ref]$r)
+        $t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        # each stall as "stall <start> <end>" (the click's own handling may stall the window before the command)
+        if ($t1 - $t0 -gt 60) { $last = $t1; [Console]::Out.WriteLine('stall ' + $t0 + ' ' + $t1); [Console]::Out.Flush() }
+        elseif ($last -and $t1 - $last -ge 4000) { return ('done ' + $last) }
+        Start-Sleep -Milliseconds 10
+      }
+      return 'timeout'
+    }
+    $probe = switch ($Where) {
+      'end' { { [string]$d.Content.End } }
+      'fields' { { [string]$d.Fields.Count } }
+      'text' { { [string]$d.Content.Text } }
+      'shape' { { $s = $d.InlineShapes.Item($Index); '{0}x{1}' -f $s.Width, $s.Height } }
+      default { throw "unknown watch $Where" }
+    }
+    $value = & $probe
+    [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
+    $deadline = (Get-Date).AddSeconds($Times)
+    $changed = $null
+    while ((Get-Date) -lt $deadline) {
+      $now = $null
+      try { $now = & $probe } catch { }
+      $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      if ($null -ne $now -and $now -ne $value) {
+        $value = $now; $changed = $at
+      }
+      elseif ($changed -and $at - $changed -ge 600) { return ('done ' + $changed) }
+      Start-Sleep -Milliseconds 20
+    }
+    'timeout'
   }
   'undo' { 'undo ' + (Get-Doc).Undo($Times) }
   'redo' { 'redo ' + (Get-Doc).Redo($Times) }

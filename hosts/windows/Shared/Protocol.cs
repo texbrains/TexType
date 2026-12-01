@@ -1,5 +1,4 @@
 using System;
-using System.Text.Json;
 
 namespace TexType.Shared;
 
@@ -11,27 +10,26 @@ public static class Protocol
     /// <summary>The largest message either side accepts.</summary>
     public const int MaxMessageBytes = 16 * 1024 * 1024;
 
-    /// <summary>camelCase names; a missing field or a null where the protocol has none is refused.</summary>
-    public static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        RespectNullableAnnotations = true,
-        RespectRequiredConstructorParameters = true,
-    };
+    public static byte[] Encode(Request request) => MessageJson.Write(request);
 
-    public static byte[] Encode(Request request) => JsonSerializer.SerializeToUtf8Bytes(request, Json);
+    /// <summary>Reads a response strictly: valid UTF-8, valid JSON and a known message with every field it has.</summary>
+    public static Response DecodeResponse(byte[] bytes) =>
+        Read(() => MessageJson.ReadResponse(Json.Parse(bytes)));
 
-    /// <summary>Reads a response strictly: valid UTF-8 and a known message.</summary>
-    public static Response DecodeResponse(byte[] bytes)
+    /// <summary>The app's side, for tests/ProtocolCorpus: a request read strictly, a response written.</summary>
+    public static Request DecodeRequest(byte[] bytes) => Read(() => MessageJson.ReadRequest(Json.Parse(bytes)));
+
+    /// <inheritdoc cref="DecodeRequest"/>
+    public static byte[] Encode(Response response) => MessageJson.Write(response);
+
+    private static T Read<T>(Func<T> read)
     {
         try
         {
-            return JsonSerializer.Deserialize<Response>(bytes, Json)
-                ?? throw new ProtocolException("the app sent null instead of a response");
+            return read();
         }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
+        catch (FormatException error)
         {
-            // NotSupportedException: an unknown message type (the abstract body cannot be created).
             throw new ProtocolException($"the app sent a message this add-in does not know: {error.Message}");
         }
     }

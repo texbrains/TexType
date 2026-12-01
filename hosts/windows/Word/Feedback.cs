@@ -14,6 +14,7 @@ internal static class Feedback
     public static void Report(WordApplication word, Exception error)
     {
         word.StatusBar = Texts.Status(error.Message);
+        System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Feedback).Assembly.Location)!, "probe-errors.txt"), DateTime.Now + " " + error + "\n\n"); // PROBE: remove
         // The app has brought its open editor to the front; that says enough.
         if (error is AppErrorException { Code: ErrorCode.Busy }) return;
         MessageBox.Show(Owner(word), error.Message, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);

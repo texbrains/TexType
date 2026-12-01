@@ -6,7 +6,8 @@ using System.Text.Json;
 using TexType.Shared;
 
 // The stored messages in testing/corpus/protocol are the contract between the app and the add-ins: every one is read
-// through the add-ins' message types and written back to the same JSON (numbers compared by value: 12.0 is 12).
+// through the add-ins' message types and JSON code (Shared/MessageJson.cs) and written back to the same JSON, compared
+// with System.Text.Json as an independent reader (numbers compared by value: 12.0 is 12).
 // Usage: ProtocolCorpus <testing/corpus/protocol>. Exits with 1 on the first difference.
 
 if (args.Length != 1)
@@ -39,13 +40,46 @@ void Check(string kind, Func<byte[], byte[]> roundTrip)
     }
 }
 
-Check("requests", bytes => JsonSerializer.SerializeToUtf8Bytes(
-    JsonSerializer.Deserialize<Request>(bytes, Protocol.Json), Protocol.Json));
-Check("responses", bytes => JsonSerializer.SerializeToUtf8Bytes(Protocol.DecodeResponse(bytes), Protocol.Json));
+Check("requests", bytes => Protocol.Encode(Protocol.DecodeRequest(bytes)));
+Check("responses", bytes => Protocol.Encode(Protocol.DecodeResponse(bytes)));
 
-// A response that leaves out a field or has null where the protocol has none is refused.
+// Strings that need escapes, and numbers, written as JSON that reads back the same.
+var awkward = new FormulaEdited(new WordEquationFormula("q\"b\\s/n\nr\rt\tc\u0001\u001f eé 公式 𝑥", 10.5));
+var written = Protocol.Encode(new Response(7, awkward));
+using (var parsed = JsonDocument.Parse(written))
+{
+    var omml = parsed.RootElement.GetProperty("body").GetProperty("formula").GetProperty("omml").GetString();
+    var back = (WordEquationFormula)((FormulaEdited)Protocol.DecodeResponse(written).Body).Formula;
+    var ok = omml == ((WordEquationFormula)awkward.Formula).Omml && back.Omml == omml && back.FontSizePt == 10.5;
+    if (!ok) failures++;
+    Console.WriteLine($"escapes: {(ok ? "ok" : Encoding.UTF8.GetString(written))}");
+}
+
+// A response that is not valid UTF-8 is refused.
+try
+{
+    Protocol.DecodeResponse([.. Encoding.UTF8.GetBytes("""{"id":3,"body":{"type":"error","code":"busy","message":"""), 0xC3, 0x28, .. Encoding.UTF8.GetBytes("\"}}")]);
+    failures++;
+    Console.WriteLine("accepted: invalid UTF-8");
+}
+catch (ProtocolException)
+{
+    Console.WriteLine("refused: invalid UTF-8");
+}
+
+// A response that leaves out a field, has null where the protocol has none, a wrong type, an unknown message or
+// malformed JSON is refused.
 foreach (var broken in new[]
 {
+    """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","omml":"x","fontSizePt":"12"}}}""",
+    """{"id":-4,"body":{"type":"cancelled"}}""",
+    """{"id":4.5,"body":{"type":"cancelled"}}""",
+    """{"id":4,"body":{"type":"error","code":"melted","message":"x"}}""",
+    """{"id":4,"body":{"type":"cancelled"}} x""",
+    """{"id":4,"id":5,"body":{"type":"cancelled"}}""",
+    """{"id":4,"body":{"type":"cancelled",}}""",
+    """{"id":4,"body":{"type":"error","code":"busy","message":"a\qb"}}""",
+    """{"id":4,"body":{"type":"welcome","protocol":2}}""",
     """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","fontSizePt":12.0}}}""",
     """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","omml":null,"fontSizePt":12.0}}}""",
     """{"id":4,"body":{"type":"formulaEdited","formula":null}}""",
@@ -58,9 +92,9 @@ foreach (var broken in new[]
         failures++;
         Console.WriteLine($"accepted: {broken}");
     }
-    catch (ProtocolException)
+    catch (ProtocolException error)
     {
-        Console.WriteLine($"refused: {broken}");
+        Console.WriteLine($"refused: {broken} ({error.Message})");
     }
 }
 

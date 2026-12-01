@@ -1,165 +1,22 @@
 // TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (Chrome DevTools Protocol
 // into its WebView2, input sent to the page only), the document read back through COM. Stops at the first failure.
-//   node hosts/windows/tests/Office/e2e.mjs <word|wps> [full|inserts|edge|source|file-undo|mathtype|convert|numbering]
+//   node hosts/windows/tests/Office/e2e.mjs <word|wps> <mode>
 // See README.md for what each mode checks and what has to be set up first.
-import { spawn, execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { mkdirSync, appendFileSync, openSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { openSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Page } from "./editor-page.mjs";
+import {
+  run, HOST, MODE, WPS, PORT, root, work, sleep, log, ps, word, state, eqs, popupList, press, menu, insertFormat,
+  selectEq, reopen, waitFor, page, setPage, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
+} from "./harness.mjs";
+import { types, places, paste } from "./level2.mjs";
+import { budgets } from "./budgets.mjs";
 
-const run = promisify(execFile);
-const HOST = process.argv[2] ?? "word";
-const MODE = process.argv[3] ?? "full";
-const WPS = HOST === "wps";
-const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert", "numbering"];
+const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert", "numbering", "types", "places", "paste", "budgets"];
 if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
-}
-// WPS Writer's Ribbon buttons and menus by their order on the tab, and each menu's items by their order in it (none of
-// them has a UI Automation name); items are named as in Word ("Word 公式" reads "WPS 公式" there)
-const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3, "编号公式": 5, "插入引用": 6, "更新编号": 7 };
-const WPS_MENUS = {
-  "插入为": [4, "Word 公式", "MathType"],
-  "编号": [8, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "插入章分隔符", "插入节分隔符"],
-  "转换": [9, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
-  "LaTeX": [10, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
-};
-const PORT = 9341;
-const kit = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(kit, "..", "..", "..", "..");
-const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(4, 15);
-const work = path.join(root, "target", "office-tests", `${HOST}-${MODE}-${stamp}`);
-mkdirSync(work, { recursive: true });
-const doc = path.join(work, "test.docx");
-const logFile = path.join(work, "e2e.log");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const log = (...a) => { const line = `${new Date().toTimeString().slice(0, 8)} ${a.join(" ")}`; console.log(line); appendFileSync(logFile, line + "\n"); };
-const b64 = (s) => "b64:" + Buffer.from(String(s), "utf8").toString("base64");
-
-async function ps(script, args, timeout = 90000) {
-  const { stdout } = await run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(kit, script), ...args], { timeout, encoding: "utf8" });
-  return stdout.trim();
-}
-// an action of document.ps1 on the test document
-function word(action, opts = {}) {
-  const args = ["-Action", action, "-Path", doc];
-  for (const [k, v] of Object.entries(opts)) args.push(`-${k}`, typeof v === "number" ? String(v) : b64(v));
-  if (WPS) args.push("-Wps");
-  return ps("document.ps1", args);
-}
-const state = async () => JSON.parse(await word(WPS ? "xstate" : "state"));
-const eqs = async () => (await state()).equations.map((e) => ({ text: e.text.normalize("NFKC"), display: e.display, size: e.size }));
-const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process", WPS ? "wps" : "WINWORD", ...(press ? ["-Press", b64(press)] : [])])) || "[]");
-// a TexType Ribbon button
-async function press(button) {
-  if (!WPS) return ps("ribbon.ps1", ["-Name", b64(button)]);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPS_BUTTONS[button])]);
-  if (!/bosa_sdm/.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
-  return result;
-}
-// a TexType Ribbon menu: with an item, clicks it; without, its label (Word only: WPS's label cannot be read)
-async function menu(prefix, item) {
-  if (!WPS) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : [])]);
-  if (!item) return null;
-  const [nth, ...items] = WPS_MENUS[prefix];
-  const down = items.indexOf(item) + 1;
-  if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
-  if (!/menu item/.test(result)) throw new Error(`the menu item was not chosen: ${result}`);
-  return result;
-}
-// the insert format (Word: until the menu's label shows it; WPS: a moment for the setting to be saved)
-async function insertFormat(item) {
-  log(await menu("插入为", item));
-  if (WPS) return sleep(1500);
-  await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
-}
-// selects equation n (document order): Word selects it; WPS gets the caret inside it (equation positions are not
-// readable out of process, so the places of the full run's two equations are used)
-async function selectEq(n) {
-  if (!WPS) return word("select-omath", { Index: n });
-  const e = await eqs();
-  return e[n - 1].display ? word("caret-at", { Index: 2, Offset: 1 }) : word("caret-at", { Index: 1, Offset: 15 });
-}
-
-// closes the document and opens it again (WPS: closing the last document ends the add-in's connection)
-async function reopen() {
-  log(await word("reopen"));
-  await sleep(1500);
-  if (WPS) { log(await word("connect")); await sleep(1500); }
-}
-
-async function waitFor(what, test, timeout = 20000) {
-  const t0 = Date.now();
-  for (;;) {
-    const v = await test().catch(() => undefined);
-    if (v) return v;
-    if (Date.now() - t0 > timeout) throw new Error(`timed out: ${what}`);
-    await sleep(300);
-  }
-}
-
-let app = null;
-let page = null;
-async function popups() {
-  const list = await popupList();
-  if (list.length) log("POP-UP", JSON.stringify(list));
-  return list;
-}
-function check(cond, message) { if (!cond) throw new Error(`check failed: ${message}`); log("ok", message); }
-
-// Opens the editor with a Ribbon button; returns the formula shown in it.
-async function openEditor(button) {
-  log(await press(button));
-  try {
-    await waitFor("editor shown", async () => (await page.openFormula()) !== "null" && (await page.eval("!!document.querySelector('math-field')")));
-  } catch (error) {
-    await popups();
-    throw error;
-  }
-  await sleep(700);
-  return page.value();
-}
-async function finish(re) {
-  check(await page.button(re), `pressed ${re}`);
-  try {
-    await waitFor("editor closed", async () => (await page.openFormula()) === "null");
-  } catch (error) {
-    log("toast", JSON.stringify(await page.eval("document.querySelector('[role=status]')?.textContent ?? null")));
-    throw error;
-  }
-  await sleep(1200);
-  if ((await popups()).length) throw new Error("a message box appeared");
-}
-const INSERT = "/^(完成并插入|更新公式|Insert|Update)$/";
-const CANCEL = "/^(取消|Cancel)$/";
-
-// Writes with the editor, then checks one Undo (the document exactly as before) and one Redo (exactly as after).
-async function undoableCase(snapshot, name, button, typed, place, expected, end = false) {
-  if (place) log(await place());
-  const before = await snapshot();
-  await openEditor(button);
-  if (end) await page.end();
-  if (typeof typed === "function") await typed(); else await page.type(typed);
-  log(`${name}: editor value`, await page.value());
-  await finish(INSERT);
-  const after = await snapshot();
-  log(`${name}: after`, after);
-  if (!(after !== before && expected(JSON.parse(after), JSON.parse(before))) && !WPS) {
-    // the characters of the paragraphs that changed, for the diagnosis
-    const [a, b] = [JSON.parse(after).p, JSON.parse(before).p];
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) log(await word("chars", { Index: i + 1 }));
-  }
-  check(after !== before && expected(JSON.parse(after), JSON.parse(before)), `${name}: written as expected`);
-  log(await word("undo"));
-  const undone = await snapshot();
-  if (undone !== before) log(`${name}: before`, before, "undone", undone);
-  check(undone === before, `${name}: one undo restores the document exactly`);
-  log(await word("redo"));
-  check((await snapshot()) === after, `${name}: redo restores it`);
 }
 
 // ---------- the modes ----------
@@ -647,6 +504,9 @@ async function numbering() {
   const same = (actual, expected, what) => check(JSON.stringify(actual) === JSON.stringify(expected), `${what}: ${JSON.stringify(actual)}`);
 
   await format("Word 公式");
+  // a new document takes the number format chosen last
+  log(await menu("编号", "(1.1)"));
+  await sleep(1500);
   log(await word("set-text", { Name: "Intro.\nChapter one\nBody one.\nChapter two\nBody two." }));
   log(await word("heading", { Index: 2, Where: "1" }));
   log(await word("heading", { Index: 4, Where: "1" }));
@@ -841,6 +701,15 @@ async function numbering() {
   log(await press("更新编号"));
   await sleep(2500);
   same(await numbers(), upTo4, "and no chapter is counted for it");
+  // a numbered equation at the end of a heading that has its break goes after the break: no second break, so the
+  // chapters after it keep their numbers
+  log(await word("caret-end-of", { Name: "Chapter three" }));
+  r = await numbered("at the end of a heading with its break", "s");
+  const withS = ["word:1.1", "word:1.2", "word:1.3", "word:2.1", "word:3.1", "word:3.2", "word:4.1"];
+  same(r.n, withS, "the new equation is (3.1) and chapter four stays 4");
+  log(await press("更新编号"));
+  await sleep(2500);
+  same(await numbers(), withS, "and updating counts no extra chapter");
 
   log(await word("save"));
   const saved = await numbers();
@@ -868,6 +737,7 @@ async function numbering() {
 }
 
 // ---------- the run ----------
+let app = null;
 let failed = null;
 try {
   log("work folder", work);
@@ -882,7 +752,7 @@ try {
   log("app pid", app.pid);
   const target = await waitFor("editor page on the debug port", async () =>
     (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page" && /editor\.html/.test(t.url)), 40000);
-  page = new Page(target);
+  setPage(new Page(target));
   await page.open();
   // the toolbar, made from the command catalogue: nine tabs, the common tab's 45 templates
   const toolbar = await waitFor("toolbar drawn", async () => {
@@ -907,8 +777,10 @@ try {
   // WPS does not connect a newly registered add-in by itself
   if (WPS) { log(await word("connect")); await sleep(1500); }
   log("document", JSON.stringify(await state()));
+  // every mode starts inserting Word equations: the app keeps the format chosen last, also by a run cut short
+  if (WPS || !(await menu("插入为")).endsWith("Word 公式")) await insertFormat("Word 公式");
 
-  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert, numbering }[MODE]();
+  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert, numbering, types, places, paste, budgets }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);
@@ -930,9 +802,13 @@ try {
   // the document stays in the work folder as last saved; the host is closed either way, after its message boxes
   // (the add-in's error, Word's "a dialog is open") are closed with their one button
   try {
+    // (the add-in's own dialogs, as the reference dialog, with their Cancel)
+    for (let i = 0; i < 3 && (await popupList("取消")).length; i++) await sleep(700);
     for (let i = 0; i < 3 && (await popupList("确定")).length; i++) await sleep(700);
   } catch (error) { log("message boxes:", error.message); }
-  try { log(await word("quit")); } catch (error) { log("quit:", error.message); }
+  // KEEP_OPEN=1 leaves the host and the document open after a failure, for a look at it
+  if (failed && process.env.KEEP_OPEN) log("the host stays open (KEEP_OPEN)");
+  else try { log(await word("quit")); } catch (error) { log("quit:", error.message); }
   if (WPS) {
     // a normal exit (WM_CLOSE to its main window) instead of dying with this run
     try {

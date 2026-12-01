@@ -13,7 +13,7 @@ namespace TexType.Word;
 /// paragraph (a Word equation's is centred, a MathType object's has MathType's display layout), and the caret moves
 /// to the paragraph after it. With the caret inside a Word equation, the new content joins that equation at the caret
 /// (always as a Word equation), and the joined equation is selected. A numbered equation is a display equation in the
-/// document's number format (after the equation the caret is in, never joined): the chapter breaks it needs are placed
+/// document's number format (after the equation the caret is in, never joined; at a heading's end after its break): the chapter breaks it needs are placed
 /// and every number of the document is updated, in the same undo entry, as MathType does after Insert Number.
 /// </summary>
 internal sealed class NewEquation : IEquationEdit
@@ -91,6 +91,7 @@ internal sealed class NewEquation : IEquationEdit
                 ComObjects.Release(around);
                 around = null;
             }
+            if (numbering is not null) EquationBreaks.SkipFollowing(caret);
             var number = numbering is { InsertFormat: EquationFormat.WordEquation }
                 ? new EquationNumbering(numbering.Series, numbering.Format)
                 : null;
@@ -137,9 +138,10 @@ internal sealed class NewEquation : IEquationEdit
                     // before the written equation (at the document's start, after a heading) drags the range's start
                     // along (Word 16), so the range is set back to the equation, which ends where it ended.
                     var length = written.End - written.Start;
-                    EquationBreaks.Ensure(document, numbering.Format, numbering.Series);
+                    var placed = EquationBreaks.Ensure(document, numbering.Format, numbering.Series);
                     written.Start = written.End - length;
-                    NumberUpdate.Numbers(document);
+                    // the numbers after the new one (to the end when a break was placed: chapters after it moved on)
+                    NumberUpdate.From(document, Math.Min(placed ?? int.MaxValue, written.Start), numbering.Series, toEnd: placed is not null);
                 });
         }
         finally

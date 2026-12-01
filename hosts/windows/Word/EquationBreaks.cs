@@ -37,13 +37,22 @@ internal static class EquationBreaks
 
     /// <summary>
     /// Places the breaks <paramref name="format"/> needs that are missing, and gives a break MathType placed the reset of
-    /// the Word-equation series it lacks; inside the caller's undo record. Returns how many breaks were placed.
+    /// the Word-equation series it lacks; inside the caller's undo record. Returns where the first change was made (the
+    /// numbers from there to the end may change), or null when nothing changed.
     /// </summary>
-    public static int Ensure(Document document, NumberFormat format, string series)
+    public static int? Ensure(Document document, NumberFormat format, string series)
     {
-        if (!DocumentNumbering.UsesChapter(format)) return 0;
+        if (!DocumentNumbering.UsesChapter(format)) return null;
         var breaks = Breaks(document, series);
-        var missing = Missing(document, breaks, DocumentNumbering.UsesSection(format));
+        var sections = DocumentNumbering.UsesSection(format);
+        var missing = FieldSearch.Usable(document)
+            ? Missing(breaks.Select(found => found.Start).ToHashSet(),
+                FieldSearch.Headings(document, WdOutlineLevel.wdOutlineLevel1).Select(h => (h.Start, h.End, h.Before, Chapter: true))
+                    .Concat(sections
+                        ? FieldSearch.Headings(document, WdOutlineLevel.wdOutlineLevel2).Select(h => (h.Start, h.End, h.Before, Chapter: false))
+                        : [])
+                    .OrderBy(h => h.Start).ToList())
+            : Missing(document, breaks, sections);
         // After every break without a field of the Word-equation series (MathType's own break, or one made when the
         // document's Word equations counted in another series, such as Word's caption label in another language): the
         // reset ours have, restarting; Retarget then sets it as the format needs.
@@ -52,9 +61,14 @@ internal static class EquationBreaks
         // everything from the end backwards: earlier positions stay where they were read
         var inserts = missing.Select(item => (item.Position, Write: (Action)(() => Insert(document, item.Position, item.Kind, series))))
             .Concat(resets.Select(end => (Position: end, Write: (Action)(() => AddSeriesReset(document, end, series)))));
-        foreach (var insert in inserts.OrderByDescending(insert => insert.Position).ToList()) insert.Write();
-        if (resets.Count > 0) Retarget(document, format);
-        return missing.Count;
+        var ordered = inserts.OrderByDescending(insert => insert.Position).ToList();
+        foreach (var insert in ordered) insert.Write();
+        if (resets.Count > 0)
+        {
+            Retarget(document, format);
+            return 0;
+        }
+        return ordered.Count > 0 ? ordered[ordered.Count - 1].Position : null;
     }
 
     private static void AddSeriesReset(Document document, int end, string series)
@@ -74,38 +88,168 @@ internal static class EquationBreaks
     // A paragraph holding a break (MathType's or ours): where it starts, where MathType's field in it ends, and whether a
     // field of the Word-equation series is in it.
 
-    // One pass over the main text's fields; a field's code is read only when it is a MACROBUTTON (most fields are numbers,
-    // and reading every code made this pass take most of an update: Word 16, measured).
     private static List<(int Start, int AfterMacro, bool HasSeries)> Breaks(Document document, string series)
     {
         var found = new List<(int Start, int AfterMacro, bool HasSeries)>();
+        EachBreak(document, code =>
+        {
+            var paragraph = RangeQueries.ParagraphOf(code);
+            try { found.Add((paragraph.Start, code.End + 1, DocumentNumbering.SeriesNames(paragraph).Contains(series))); }
+            finally { ComObjects.Release(paragraph); }
+        });
+        return found;
+    }
+
+    /// <summary>The Word-equation series the first break that restarts one restarts, or null.</summary>
+    public static string? Series(Document document)
+    {
+        if (!FieldSearch.Usable(document))
+        {
+            string? found = null;
+            EachBreak(document, code =>
+            {
+                if (found is not null) return;
+                var paragraph = RangeQueries.ParagraphOf(code);
+                try { found = DocumentNumbering.SeriesNames(paragraph).FirstOrDefault(); }
+                finally { ComObjects.Release(paragraph); }
+            });
+            return found;
+        }
+        // Word: break by break with Find, up to the first that restarts one (usually the first)
         var content = document.Content;
-        var fields = content.Fields;
         try
         {
-            foreach (Field field in fields)
+            var from = content.Start;
+            while (FieldSearch.Next(content, from, content.End, Macro) is { } paragraph)
             {
-                Range? code = null;
                 try
                 {
-                    if (field.Type != WdFieldType.wdFieldMacroButton) continue;
-                    code = field.Code;
-                    if (!(code.Text ?? string.Empty).Contains(Macro)) continue;
-                    var paragraph = RangeQueries.ParagraphOf(code);
-                    try { found.Add((paragraph.Start, code.End + 1, DocumentNumbering.SeriesNames(paragraph).Contains(series))); }
-                    finally { ComObjects.Release(paragraph); }
+                    if (DocumentNumbering.SeriesNames(paragraph).FirstOrDefault() is { } series) return series;
+                    from = paragraph.End;
                 }
                 finally
                 {
-                    ComObjects.Release(code);
-                    ComObjects.Release(field);
+                    ComObjects.Release(paragraph);
                 }
+            }
+            return null;
+        }
+        finally
+        {
+            ComObjects.Release(content);
+        }
+    }
+
+    // The code of every break's MACROBUTTON in the main text, in order. In Word the paragraphs whose field codes name the
+    // macro, found with Find (a thesis: 8 breaks among 1,585 fields in 0.17 s out of process, measured); in WPS one pass
+    // over the fields, a code read only for a MACROBUTTON (reading every code made the pass take most of an update).
+    private static void EachBreak(Document document, Action<Range> visit)
+    {
+        var content = document.Content;
+        try
+        {
+            if (FieldSearch.Usable(document))
+            {
+                foreach (var paragraph in FieldSearch.ParagraphsWith(content, content.Start, content.End, Macro))
+                {
+                    var fields = FieldSearch.Local(paragraph);
+                    try
+                    {
+                        foreach (Field field in fields)
+                            VisitBreak(field, visit);
+                    }
+                    finally
+                    {
+                        ComObjects.Release(fields);
+                        ComObjects.Release(paragraph);
+                    }
+                }
+                return;
+            }
+            var all = content.Fields;
+            try
+            {
+                foreach (Field field in all)
+                    VisitBreak(field, visit);
+            }
+            finally
+            {
+                ComObjects.Release(all);
             }
         }
         finally
         {
-            ComObjects.Release(fields);
             ComObjects.Release(content);
+        }
+    }
+
+    private static void VisitBreak(Field field, Action<Range> visit)
+    {
+        Range? code = null;
+        try
+        {
+            if (field.Type != WdFieldType.wdFieldMacroButton) return;
+            code = field.Code;
+            if ((code.Text ?? string.Empty).Contains(Macro)) visit(code);
+        }
+        finally
+        {
+            ComObjects.Release(code);
+            ComObjects.Release(field);
+        }
+    }
+
+    /// <summary>
+    /// A numbered equation at the end of a paragraph that breaks follow (a heading's break is the paragraph after it) goes
+    /// after the breaks: the start of the paragraph after them. Written before them, it would push the heading's break
+    /// away from the heading, a second break would be placed and the first would count as a chapter of its own. Unchanged
+    /// when no paragraph follows the breaks.
+    /// </summary>
+    public static void SkipFollowing(Range caret)
+    {
+        var paragraph = RangeQueries.ParagraphOf(caret);
+        var probe = caret.Duplicate;
+        try
+        {
+            if (caret.Start != paragraph.End - 1) return;
+            var storyLength = paragraph.StoryLength;
+            var position = paragraph.End;
+            while (position < storyLength)
+            {
+                probe.SetRange(position, position);
+                var next = RangeQueries.ParagraphOf(probe);
+                try
+                {
+                    if (!IsBreak(next)) break;
+                    position = next.End;
+                }
+                finally
+                {
+                    ComObjects.Release(next);
+                }
+            }
+            if (position > paragraph.End && position < storyLength) caret.SetRange(position, position);
+        }
+        finally
+        {
+            ComObjects.Release(probe);
+            ComObjects.Release(paragraph);
+        }
+    }
+
+    // Whether the paragraph holds a break (a paragraph has few fields: listed in both hosts).
+    private static bool IsBreak(Range paragraph)
+    {
+        var found = false;
+        var fields = paragraph.Fields;
+        try
+        {
+            foreach (Field field in fields)
+                VisitBreak(field, _ => found = true);
+        }
+        finally
+        {
+            ComObjects.Release(fields);
         }
         return found;
     }
@@ -122,37 +266,12 @@ internal static class EquationBreaks
     /// chapter break when the format numbers by chapter, at a section break when it numbers by section (MTEqn \r and
     /// the Word-series \r 0); elsewhere they go on (\c). Nothing else of a break changes.
     /// </summary>
-    public static void Retarget(Document document, NumberFormat format)
-    {
-        var content = document.Content;
-        var fields = content.Fields;
-        try
+    public static void Retarget(Document document, NumberFormat format) =>
+        EachBreak(document, code =>
         {
-            foreach (Field field in fields)
-            {
-                Range? code = null;
-                try
-                {
-                    if (field.Type != WdFieldType.wdFieldMacroButton) continue;
-                    code = field.Code;
-                    var text = code.Text ?? string.Empty;
-                    if (!text.Contains(Macro)) continue;
-                    var restart = text.Contains("MTChap") ? DocumentNumbering.UsesChapter(format) : DocumentNumbering.UsesSection(format);
-                    RetargetParagraph(code, restart);
-                }
-                finally
-                {
-                    ComObjects.Release(code);
-                    ComObjects.Release(field);
-                }
-            }
-        }
-        finally
-        {
-            ComObjects.Release(fields);
-            ComObjects.Release(content);
-        }
-    }
+            var restart = (code.Text ?? string.Empty).Contains("MTChap") ? DocumentNumbering.UsesChapter(format) : DocumentNumbering.UsesSection(format);
+            RetargetParagraph(code, restart);
+        });
 
     // The break's MTEqn field and the Word-series field after it: restarting (\r) or going on (\c).
     private static void RetargetParagraph(Range breakCode, bool restart)
@@ -187,6 +306,44 @@ internal static class EquationBreaks
             ComObjects.Release(fields);
             ComObjects.Release(paragraph);
         }
+    }
+
+    // The same rules as below over the headings Find gave (Word): each heading's start, end, the start of the paragraph
+    // before it, and whether it is a chapter (outline level 1) or a section (level 2) heading; in order.
+    private static List<(int Position, Kind Kind)> Missing(HashSet<int> breaks, List<(int Start, int End, int Before, bool Chapter)> headings)
+    {
+        var missing = new List<(int, Kind)>();
+        var firstChapter = headings.FindIndex(h => h.Chapter);
+        var firstChapterStart = firstChapter < 0 ? int.MaxValue : headings[firstChapter].Start;
+        if (!breaks.Any(start => start <= firstChapterStart)) missing.Add((0, Kind.Start));
+        var used = new HashSet<int>();
+        bool HasBreak((int Start, int End, int Before, bool Chapter) heading)
+        {
+            // the paragraph after the heading starts at its end
+            foreach (var near in new[] { heading.End, heading.Start, heading.Before })
+            {
+                if (!breaks.Contains(near) || !used.Add(near)) continue;
+                return true;
+            }
+            return false;
+        }
+        var sectionSeen = false;
+        for (var index = 0; index < headings.Count; index++)
+        {
+            var heading = headings[index];
+            if (heading.Chapter)
+            {
+                sectionSeen = false;
+                if (index == firstChapter) used.Add(heading.Start);
+                else if (!HasBreak(heading)) missing.Add((heading.End, Kind.Chapter));
+            }
+            else
+            {
+                if (sectionSeen && !HasBreak(heading)) missing.Add((heading.End, Kind.Section));
+                sectionSeen = true;
+            }
+        }
+        return missing;
     }
 
     private static List<(int Position, Kind Kind)> Missing(Document document, List<(int Start, int AfterMacro, bool HasSeries)> found, bool sections)

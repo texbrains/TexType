@@ -19,11 +19,17 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $AE = [Windows.Automation.AutomationElement]
 $TS = [Windows.Automation.TreeScope]
 $tabName = 'TexType'
+# the time of a click (Unix milliseconds), printed as "at <ms>" for the timed runs
+function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 if (-not $Wps) {
+  # Word's document window (class OpusApp): the process's "main window" may be a tooltip (a link's, in a table of contents)
   $p = Get-Process -Name WINWORD | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
   if (-not $p) { throw 'no Word window' }
-  $main = $AE::FromHandle($p.MainWindowHandle)
+  $opus = $AE::RootElement.FindFirst($TS::Children, (New-Object Windows.Automation.AndCondition(
+    (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)),
+    (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'OpusApp')))))
+  $main = if ($opus) { $opus } else { $AE::FromHandle($p.MainWindowHandle) }
   $tabCond = New-Object Windows.Automation.AndCondition(
     (New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)),
     (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $tabName)))
@@ -33,10 +39,17 @@ if (-not $Wps) {
   Start-Sleep -Milliseconds 600
   if ($Menu) {
     # the menu itself: the element of that label that opens (a group may carry the same label)
+    # three tries: elements that vanish while they are searched (a tooltip, the Ribbon redrawn after a command) make
+    # the search fail or are skipped, and the next try looks again
     $found = $null
-    foreach ($e in $main.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
-      $expand = $null
-      if ($e.Current.Name.StartsWith($Menu) -and $e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) { $found = $e; break }
+    $expandable = New-Object Windows.Automation.PropertyCondition($AE::IsExpandCollapsePatternAvailableProperty, $true)
+    for ($try = 1; $try -le 3 -and -not $found; $try++) {
+      $all = @()
+      try { $all = @($main.FindAll($TS::Descendants, $expandable)) } catch { }
+      foreach ($e in $all) {
+        try { if ($e.Current.Name.StartsWith($Menu)) { $found = $e; break } } catch { }
+      }
+      if (-not $found) { Start-Sleep -Milliseconds 700 }
     }
     if (-not $found) { throw ('menu not found: ' + $Menu) }
     if (-not $Item) { return $found.Current.Name }
@@ -49,10 +62,12 @@ if (-not $Wps) {
       $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Item)
       $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
       foreach ($w in $roots) {
-        foreach ($hit in $w.FindAll($TS::Descendants, $itemCond)) {
+        # a window that closes while it is searched (a tooltip, the Ribbon redrawn) is skipped; the next try looks again
+        $hits = try { @($w.FindAll($TS::Descendants, $itemCond)) } catch [Windows.Automation.ElementNotAvailableException] { @() }
+        foreach ($hit in $hits) {
           $pattern = $null
-          if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $pattern.Toggle(); return 'toggled menu item ' + $Item }
-          if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); return 'invoked menu item ' + $Item }
+          if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Toggle(); return 'toggled menu item ' + $Item + ' at ' + $at }
+          if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Invoke(); return 'invoked menu item ' + $Item + ' at ' + $at }
         }
       }
       Start-Sleep -Milliseconds 700
@@ -64,8 +79,9 @@ if (-not $Wps) {
     (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
   $b = $main.FindFirst($TS::Descendants, $cond)
   if (-not $b) { throw ('button not found: ' + $Name) }
+  $at = Now-Ms
   $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-  return 'invoked'
+  return 'invoked at ' + $at
 }
 
 Add-Type @'
@@ -137,25 +153,33 @@ for ($depth = 0; $depth -lt 12; $depth++) {
 $pt = New-Object Win+POINT; $pt.X = $screen.X; $pt.Y = $screen.Y
 [void][Win]::ScreenToClient($h, [ref]$pt)
 $lparam = [IntPtr](($pt.Y -shl 16) -bor ($pt.X -band 0xFFFF))
-[void][Win]::PostMessage($h, 0x0200, [IntPtr]0, $lparam)   # WM_MOUSEMOVE
-Start-Sleep -Milliseconds 40
-[void][Win]::PostMessage($h, 0x0201, [IntPtr]1, $lparam)   # WM_LBUTTONDOWN
-Start-Sleep -Milliseconds 80
-[void][Win]::PostMessage($h, 0x0202, [IntPtr]0, $lparam)   # WM_LBUTTONUP
-$clicked = 'clicked ' + [Win]::Cls($h) + ' at ' + $pt.X + ',' + $pt.Y
-if ($Down -le 0) { return $clicked }
+function Click {
+  [void][Win]::PostMessage($h, 0x0200, [IntPtr]0, $lparam)   # WM_MOUSEMOVE
+  Start-Sleep -Milliseconds 40
+  [void][Win]::PostMessage($h, 0x0201, [IntPtr]1, $lparam)   # WM_LBUTTONDOWN
+  Start-Sleep -Milliseconds 80
+  $script:at = Now-Ms
+  [void][Win]::PostMessage($h, 0x0202, [IntPtr]0, $lparam)   # WM_LBUTTONUP
+}
+$clicked = 'clicked ' + [Win]::Cls($h) + ' (' + $pt.X + ',' + $pt.Y + ')'
+if ($Down -le 0) { Click; return $clicked + ' at ' + $at }
 
-# the open menu: a new top-level popup window of WPS
+# the open menu: a new top-level popup window of WPS; three tries, as a menu clicked while the add-in redraws the
+# Ribbon (after a command or a setting) does not open
 $popup = [IntPtr]::Zero
-for ($i = 0; $i -lt 20 -and $popup -eq [IntPtr]::Zero; $i++) {
-  Start-Sleep -Milliseconds 150
-  [void][Win]::EnumWindows({ param($w, $l)
-    $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($w, [ref]$p)
-    if ($pids -contains $p -and [Win]::IsWindowVisible($w) -and [Win]::Cls($w) -eq 'Qt5QWindowPopupSaveBits') { $script:popup = $w; return $false }
-    return $true }, [IntPtr]::Zero)
+for ($try = 1; $try -le 3 -and $popup -eq [IntPtr]::Zero; $try++) {
+  Click
+  for ($i = 0; $i -lt 20 -and $popup -eq [IntPtr]::Zero; $i++) {
+    Start-Sleep -Milliseconds 150
+    [void][Win]::EnumWindows({ param($w, $l)
+      $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($w, [ref]$p)
+      if ($pids -contains $p -and [Win]::IsWindowVisible($w) -and [Win]::Cls($w) -eq 'Qt5QWindowPopupSaveBits') { $script:popup = $w; return $false }
+      return $true }, [IntPtr]::Zero)
+  }
 }
 if ($popup -eq [IntPtr]::Zero) { throw ($clicked + '; no menu opened') }
-Start-Sleep -Milliseconds 300
+# keys posted while the menu is still being laid out are lost (seen right after the add-in's dialog closed)
+Start-Sleep -Milliseconds 700
 function Key($vk, $extended) {
   $l = 1 -bor ([Win]::MapVirtualKey($vk, 0) -shl 16) -bor $(if ($extended) { 1 -shl 24 } else { 0 })
   [void][Win]::PostMessage($popup, 0x0100, [IntPtr]$vk, [IntPtr]$l)                  # WM_KEYDOWN
@@ -164,5 +188,6 @@ function Key($vk, $extended) {
   Start-Sleep -Milliseconds 120
 }
 for ($i = 0; $i -lt $Down; $i++) { Key 0x28 $true }   # Down
+$at = Now-Ms
 Key 0x0D $false                                       # Enter
-$clicked + '; menu item ' + $Down
+$clicked + '; menu item ' + $Down + ' at ' + $at

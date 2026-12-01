@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System;
 
 namespace TexType.Shared;
 
@@ -14,15 +14,22 @@ public sealed record SettingsView(EquationFormat InsertFormat, bool MathTypeDoub
     public static SettingsView From(UserSettings answer)
     {
         var settings = answer.Settings;
-        var format = settings.TryGetProperty("insertFormat", out var value)
-            ? JsonSerializer.Deserialize<EquationFormat>(value.GetRawText(), Protocol.Json)
-            : Default.InsertFormat;
-        var opensEditor = settings.TryGetProperty("mathtypeDoubleClickOpensEditor", out var flag)
-            ? flag.GetBoolean()
-            : Default.MathTypeDoubleClickOpensEditor;
-        var numberFormat = settings.TryGetProperty("numberFormat", out var number)
-            ? JsonSerializer.Deserialize<NumberFormat>(number.GetRawText(), Protocol.Json)
-            : Default.NumberFormat;
-        return new SettingsView(format, opensEditor, numberFormat);
+        try
+        {
+            var format = settings.TryGet("insertFormat", out var value)
+                ? MessageJson.EquationFormatOf(value, "insertFormat")
+                : Default.InsertFormat;
+            var opensEditor = settings.TryGet("mathtypeDoubleClickOpensEditor", out var flag)
+                ? flag as bool? ?? throw new FormatException("'mathtypeDoubleClickOpensEditor' is not true or false")
+                : Default.MathTypeDoubleClickOpensEditor;
+            var numberFormat = settings.TryGet("numberFormat", out var number)
+                ? MessageJson.NumberFormatOf(number, "numberFormat")
+                : Default.NumberFormat;
+            return new SettingsView(format, opensEditor, numberFormat);
+        }
+        catch (FormatException error)
+        {
+            throw new ProtocolException($"the app sent settings this add-in does not know: {error.Message}");
+        }
     }
 }

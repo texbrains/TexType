@@ -36,6 +36,10 @@ internal sealed class LatexParagraph(Range range, string text, double fontSizePt
         return new LatexSpan(range, around.Trim(' ', '\t', '\r', '\a', '\u000B').Length == 0);
     }
 
+    // Word's Find takes "^" as the start of a special character ("^{" is refused) and at most 255 characters: the
+    // text's start is searched for, with "^" doubled, and the whole text checked where it was found.
+    private const int FindLength = 120;
+
     private Range? Search(string text, int from)
     {
         var range = RangeQueries.At(Range, Math.Min(Math.Max(from, Range.Start), Range.End), Range.End);
@@ -43,12 +47,22 @@ internal sealed class LatexParagraph(Range range, string text, double fontSizePt
         try
         {
             find.ClearFormatting();
-            find.Text = text;
+            find.Text = text.Substring(0, Math.Min(text.Length, FindLength)).Replace("^", "^^");
             find.MatchCase = true;
             find.MatchWildcards = false;
             find.Forward = true;
             find.Wrap = WdFindWrap.wdFindStop;
-            if (find.Execute() && range.Start >= Range.Start && range.End <= Range.End) return range;
+            while (find.Execute() && range.Start >= Range.Start && range.End <= Range.End)
+            {
+                var whole = RangeQueries.At(Range, range.Start, Math.Min(range.Start + text.Length, Range.End));
+                if (whole.Text == text)
+                {
+                    ComObjects.Release(range);
+                    return whole;
+                }
+                ComObjects.Release(whole);
+                range.SetRange(range.End, Range.End);
+            }
             ComObjects.Release(range);
             return null;
         }

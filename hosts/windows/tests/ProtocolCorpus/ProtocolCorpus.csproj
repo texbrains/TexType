@@ -5,5 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Shared.csproj" />
+    <!-- the test's own JSON reader, independent of the add-ins' (Shared/MessageJson.cs); not shipped -->
+    <PackageReference Include="System.Text.Json" Version="10.0.15" />
   </ItemGroup>
 </Project>
