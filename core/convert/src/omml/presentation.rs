@@ -4,6 +4,9 @@
 //! run gets the size. On/off properties are written in PowerPoint's own form (`on` / `off`): its importer drops their
 //! numeric values (a radical's degree, an operator's empty limit and a matrix's placeholders reappear;
 //! measured with the earlier add-in, docs/SOURCES.md). The run language is the add-in's: it comes from the text where the equation goes.
+//! An aligned block (a matrix whose columns are right, left, right, left ...) is written as an equation array with an
+//! alignment mark at each column after the first: PowerPoint's importer drops a matrix's column justification (the
+//! columns came out centred, measured), and an equation array is how its own aligned equations are kept.
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -78,13 +81,159 @@ pub fn presentation_omml(omml: &str, size_pt: f64) -> Result<String, String> {
         return Err(format!("A PowerPoint equation cannot be {size_pt} pt."));
     }
     let size = (size_pt * 100.0).round() as i64;
-    let root = parse(omml)?;
+    let mut root = parse(omml)?;
     if root.name != "m:oMath" || root.attribute("xmlns:m") != Some(MATH) {
         return Err("A PowerPoint equation needs one m:oMath in the math namespace.".into());
     }
+    aligned_to_arrays(&mut root);
     let mut out = String::new();
     write(&root, size, true, &mut out)?;
     Ok(out)
+}
+
+// Every aligned block (m:m with right / left columns) as an m:eqArr: one m:e per row, its cells one after another,
+// each cell after the first opened by a run with an alignment mark (m:aln).
+fn aligned_to_arrays(element: &mut Element) {
+    for node in &mut element.children {
+        if let Node::Element(child) = node {
+            aligned_to_arrays(child);
+            if child.name == "m:m" && is_aligned(child) {
+                *child = equation_array(child);
+            }
+        }
+    }
+}
+
+fn is_aligned(matrix: &Element) -> bool {
+    let Some(columns) = matrix
+        .child("m:mPr")
+        .and_then(|properties| properties.child("m:mcs"))
+    else {
+        return false;
+    };
+    let mut justification = Vec::new();
+    for column in elements(columns).filter(|column| column.name == "m:mc") {
+        let Some(properties) = column.child("m:mcPr") else {
+            return false;
+        };
+        let count = properties
+            .child("m:count")
+            .and_then(|count| count.attribute("m:val"))
+            .and_then(|count| count.parse::<usize>().ok())
+            .unwrap_or(1);
+        let side = properties
+            .child("m:mcJc")
+            .and_then(|jc| jc.attribute("m:val"))
+            .unwrap_or("center");
+        justification.extend(std::iter::repeat_n(side, count));
+    }
+    justification.len() >= 2
+        && justification
+            .iter()
+            .enumerate()
+            .all(|(index, side)| *side == if index % 2 == 0 { "right" } else { "left" })
+}
+
+fn equation_array(matrix: &Element) -> Element {
+    let mut array = Element {
+        name: "m:eqArr".into(),
+        attributes: Vec::new(),
+        children: Vec::new(),
+    };
+    for row in elements(matrix).filter(|row| row.name == "m:mr") {
+        let mut line = Element {
+            name: "m:e".into(),
+            attributes: Vec::new(),
+            children: Vec::new(),
+        };
+        for (index, cell) in elements(row).filter(|cell| cell.name == "m:e").enumerate() {
+            let mut children: Vec<Node> = cell.children.iter().map(copy).collect();
+            // the mark on the cell's first run with text (PowerPoint drops an empty run, mark and all, measured)
+            if index > 0 && !mark_first_run(&mut children) {
+                line.children.push(Node::Element(alignment_mark()));
+            }
+            line.children.extend(children);
+        }
+        array.children.push(Node::Element(line));
+    }
+    array
+}
+
+// The alignment mark put into the first run of `nodes` that has text (its math properties made if it has none); false
+// when there is no such run.
+fn mark_first_run(nodes: &mut [Node]) -> bool {
+    for node in nodes.iter_mut() {
+        let Node::Element(run) = node else { continue };
+        let has_text = run.name == "m:r"
+            && run.child("m:t").is_some_and(|text| {
+                text.children
+                    .iter()
+                    .any(|node| matches!(node, Node::Text(text) if !text.is_empty()))
+            });
+        if !has_text {
+            continue;
+        }
+        let mark = Node::Element(Element {
+            name: "m:aln".into(),
+            attributes: Vec::new(),
+            children: Vec::new(),
+        });
+        match run.children.iter_mut().find_map(|node| match node {
+            Node::Element(properties) if properties.name == "m:rPr" => Some(properties),
+            _ => None,
+        }) {
+            Some(properties) => properties.children.insert(0, mark),
+            None => run.children.insert(
+                0,
+                Node::Element(Element {
+                    name: "m:rPr".into(),
+                    attributes: Vec::new(),
+                    children: vec![mark],
+                }),
+            ),
+        }
+        return true;
+    }
+    false
+}
+
+// An empty run carrying the alignment mark.
+fn alignment_mark() -> Element {
+    let empty = |name: &str, attributes: Vec<(String, String)>, children: Vec<Node>| Element {
+        name: name.into(),
+        attributes,
+        children,
+    };
+    empty(
+        "m:r",
+        Vec::new(),
+        vec![
+            Node::Element(empty(
+                "m:rPr",
+                Vec::new(),
+                vec![Node::Element(empty("m:aln", Vec::new(), Vec::new()))],
+            )),
+            Node::Element(empty("m:t", Vec::new(), Vec::new())),
+        ],
+    )
+}
+
+fn elements(element: &Element) -> impl Iterator<Item = &Element> {
+    element.children.iter().filter_map(|node| match node {
+        Node::Element(element) => Some(element),
+        Node::Text(_) => None,
+    })
+}
+
+fn copy(node: &Node) -> Node {
+    match node {
+        Node::Text(text) => Node::Text(text.clone()),
+        Node::Element(element) => Node::Element(Element {
+            name: element.name.clone(),
+            attributes: element.attributes.clone(),
+            children: element.children.iter().map(copy).collect(),
+        }),
+    }
 }
 
 fn write(element: &Element, size: i64, root: bool, out: &mut String) -> Result<(), String> {
@@ -345,6 +494,28 @@ mod tests {
         let omml = math("<m:r><m:t>a&lt;b</m:t></m:r>");
         let out = presentation_omml(&omml, 18.0).unwrap();
         assert!(out.contains("<m:t>a&lt;b</m:t>"), "{out}");
+    }
+
+    #[test]
+    fn an_aligned_block_becomes_an_equation_array() {
+        let cell = |text: &str| format!("<m:e><m:r><m:t>{text}</m:t></m:r></m:e>");
+        let omml = math(&format!(
+            "<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val=\"1\"/><m:mcJc m:val=\"right\"/></m:mcPr></m:mc><m:mc><m:mcPr><m:count m:val=\"1\"/><m:mcJc m:val=\"left\"/></m:mcPr></m:mc></m:mcs></m:mPr><m:mr>{}{}</m:mr><m:mr>{}{}</m:mr></m:m>",
+            cell("a"), cell("=b"), cell("c"), cell("=d")
+        ));
+        let out = presentation_omml(&omml, 18.0).unwrap();
+        assert!(out.contains("<m:eqArr><m:e><m:r><a:rPr"), "{out}");
+        assert!(!out.contains("<m:m>"), "{out}");
+        // on the run of the second cell
+        assert!(out.contains("<m:r><m:rPr><m:aln/></m:rPr><a:rPr sz=\"1800\"><a:latin typeface=\"Cambria Math\"/></a:rPr><m:t>=b</m:t>"), "{out}");
+        assert_eq!(out.matches("<m:aln/>").count(), 2, "{out}");
+    }
+
+    #[test]
+    fn a_centred_matrix_stays_a_matrix() {
+        let omml = math("<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val=\"2\"/><m:mcJc m:val=\"center\"/></m:mcPr></m:mc></m:mcs></m:mPr><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr></m:m>");
+        let out = presentation_omml(&omml, 18.0).unwrap();
+        assert!(out.contains("<m:m>") && !out.contains("eqArr"), "{out}");
     }
 
     #[test]

@@ -89,6 +89,8 @@ public static class Texts
     public static string SkippedInGroups(int count) => Pick($"组合中的 {count} 个公式没有转换。", $"{count} formula(s) in groups were not converted.");
     public static string EquationSharesText => Pick("与文字同在一个文本框中的公式不能转为 MathType 公式（MathType 公式是独立的形状）。", "An equation sharing its text box with text cannot become a MathType equation (a MathType equation is a shape of its own).");
     public static string LatexSharesText => Pick("只有独占一个文本框的 LaTeX 才能转为 MathType 公式。", "Only LaTeX alone in its text box can become a MathType equation.");
+    public static string WpsEquationsNotLocated => Pick("无法确定这个文本框中公式的位置（WPS 的文字与其保存内容不一致）。", "The equations in this text box could not be located (WPS's text does not match its saved content).");
+    public static string WpsNotSelected => Pick("WPS 没有选中公式要替换的文字，未写入。", "WPS did not select the text the equation replaces; nothing was written.");
     public static string LatexStayedMath => Pick("LaTeX 代码仍在公式中。", "The LaTeX code is still inside an equation.");
     public static string AnimationsNotCopied => Pick("PowerPoint 没有复制公式的全部动画，公式保持原样。", "PowerPoint did not copy every animation of the formula; it was left as it is.");
     public static string LinkedMathType => Pick("链接的 MathType 公式不能编辑。", "A linked MathType equation cannot be edited.");
@@ -105,6 +107,7 @@ public static class Texts
     public static string ConvertedCount(int count) => Pick($"已转换 {count} 个公式。", $"{count} equation(s) converted.");
     public static string BatchTakenBack => Pick("WPS 撤回了整个命令，文档没有改动。", "WPS took the whole command back; the document is unchanged.");
     public static string BatchStopped => Pick("一个公式无法恢复原样，已停止，其余公式没有处理（撤销可还原全部）。", "A formula could not be put back as it was, so the rest were not processed (Undo restores everything).");
+    public static string Times(int count) => Pick($"（{count} 个）", $" ({count} times)");
     public static string NotConverted(int count) => Pick($"{count} 个公式没有转换：", $"{count} equation(s) not converted:");
     public static string NumberDocumentQuestion => Pick("为全文所有行间公式编号？", "Number every display equation of the document?");
     public static string NoNumberedEquations => Pick("文档中没有带编号的公式。", "The document has no numbered equation.");

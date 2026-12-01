@@ -198,6 +198,8 @@ internal sealed class SlideFormulas : IDisposable
     {
         if (shape.HasTable == MsoTriState.msoTrue)
         {
+            // WPS Presentation's table cells hold no equation TexType writes
+            if (OfficeHost.IsWps) yield break;
             var table = shape.Table;
             int rows = table.Rows.Count, columns = table.Columns.Count;
             for (var row = 1; row <= rows; row++)

@@ -44,8 +44,10 @@ public sealed class HostFeedback(Func<IntPtr> window, Action<string>? status)
             if (none is not null && converted == 0) Tell(none);
             return;
         }
-        var lines = failures.Take(10).Select(reason => "• " + reason);
-        var more = failures.Count > 10 ? "\n…" : string.Empty;
+        // the same reason once, with how many it holds for
+        var reasons = failures.GroupBy(reason => reason).ToList();
+        var lines = reasons.Take(10).Select(group => "• " + group.Key + (group.Count() > 1 ? Texts.Times(group.Count()) : string.Empty));
+        var more = reasons.Count > 10 ? "\n…" : string.Empty;
         var text = Texts.ConvertedCount(converted) + "\n" + Texts.NotConverted(failures.Count) + "\n" + string.Join("\n", lines) + more;
         MessageBox.Show(Owner(), text, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }

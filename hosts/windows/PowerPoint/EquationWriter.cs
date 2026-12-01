@@ -33,6 +33,11 @@ internal static class EquationWriter
     public static void IntoText(Application application, Shape shape, int start, int length, string omml, double sizePt,
         bool display, string? zone)
     {
+        if (OfficeHost.IsWps)
+        {
+            IntoTextInWps(application, shape, start, length, omml, sizePt, display && zone is null, zone);
+            return;
+        }
         var frame = shape.TextFrame;
         TextRange? text = null;
         try
@@ -95,6 +100,55 @@ internal static class EquationWriter
         finally
         {
             ComObjects.Release(text);
+            ComObjects.Release(frame);
+        }
+    }
+
+    // WPS (WpsEquations): no joiners (WPS keeps the spaces next to a pasted equation); a display equation's breaks one
+    // at a time (WPS turns only the last CR of an assigned string into a paragraph break); the size set on the pasted
+    // equation (WPS drops the package's run sizes when it pastes into an empty text); the paste proved by WPS's saved text.
+    private static void IntoTextInWps(Application application, Shape shape, int start, int length, string omml, double sizePt,
+        bool display, string? zone)
+    {
+        var frame = shape.TextFrame;
+        try
+        {
+            var original = Text(frame);
+            if (start < 1 || length < 0 || start - 1 + length > original.Length) throw new InvalidOperationException(Texts.EquationChanged);
+            var paragraph = EquationPackage.Paragraph(omml, sizePt, display, zone, Language(shape, start, length));
+            var continuesList = false;
+            if (display)
+            {
+                var before = start > 1 && original[start - 2] != '\r';
+                var after = start - 1 + length < original.Length && original[start - 1 + length] != '\r';
+                var text = frame.TextRange;
+                try { continuesList = after && BulletVisible(text, start); }
+                finally { ComObjects.Release(text); }
+                if (before)
+                {
+                    Assign(frame, start, length, "\r");
+                    start++;
+                    length = 0;
+                }
+                if (after)
+                {
+                    Assign(frame, start, length, "\r");
+                    length = 0;
+                }
+            }
+            Views.Show(application, shape);
+            (int Start, int Length) pasted;
+            using (Clipboard.Preserve()) pasted = WpsEquations.Paste(application, shape, start, length, paragraph);
+            if (!HasMath(shape, pasted.Start, pasted.Length)) throw new InvalidOperationException(Texts.NoPresentationEquation);
+            var range = frame.TextRange.Characters(pasted.Start, pasted.Length);
+            try { if (Math.Abs(range.Font.Size - sizePt) > 0.01) range.Font.Size = (float)sizePt; }
+            catch (COMException) { /* the equation keeps WPS's size */ }
+            finally { ComObjects.Release(range); }
+            if (display) Center(frame, pasted.Start, pasted.Length, continuesList);
+            Caret(frame, pasted.Start + pasted.Length);
+        }
+        finally
+        {
             ComObjects.Release(frame);
         }
     }
@@ -225,6 +279,12 @@ internal static class EquationWriter
     /// <summary>Whether characters of the shape's text hold an equation (PowerPoint's math zones).</summary>
     public static bool HasMath(Shape shape, int start, int length)
     {
+        if (OfficeHost.IsWps)
+        {
+            foreach (var zone in WpsEquations.Zones(shape))
+                if (zone.Start < start + Math.Max(1, length) && zone.Start + zone.Length > start) return true;
+            return false;
+        }
         TextFrame2? frame = null;
         TextRange2? text = null, range = null, zones = null;
         try

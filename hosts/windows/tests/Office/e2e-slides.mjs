@@ -5,11 +5,15 @@ import { spawn } from "node:child_process";
 import { openSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Page } from "./editor-page.mjs";
+import { TYPES } from "./formulas.mjs";
+import { setLatex } from "./level2.mjs";
 import {
   run, MODE, PORT, root, work, doc, sleep, log, ps, b64, menu, insertFormat, waitFor, page, setPage, popups, check, same,
   openEditor, finish, INSERT, CANCEL, popupList,
 } from "./harness.mjs";
 
+// the deck a mode starts with (slides.ps1 newdeck -Text); none: two text boxes and a table
+const DECKS = { places: "places", budgets: `formulas:${process.env.SLIDES ?? 30}x10` };
 const slides = (action, opts = {}, timeout = 90000) => {
   const args = ["-Action", action, "-Path", doc];
   for (const [k, v] of Object.entries(opts)) args.push(`-${k}`, typeof v === "number" ? String(v) : b64(v));
@@ -180,6 +184,112 @@ async function convert() {
   check(texts.some((t) => /^Sum \$a\+b\$ ?here\.$/.test(t)) && texts.some((t) => /^\$\$\s*c\s*\$\$$/.test(t)), `every formula is LaTeX text again: ${JSON.stringify(texts)}`);
 }
 
+// Every formula type inline and display, as PowerPoint equations and as MathType objects: each written without a caret
+// (its own box or object) and read back by the editor as written (or as the host writes it). ONLY=<regex> runs the
+// matching cases.
+async function types() {
+  const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
+  const canonical = (latex) => (latex ?? "")
+    .replace(/\\left|\\right|\\limits/g, "").replace(/\\mathrm\{d\}/g, "d").replace(/\\[,;:!]/g, "")
+    .replace(/([_^])\{([A-Za-z0-9])\}/g, "$1$2")
+    .replace(/(\\[a-zA-Z]+) +(?=[a-zA-Z])/g, "$1\u0000").replace(/\s+/g, "").replace(/\u0000/g, " ");
+  const different = [];
+  let expected = { equations: 0, objects: 0 };
+  try {
+    for (const [format, key] of [["PowerPoint 公式", "equations"], ["MathType", "objects"]]) {
+      await insertFormat(format);
+      for (const [name, latex, reads = {}] of TYPES) {
+        const readsAs = reads[key === "equations" ? "word" : "mathtype"];
+        for (const [kind, button] of [["inline", "行内公式"], ["display", "行间公式"]]) {
+          const label = `${format} ${name} ${kind}`;
+          if (only && !only.test(label)) continue;
+          log(await slides("no-selection"));
+          check((await openEditor(button)) === "", `${label}: the editor opens empty`);
+          await setLatex(latex);
+          await sleep(300);
+          const value = await page.value();
+          await finish(INSERT);
+          expected = { ...expected, [key]: expected[key] + 1 };
+          const totals = JSON.parse(await slides("totals"));
+          check(totals.equations === expected.equations && totals.objects === expected.objects,
+            `${label}: written (${totals.equations} equations, ${totals.objects} objects)`);
+          log(await slides("select-last"));
+          const back = await openEditor("编辑公式");
+          await finish(CANCEL);
+          if (canonical(back) === canonical(readsAs ?? value)) check(true, `${label}: reads back: ${back}`);
+          else { log(`DIFFERENT ${label}: written ${value} read ${back}`); different.push(`${label}: ${value} -> ${back}`); }
+        }
+      }
+    }
+  } finally {
+    await insertFormat("PowerPoint 公式");
+  }
+  check(different.length === 0, `every formula reads back as written${different.length ? `; not: ${different.join(" | ")}` : ""}`);
+}
+
+// Each kind in a title placeholder and in a bulleted list item of a content placeholder (a display one splits the item:
+// the text after it goes on without a bullet of its own), as PowerPoint equations and as MathType objects; one Undo and
+// one Redo each. A formula in a group is left by a conversion and the summary says so.
+async function places() {
+  const bulletOf = async (n) => JSON.parse(await slides("bullets", { Index: n }));
+  await undoable("title, inline", "行内公式", () => slides("caret", { Index: 1, Offset: 5 }), "a", async () => {
+    same(await paragraphs(1), ["Title[a]|"], "an inline equation in the title placeholder");
+  });
+  await undoable("list item, display", "行间公式", () => slides("caret", { Index: 2, Offset: 5 }), "b", async () => {
+    same((await paragraphs(2)).map((p) => p.split("|")[0]), ["First", "[b]", " item", "Second item"], "the display equation splits the list item");
+    same(await bulletOf(2), [true, false, false, true], "no bullet on the equation and on the text it split off");
+  });
+  await insertFormat("MathType");
+  try {
+    await undoable("MathType with the caret in a placeholder", "行内公式", () => slides("caret", { Index: 1, Offset: 2 }), "c", async () => {
+      same((await state()).objects.length, 1, "a MathType object, its own shape");
+      same(await paragraphs(1), ["Title[a]|"], "the placeholder's text untouched");
+    });
+  } finally {
+    await insertFormat("PowerPoint 公式");
+  }
+  // a formula in a group: the conversion leaves it and says so
+  log(await slides("set-text", { Index: 3, Text: "$$d$$" }));
+  log(await slides("no-selection"));
+  const before = JSON.parse(await slides("totals"));
+  log(await menu("LaTeX", "全部 LaTeX 转公式"));
+  await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+  await sleep(2500);
+  const shown = await popupList("确定");
+  log("message box", JSON.stringify(shown));
+  same(JSON.parse(await slides("totals")), before, "the LaTeX in the group is left");
+}
+
+// The commands timed on a large deck (SLIDES x 10 formulas, half alone in a box, half in running text): the whole
+// presentation's LaTeX to PowerPoint equations, to MathType (the ones alone in a box), back to PowerPoint equations, to
+// LaTeX; each from the confirmation to the summary, against its budget (about twice the time measured on the
+// development PC).
+async function budgets() {
+  // 300 formulas (30 slides); measured on 100 (10 slides): 17, 17, 14 and 2 s
+  const BUDGETS = { latex: 110000, mathtype: 110000, equations: 90000, back: 20000 };
+  const timed = async (name, menuName, item, expect) => {
+    log(await slides("no-selection"));
+    log(await menu(menuName, item));
+    await waitFor("confirmation", async () => (await popupList("确定")).length > 0);
+    const t0 = Date.now();
+    // done: the counts as expected, or a summary shown (which holds PowerPoint)
+    const totals = await waitFor(`${name} done`, async () => {
+      const shown = await popupList("确定");
+      if (shown.length) log("summary", JSON.stringify(shown));
+      const t = JSON.parse(await slides("totals"));
+      return expect(t) ? t : null;
+    }, 600000, 1000);
+    const ms = Date.now() - t0;
+    log(`TIME ${name}: ${ms} ms (budget ${BUDGETS[name]}) ${JSON.stringify(totals)}`);
+    check(ms <= BUDGETS[name], `${name} within its budget: ${ms} ms`);
+  };
+  const formulas = Number(DECKS.budgets.split(":")[1].split("x")[0]) * 10;
+  await timed("latex", "LaTeX", "全部 LaTeX 转公式", (t) => t.equations === formulas && t.latex === 0);
+  await timed("mathtype", "转换", "全部转为 MathType", (t) => t.objects === formulas / 2);
+  await timed("equations", "转换", "全部转为 PowerPoint 公式", (t) => t.objects === 0 && t.equations === formulas);
+  await timed("back", "LaTeX", "全部公式转 LaTeX", (t) => t.equations === 0 && t.latex === formulas);
+}
+
 // ---------- the run ----------
 let app = null;
 let failed = null;
@@ -205,12 +315,12 @@ try {
   await waitFor("PowerPoint started and the test deck made", async () => {
     const seen = await popupList("否");
     if (seen.length) log("start prompt", JSON.stringify(seen));
-    return slides("newdeck");
+    return slides("newdeck", DECKS[MODE] ? { Text: DECKS[MODE] } : {});
   }, 60000, 1500).then(log);
   await sleep(2000);
   // every mode starts inserting PowerPoint equations: the app keeps the format chosen last
   if (!(await menu("插入为")).endsWith("PowerPoint 公式")) await insertFormat("PowerPoint 公式");
-  await { full, mathtype, convert }[MODE]();
+  await { full, mathtype, convert, types, places, budgets }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);

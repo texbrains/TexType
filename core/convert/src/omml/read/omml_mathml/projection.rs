@@ -883,7 +883,9 @@ impl<'a> Projector<'a> {
     }
 
     // Office's CreateEqArrRow: '&' alternates between an alignment mark and an
-    // alignment group, counted across the runs of one equation.
+    // alignment group, counted across the runs of one equation. A run with an
+    // alignment mark in its properties (m:aln, as PowerPoint stores the point
+    // where its equation arrays align) counts as one '&' before its text.
     fn equation_array_row(&mut self, array: NodeId, equation: NodeId) -> Vec<NodeId> {
         let s = self.s;
         let mut nodes = Vec::new();
@@ -892,11 +894,14 @@ impl<'a> Projector<'a> {
         let script = self.values(array_properties, "scr");
         let style = self.values(array_properties, "sty");
         for child in s.elements(equation) {
-            let all_text: String = s
+            let mut all_text: String = s
                 .elements_named(child, M, "t")
                 .into_iter()
                 .map(|t| s.value(t))
                 .collect();
+            if s.is(child, M, "r") && self.switch(self.last(Some(child), "rPr"), "aln") == 1 {
+                all_text.insert(0, '&');
+            }
             if s.is(child, M, "r") {
                 let normal = self.normal(child);
                 let colors = self.run_colors(Some(child));

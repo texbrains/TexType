@@ -157,6 +157,10 @@ A narrower scope wins over a wider one.
   MTSec), the hidden chapter / section breaks (MACROBUTTON MTEditEquationSection2 in the character style
   MTEquationSection), ZEqnNum bookmarks, and the document properties MTEquationNumber2 and MTEqnNumsOnRight. A Word
   equation's number is Word's own numbered form whose chapter and section are MathType's counters (requirement A13).
+  Two limits come from Word itself: a reference made with Word's own Cross-reference dialog to a Word equation's
+  number shows the whole equation, as the number is inside the equation (TexType's Insert Reference shows the number
+  alone); and Word's Insert Caption numbers without the chapter, as its "include chapter number" reads only
+  list-numbered headings.
 - Insertion (Windows): the object is packed into a Word or PowerPoint package and inserted from there, so no
   MathType program is needed. Both products do this today: VisualTeX `MathTypeWordOpenXml.cs` (Word) and a staged
   presentation in `PowerPointFormulaService.MathType.cs` (PowerPoint); LaTeXSnipper `MathTypeWordPackage.cs` and
@@ -165,6 +169,21 @@ A narrower scope wins over a wider one.
   MathType open it instead while MathType is installed; without MathType, TexType's editor always opens.
 - MathType objects are inserted on Windows only. They cannot be inserted on the Mac. On the Mac, MathType equations
   in a document are only displayed, with the bundled fonts; they are not read, edited or converted there.
+
+## Presentations
+
+- A PowerPoint equation goes into text (the caret's text box, placeholder or table cell) or, without a caret, into a
+  new text box. The app writes it in PowerPoint's form (`core/convert` `omml::presentation_omml`: DrawingML run
+  properties, an aligned block as an equation array with alignment marks); the add-in packs it into PowerPoint's own
+  clipboard package and pastes it. A table cell takes an equation only as typed text, so it gets PowerPoint's linear
+  format of it, built up by PowerPoint's own commands (colours and run fonts are lost there).
+- A MathType object is always a shape of its own: a text box holds only text and PowerPoint equations. It is made in
+  a windowless staging presentation as package markup and copied in; an edit or a conversion replaces a shape in its
+  place, keeping what belongs to it (stacking order, animations, actions, tags, connectors).
+- Equations are read back from a saved copy of the presentation (the object model exports none).
+- WPS Presentation has no math zones and no paste of PowerPoint's clipboard package: its equations are located by
+  matching its saved text to its live text, and written by pasting its own copy of one imported into a windowless
+  scratch presentation. Its table cells take no equation.
 
 ## Commands
 

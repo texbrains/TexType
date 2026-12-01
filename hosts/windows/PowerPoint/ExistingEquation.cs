@@ -55,7 +55,8 @@ internal sealed class ExistingEquation : IEquationEdit
             TextHost? host;
             try { host = TextHost.Of(slide, shape); }
             finally { ComObjects.Release(slide); }
-            if (host is null) return null;
+            // WPS Presentation's table cells hold no equation TexType writes
+            if (host is null || host.Value.IsCell && OfficeHost.IsWps) return null;
             int? caret = null, selected = null;
             if (selection.Type == PpSelectionType.ppSelectionText)
             {
@@ -122,6 +123,8 @@ internal sealed class ExistingEquation : IEquationEdit
     /// <summary>The text's equations as PowerPoint's math zones: (start, length) of each, in order.</summary>
     public static (int Start, int Length)[] Zones(Shape shape)
     {
+        // WPS has no math zones: its equations are located in its saved text
+        if (OfficeHost.IsWps) return shape.Parent is Slide ? WpsEquations.Zones(shape) : [];
         TextFrame2? frame = null;
         TextRange2? text = null, all = null;
         try

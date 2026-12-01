@@ -117,11 +117,12 @@ $top = [IntPtr]::Zero
   $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($h, [ref]$p)
   if ($pids -contains $p -and [Win]::IsWindowVisible($h) -and [Win]::Cls($h) -eq 'OpusApp') { $script:top = $h; return $false }
   return $true }, [IntPtr]::Zero)
-if ($top -eq [IntPtr]::Zero) { throw 'no visible WPS Writer window' }
+if ($top -eq [IntPtr]::Zero) { throw 'no visible WPS window' }
 
-# The Ribbon is a Qt widget tree inside its host child window (bosa_sdm_...); its tabs are KRbTabButton buttons.
+# The Ribbon is a Qt widget tree inside its host child window (Writer: bosa_sdm_...; a presentation: the main window
+# itself); its tabs are KRbTabButton buttons.
 $ribbonHost = [Win]::Children($top) | Where-Object { [Win]::Cls($_) -like 'bosa_sdm*' } | Select-Object -First 1
-if (-not $ribbonHost) { throw 'no WPS Ribbon window' }
+if (-not $ribbonHost) { $ribbonHost = $top }
 $tabCond = New-Object Windows.Automation.AndCondition(
   (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KRbTabButton')),
   (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $tabName)))

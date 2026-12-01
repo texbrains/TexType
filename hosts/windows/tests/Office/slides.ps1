@@ -1,7 +1,9 @@
 # The test presentation of a PowerPoint run, through PowerPoint's COM objects (no global input). ASCII only; strings
 # may be passed as b64:<utf-8>.
 #   slides.ps1 -Action launch                    starts PowerPoint (it loads the add-in); prints its process id
-#   slides.ps1 -Action newdeck -Path <pptx>     makes the test deck in the running PowerPoint
+#   slides.ps1 -Action newdeck -Path <pptx> [-Text places|formulas:<n>x<m>]   makes the test deck in the running
+#                                                PowerPoint (places: placeholders and a group; formulas: n slides of m
+#                                                text boxes with LaTeX)
 #   slides.ps1 -Action caret -Path <pptx> -Index <shape> -Offset <k>          the caret after k characters of a shape
 #   slides.ps1 -Action select-text -Path <pptx> -Index <shape> -Offset <k> -Length <n>
 #   slides.ps1 -Action select-shape -Path <pptx> -Index <shape>
@@ -61,6 +63,31 @@ switch ($Action) {
     if (Test-Path $Path) { Remove-Item $Path }
     $app = Get-App
     $deck = $app.Presentations.Add(-1)
+    if ($Text -eq 'places') {
+      # a title and content slide (its body a bulleted list) and a group of two text boxes
+      $slide = $deck.Slides.Add(1, 2)  # ppLayoutText
+      $slide.Shapes.Item(1).TextFrame.TextRange.Text = 'Title'
+      $slide.Shapes.Item(2).TextFrame.TextRange.Text = "First item`rSecond item"
+      $g1 = $slide.Shapes.AddTextbox(1, 40, 420, 200, 40); $g1.TextFrame.TextRange.Text = 'In a group'
+      $g2 = $slide.Shapes.AddTextbox(1, 300, 420, 200, 40); $g2.TextFrame.TextRange.Text = 'Also grouped'
+      [void]$slide.Shapes.Range([object[]]@($g1.Name, $g2.Name)).Group()
+      $deck.SaveAs($Path)
+      return ('deck ' + $deck.Name + ' (places)')
+    }
+    if ($Text -like 'formulas:*') {
+      # n slides of m text boxes, each holding one LaTeX formula alone and one in running text
+      $n, $m = $Text.Substring(9).Split('x') | ForEach-Object { [int]$_ }
+      for ($s = 1; $s -le $n; $s++) {
+        $slide = $deck.Slides.Add($s, 12)
+        for ($k = 0; $k -lt $m; $k++) {
+          $box = $slide.Shapes.AddTextbox(1, 20 + ($k % 2) * 460, 20 + [math]::Floor($k / 2) * 50, 440, 40)
+          $box.TextFrame.TextRange.Text = $(if ($k % 2 -eq 0) { '$$\frac{a_' + $k + '}{b}+\sqrt{x}$$' } else { 'Let $x_' + $k + '^2+1$ be.' })
+          $box.TextFrame.TextRange.Font.Size = 18
+        }
+      }
+      $deck.SaveAs($Path)
+      return ('deck ' + $deck.Name + ' (' + $n + ' slides of ' + $m + ' formulas)')
+    }
     $slide = $deck.Slides.Add(1, 12)  # blank
     $box = $slide.Shapes.AddTextbox(1, 40, 40, 600, 60)
     $box.TextFrame.TextRange.Text = 'Before after.'
@@ -107,6 +134,22 @@ switch ($Action) {
     $effects = @()
     foreach ($e in $deck.Slides.Item(1).TimeLine.MainSequence) { $s = $e.Shape; $effects += $(if ($s.Type -eq 7) { $s.OLEFormat.ProgID + ' at ' + [math]::Round($s.Left, 1) } else { 'type ' + $s.Type }) }
     ConvertTo-Json -Compress @($effects)
+  }
+  'bullets' {
+    # whether each paragraph of shape n shows its bullet
+    $deck = Get-Deck
+    # ($range: PowerShell's names ignore case, so $text would be the -Text parameter)
+    $range = (Get-Shape $deck $Index).TextFrame.TextRange
+    $shown = @()
+    for ($i = 1; $i -le $range.Paragraphs().Count; $i++) { $shown += ($range.Paragraphs($i, 1).ParagraphFormat.Bullet.Visible -eq -1) }
+    ConvertTo-Json -Compress @($shown)
+  }
+  'select-last' {
+    # the last shape of the slide (the newest)
+    $deck = Get-Deck; [void](Show-Slide $deck)
+    $shapes = $deck.Slides.Item(1).Shapes
+    $shapes.Item($shapes.Count).Select()
+    'selected shape ' + $shapes.Count
   }
   'select-object' {
     # the n-th embedded object of the slide
@@ -173,6 +216,27 @@ switch ($Action) {
       $objects += [pscustomobject]@{ progId = $ole.GetAttribute('progId'); x = [math]::Round([double]$off.GetAttribute('x') / 12700, 1); y = [math]::Round([double]$off.GetAttribute('y') / 12700, 1); w = [math]::Round([double]$ext.GetAttribute('cx') / 12700, 1); h = [math]::Round([double]$ext.GetAttribute('cy') / 12700, 1) }
     }
     ConvertTo-Json -Depth 8 -Compress ([pscustomobject]@{ shapes = $shapes; cells = $cells; objects = $objects })
+  }
+  'totals' {
+    # over every slide: equations, MathType objects, texts with LaTeX left (from a saved copy)
+    $deck = Get-Deck
+    $copy = Join-Path ([IO.Path]::GetTempPath()) ('slide-test-' + [guid]::NewGuid().ToString('N') + '.pptx')
+    $deck.SaveCopyAs($copy)
+    $equations = 0; $objects = 0; $latex = 0
+    try {
+      $zip = [IO.Compression.ZipFile]::OpenRead($copy)
+      try {
+        foreach ($entry in $zip.Entries | Where-Object { $_.FullName -match '^ppt/slides/slide\d+\.xml$' }) {
+          $reader = New-Object IO.StreamReader($entry.Open(), [Text.Encoding]::UTF8)
+          [xml]$x = $reader.ReadToEnd(); $reader.Close()
+          # (loop names unlike $M, $A: PowerShell's names ignore case)
+          foreach ($equation in $x.GetElementsByTagName('oMath', $M)) { if (Is-Shown $equation) { $equations++ } }
+          foreach ($frame in $x.GetElementsByTagName('graphicFrame', $PML)) { if ((Is-Shown $frame) -and $frame.GetElementsByTagName('oleObj', $PML).Count -gt 0) { $objects++ } }
+          foreach ($node in $x.GetElementsByTagName('t', $A)) { if ((Is-Shown $node) -and $node.InnerText.Contains('$')) { $latex++ } }
+        }
+      } finally { $zip.Dispose() }
+    } finally { Remove-Item $copy -ErrorAction SilentlyContinue }
+    ConvertTo-Json -Compress ([pscustomobject]@{ equations = $equations; objects = $objects; latex = $latex })
   }
   'snapshot' {
     $deck = Get-Deck
