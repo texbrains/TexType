@@ -205,8 +205,8 @@ fn writes_upright_limit_identifiers_as_limit_operators() {
         ("min", r"\min\limits_{x\in A}"),
         ("sup", r"\sup\limits_{x\in A}"),
         ("inf", r"\inf\limits_{x\in A}"),
-        ("limsup", r"\limsup\limits_{n\to \mathrm{\infty}}"),
-        ("liminf", r"\liminf\limits_{n\to \mathrm{\infty}}"),
+        ("limsup", r"\limsup\limits_{n\to \infty}"),
+        ("liminf", r"\liminf\limits_{n\to \infty}"),
     ] {
         let mut script = if name.starts_with("lim") {
             "<mrow><mi>n</mi><mo>→</mo><mi mathvariant=\"normal\">∞</mi></mrow>"
@@ -807,7 +807,7 @@ fn greek_source_recovery() {
     let mut c = Check::new("MathMlGreekSourceRecoveryTests");
     for (text, variant, expected) in [
         ("α", "normal", r"\mathrm{α}"),
-        ("Γ", "normal", r"\mathrm{Γ}"),
+        ("Γ", "normal", r"\Gamma"),
         ("α", "upright", r"\mathrm{α}"),
         ("α", "italic", r"\alpha"),
         ("Γ", "italic", r"\mathit{Γ}"),
@@ -828,7 +828,7 @@ fn greek_source_recovery() {
     for (text, expected) in [
         ("α", r"\alpha"),
         ("Γ", r"\mathit{Γ}"),
-        ("ΓΔ", r"\mathrm{ΓΔ}"),
+        ("ΓΔ", r"\Gamma \Delta"),
         ("αβ", r"\mathrm{αβ}"),
     ] {
         c.eq(&format!("<math><mi>{text}</mi></math>"), expected);

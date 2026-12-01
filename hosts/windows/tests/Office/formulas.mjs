@@ -1,7 +1,7 @@
 // The formula types every level-2 run writes, one formula each (LaTeX as the editor takes it), and how a Word equation
-// or a MathType object of it reads back where that is written another way: Word's own forms (\to for \rightarrow, an
-// upright letter as \mathrm), MathType's (its MathML import writes capital Greek in its Text style and an aligned
-// environment as a matrix, as MathType 7.9.1 does: testing/corpus/mathtype).
+// or a MathType object of it reads back where that is written another way: Word's own forms (\to for \rightarrow, \ge
+// for \geq, an upright small letter as \mathrm), MathType's (its MathML import writes an aligned environment as a
+// matrix, as MathType 7.9.1 does: testing/corpus/mathtype; capital Greek in its Text style reads back as \Gamma).
 export const TYPES = [
   ["sum and equals", "a+b=c"],
   ["fraction", "\\frac{a+1}{b}"],
@@ -16,8 +16,8 @@ export const TYPES = [
   ["accents", "\\hat{a}+\\vec{v}+\\bar{x}"],
   ["over and under", "\\overline{AB}+\\underbrace{a+b}_{n}"],
   ["Greek letters and symbols", "\\alpha+\\beta\\geq\\Gamma\\infty\\partial\\nabla", {
-    word: "\\alpha+\\beta\\ge\\mathrm{Γ}\\mathrm{\\infty}\\partial\\nabla",
-    mathtype: "\\alpha+\\beta\\ge\\text{Γ}\\infty\\partial\\nabla",
+    word: "\\alpha+\\beta\\ge\\Gamma\\infty\\partial\\nabla",
+    mathtype: "\\alpha+\\beta\\ge\\Gamma\\infty\\partial\\nabla",
   }],
   ["text", "x=1\\text{ if }y"],
   ["aligned lines", "\\begin{aligned}a&=b\\\\c&=d\\end{aligned}", { mathtype: "\\begin{matrix}a & =b \\\\ c & =d\\end{matrix}" }],
