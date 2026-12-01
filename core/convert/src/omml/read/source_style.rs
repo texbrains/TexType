@@ -39,6 +39,7 @@ pub(crate) fn word_equation_source_style(latex: &str) -> String {
     }
     let tokens = tokens(latex);
     let tokens = alphanumerics(&tokens);
+    let tokens = office_runs(&tokens);
     let tokens = matrices(&tokens);
     let tokens = scripts(&tokens);
     spacing(&tokens)
@@ -211,6 +212,63 @@ fn alphanumerics(tokens: &[String]) -> Vec<String> {
         index += 1;
     }
     output
+}
+
+/// What PowerPoint makes of an equation's runs, read back as written (owner 2026-12-01, docs/SOURCES.md): a symbol
+/// TeX has in one form only, stored in an italic run (PowerPoint keeps \infty in a run of the default style and \partial
+/// as its math italic letter), is itself: \mathit{\infty} -> \infty; and text PowerPoint splits into runs at its spaces
+/// is one text again: \text{ }\text{if}\text{ } -> \text{ if }.
+fn office_runs(tokens: &[String]) -> Vec<String> {
+    const ONE_FORM: [&str; 4] = ["\\infty", "\\partial", "\\nabla", "\\emptyset"];
+    let mut output: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        if tokens[index] == "\\mathit"
+            && index + 3 < tokens.len()
+            && tokens[index + 1] == "{"
+            && ONE_FORM.contains(&tokens[index + 2].as_str())
+            && tokens[index + 3] == "}"
+        {
+            output.push(tokens[index + 2].clone());
+            index += 4;
+            continue;
+        }
+        let open = skip_spaces(tokens, index + 1);
+        if let ("\\text", Some(end)) = (tokens[index].as_str(), text_group_end(tokens, index)) {
+            let inner = &tokens[open + 1..end];
+            // a plain text right after a plain text of the output joins it
+            let joins = tokens[open] == "{"
+                && !inner.iter().any(|token| token == "{" || token == "}")
+                && output.last().is_some_and(|last| last == "}")
+                && ends_with_plain_text(&output);
+            if joins {
+                output.pop();
+                output.extend_from_slice(inner);
+                output.push("}".to_string());
+            } else {
+                output.extend_from_slice(&tokens[index..=end]);
+            }
+            index = end + 1;
+            continue;
+        }
+        output.push(tokens[index].clone());
+        index += 1;
+    }
+    output
+}
+
+// Whether the output ends with a plain \text{...} (no braces inside).
+fn ends_with_plain_text(output: &[String]) -> bool {
+    let end = output.len() - 1;
+    output[..end]
+        .iter()
+        .rposition(|token| token == "{")
+        .is_some_and(|open| {
+            !output[open + 1..end].iter().any(|token| token == "}")
+                && open
+                    .checked_sub(1)
+                    .is_some_and(|command| output[command] == "\\text")
+        })
 }
 
 fn is_control_word(token: &str) -> bool {

@@ -197,6 +197,12 @@ mod tests {
             (r#"a_{ij}+x^{10}+e^{i\pi}"#, r#"a_{ij}+x^{10}+e^{i\pi}"#),
             (r#"\mathrm{H}_{2}\mathrm{O}"#, r#"\mathrm{H}_2\mathrm{O}"#),
             (r#"\text{a b} +1"#, r#"\text{a b}+1"#),
+            // as PowerPoint stores them: text split at its spaces, one-form symbols in italic runs
+            (r#"x=1\text{ }\text{if}\text{ }y"#, r#"x=1\text{ if }y"#),
+            (
+                r#"\Gamma \mathit{\infty}\mathit{\partial}\nabla"#,
+                r#"\Gamma\infty\partial\nabla"#,
+            ),
             (
                 r#"\begin{aligned}a&=b+c \\ &=d\end{aligned}"#,
                 r#"\begin{aligned}a&=b+c \\ &=d\end{aligned}"#,
@@ -258,6 +264,18 @@ mod tests {
         assert_eq!(
             latex("<m:r><m:rPr><m:scr m:val=\"double-struck\"/><m:sty m:val=\"p\"/></m:rPr><m:t>R</m:t></m:r>"),
             r"\mathbb{R}"
+        );
+        // An equation array aligned by alignment marks in its runs' properties, as PowerPoint stores one.
+        let aligned = |text: &str| format!("<m:r><m:rPr><m:aln/></m:rPr><m:t>{text}</m:t></m:r>");
+        assert_eq!(
+            latex(&format!(
+                "<m:eqArr><m:e>{}{}</m:e><m:e>{}{}</m:e></m:eqArr>",
+                run("a"),
+                aligned("=b"),
+                run("c"),
+                aligned("=d")
+            )),
+            r"\begin{aligned}a&=b \\ c&=d\end{aligned}"
         );
         // An upright apostrophe superscript, as the Mac editor wrote f'.
         for (primes, expected) in [

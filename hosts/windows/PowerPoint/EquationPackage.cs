@@ -59,6 +59,32 @@ internal static class EquationPackage
         return Zip(Parts(Paragraph(original, sizePt, display: false)));
     }
 
+    /// <summary>
+    /// The text paragraph of <see cref="New"/> or <see cref="Edit"/> alone (<paramref name="zone"/> null for a new
+    /// equation), declaring the namespaces it uses: WPS Presentation takes it in a slide file instead of the clipboard.
+    /// </summary>
+    public static string Paragraph(string omml, double sizePt, bool display, string? zone, string? language)
+    {
+        XElement paragraph;
+        if (zone is null)
+        {
+            paragraph = Paragraph(Zone(Equation(omml, language)), sizePt, display);
+        }
+        else
+        {
+            var original = XElement.Parse(zone, LoadOptions.PreserveWhitespace);
+            var equations = original.Descendants(XName.Get("oMath", M)).ToArray();
+            if (original.Name != XName.Get("m", A14) || equations.Length != 1)
+                throw new InvalidDataException("The edited math zone does not hold exactly one equation.");
+            equations[0].ReplaceWith(Equation(omml, language));
+            paragraph = Paragraph(original, sizePt, display: false);
+        }
+        paragraph.SetAttributeValue(XNamespace.Xmlns + "a", A);
+        paragraph.SetAttributeValue(XNamespace.Xmlns + "a14", A14);
+        paragraph.SetAttributeValue(XNamespace.Xmlns + "m", M);
+        return paragraph.ToString(SaveOptions.DisableFormatting);
+    }
+
     // The app's equation, with the runs' language.
     private static XElement Equation(string omml, string? language)
     {
@@ -142,7 +168,14 @@ internal static class EquationPackage
     private static string Rels(string kind, string target) =>
         $"<Relationships xmlns=\"{Relationships}\"><Relationship Id=\"rId1\" Type=\"{R}/{kind}\" Target=\"{target}\"/></Relationships>";
 
-    private static string Theme()
+    private static string Theme() =>
+        $"<a:clipboardTheme xmlns:a=\"{A}\">{ThemeElements()}<a:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/></a:clipboardTheme>";
+
+    /// <summary>The package's theme as a presentation's theme part (<see cref="WpsEquationSlide"/>).</summary>
+    internal static string PresentationTheme() =>
+        $"<a:theme xmlns:a=\"{A}\" name=\"Office\">{ThemeElements()}<a:objectDefaults/><a:extraClrSchemeLst/></a:theme>";
+
+    private static string ThemeElements()
     {
         var colors = string.Concat(new[]
         {
@@ -153,11 +186,11 @@ internal static class EquationPackage
         const string fill = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>";
         const string fonts = "<a:latin typeface=\"Cambria Math\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>";
         static string Three(string value) => string.Concat(Enumerable.Repeat(value, 3));
-        return $"<a:clipboardTheme xmlns:a=\"{A}\"><a:themeElements><a:clrScheme name=\"Office\">{colors}</a:clrScheme><a:fontScheme name=\"Office\"><a:majorFont>{fonts}</a:majorFont><a:minorFont>{fonts}</a:minorFont></a:fontScheme><a:fmtScheme name=\"Office\"><a:fillStyleLst>{Three(fill)}</a:fillStyleLst><a:lnStyleLst>{Three($"<a:ln w=\"12700\">{fill}<a:prstDash val=\"solid\"/></a:ln>")}</a:lnStyleLst><a:effectStyleLst>{Three("<a:effectStyle><a:effectLst/></a:effectStyle>")}</a:effectStyleLst><a:bgFillStyleLst>{Three(fill)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/></a:clipboardTheme>";
+        return $"<a:themeElements><a:clrScheme name=\"Office\">{colors}</a:clrScheme><a:fontScheme name=\"Office\"><a:majorFont>{fonts}</a:majorFont><a:minorFont>{fonts}</a:minorFont></a:fontScheme><a:fmtScheme name=\"Office\"><a:fillStyleLst>{Three(fill)}</a:fillStyleLst><a:lnStyleLst>{Three($"<a:ln w=\"12700\">{fill}<a:prstDash val=\"solid\"/></a:ln>")}</a:lnStyleLst><a:effectStyleLst>{Three("<a:effectStyle><a:effectLst/></a:effectStyle>")}</a:effectStyleLst><a:bgFillStyleLst>{Three(fill)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements>";
     }
 
     // A ZIP of stored entries with UTF-8 names, dated 1980-01-01, as PowerPoint's own package is.
-    private static byte[] Zip(IReadOnlyList<KeyValuePair<string, string>> entries)
+    internal static byte[] Zip(IReadOnlyList<KeyValuePair<string, string>> entries)
     {
         using var output = new MemoryStream();
         using var writer = new BinaryWriter(output);
