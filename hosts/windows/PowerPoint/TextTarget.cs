@@ -1,8 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
+using Microsoft.Office.Core;
 using Microsoft.Office.Interop.PowerPoint;
 using TexType.Shared;
 using Shape = Microsoft.Office.Interop.PowerPoint.Shape;
+using ShapeRange = Microsoft.Office.Interop.PowerPoint.ShapeRange;
 using TextRange = Microsoft.Office.Interop.PowerPoint.TextRange;
 
 namespace TexType.PowerPoint;
@@ -30,6 +32,8 @@ internal sealed record TextTarget(TextHost Host, int Start, int Length, string F
             shapes = selection.ShapeRange;
             if (shapes.Count != 1) return null;
             shape = shapes[1];
+            // WPS Presentation's table cells hold no equation TexType writes
+            if (OfficeHost.IsWps && shape.HasTable == MsoTriState.msoTrue) throw new InvalidOperationException(Texts.NoTableCellInWps);
             var slide = shape.Parent as Slide;
             if (slide is null) return null;
             TextHost? host;

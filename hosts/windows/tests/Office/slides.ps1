@@ -13,15 +13,43 @@
 #   slides.ps1 -Action state -Path <pptx>       the slide's shapes as JSON (from a saved copy: equations are read there)
 #   slides.ps1 -Action snapshot -Path <pptx>    the slide's saved XML without proofing marks (for exact comparisons)
 #   slides.ps1 -Action undo|redo|save|reopen|quit -Path <pptx>
+#   -Wps                                        the deck in WPS Presentation: found in the Running Object Table by its
+#                                                path; 'open' opens it there (and connects the add-in), 'quit' closes
+#                                                it (WPS keeps running); no undo / redo (WPS ignores them through COM);
+#                                                'newdeck' runs in PowerPoint
 param([string]$Action, [string]$Path, [int]$Index = 1, [int]$Offset = 0, [int]$Length = 0, [int]$Row = 1, [int]$Column = 1,
-  [string]$Text = '')
+  [string]$Text = '', [switch]$Wps)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 if ($Text -like 'b64:*') { $Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Text.Substring(4))) }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
+public static class Rot {
+  [DllImport("ole32.dll")] static extern int GetRunningObjectTable(int r, out IRunningObjectTable t);
+  [DllImport("ole32.dll")] static extern int CreateBindCtx(int r, out IBindCtx c);
+  public static object Find(string path) {
+    IRunningObjectTable rot; GetRunningObjectTable(0, out rot);
+    IEnumMoniker e; rot.EnumRunning(out e);
+    var m = new IMoniker[1];
+    while (e.Next(1, m, IntPtr.Zero) == 0) {
+      IBindCtx c; CreateBindCtx(0, out c);
+      string name; m[0].GetDisplayName(c, null, out name);
+      if (string.Equals(name, path, StringComparison.OrdinalIgnoreCase)) { object o; rot.GetObject(m[0], out o); return o; }
+    }
+    return null;
+  }
+}
+'@
+
 function Get-App { [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application') }
 function Get-Deck {
+  if ($Wps) {
+    # (never BindToMoniker: a file that is not open would be opened by it)
+    for ($try = 1; $try -le 5; $try++) { $d = [Rot]::Find($Path); if ($d) { return $d }; Start-Sleep -Milliseconds 500 }
+    throw ('not open in WPS: ' + $Path)
+  }
   $app = Get-App
   foreach ($open in $app.Presentations) { if ($open.FullName -eq $Path) { return $open } }
   throw ('not open: ' + $Path)
@@ -53,7 +81,25 @@ function Is-Shown($e) {
   return $true
 }
 
+# WPS: opens the deck in WPS Presentation and connects the add-in (WPS lists a newly registered add-in unconnected)
+function Open-InWps {
+  $exe = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\wpp.exe' -ErrorAction SilentlyContinue).'(default)'
+  if (-not $exe) { $exe = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\wpp.exe').'(default)' }
+  Start-Process -FilePath $exe -ArgumentList ('"' + $Path + '"')
+  $d = $null
+  for ($i = 0; $i -lt 120 -and -not $d; $i++) { Start-Sleep -Milliseconds 500; $d = [Rot]::Find($Path) }
+  if (-not $d) { throw ('WPS did not open ' + $Path) }
+  $progId = ''
+  foreach ($line in [IO.File]::ReadAllLines((Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path 'product.toml'))) {
+    if ($line -match '^powerpoint_addin_progid\s*=\s*"([^"]*)"') { $progId = $Matches[1] }
+  }
+  $c = $d.Application.COMAddIns.Item($progId)
+  if (-not $c.Connect) { $c.Connect = $true }
+  'opened in WPS ' + $d.Application.Version + ', add-in connected ' + $c.Connect
+}
+
 switch ($Action) {
+  'open' { if (-not $Wps) { throw 'open: WPS only' }; Open-InWps }
   'launch' {
     $exe = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\powerpnt.exe').'(default)'
     $proc = Start-Process -FilePath $exe -PassThru
@@ -268,10 +314,12 @@ switch ($Action) {
     }
     $slide.DocumentElement.OuterXml
   }
+  { $Wps -and $_ -in 'undo', 'redo' } { throw ($Action + ': WPS ignores it through COM') }
   'undo' { $deck = Get-Deck; [void](Show-Slide $deck); $deck.Application.CommandBars.ExecuteMso('Undo'); Start-Sleep -Milliseconds 400; 'undo' }
   'redo' { $deck = Get-Deck; [void](Show-Slide $deck); $deck.Application.CommandBars.ExecuteMso('Redo'); Start-Sleep -Milliseconds 400; 'redo' }
   'save' { (Get-Deck).Save(); 'saved' }
   'reopen' {
+    if ($Wps) { (Get-Deck).Close(); Start-Sleep -Milliseconds 1500; Open-InWps; return }
     $deck = Get-Deck; $app = $deck.Application
     $deck.Close()
     Start-Sleep -Milliseconds 500
@@ -279,6 +327,12 @@ switch ($Action) {
     'reopened ' + $again.Name
   }
   'quit' {
+    if ($Wps) {
+      $deck = [Rot]::Find($Path)
+      if (-not $deck) { 'the deck is not open in WPS'; return }
+      $deck.Saved = -1; $deck.Close()
+      'closed the deck in WPS'; return
+    }
     try { $app = Get-App } catch { 'PowerPoint is not running'; return }
     foreach ($open in @($app.Presentations)) { $open.Saved = -1; $open.Close() }
     $app.Quit()

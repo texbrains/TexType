@@ -1,4 +1,4 @@
-# Tests in real Word and WPS Writer
+# Tests in real Word, PowerPoint and WPS
 
 **Owns**
 
@@ -49,7 +49,15 @@ killed PowerPoint asks about its safe mode on the next start, which the run answ
 
 ```powershell
 node hosts/windows/tests/Office/e2e-slides.mjs powerpoint full
+node hosts/windows/tests/Office/e2e-slides.mjs wpp full
 ```
+
+WPS Presentation (`wpp`) runs the same modes on a deck made in PowerPoint and opened in WPS (closed at the end, WPS
+left running; its presentation process ends with its last deck, so a new build of the add-in loads on the next run).
+There a table cell is refused with TexType's message, a new box's equation has no size of its own (WPS writes none
+where the text has the box's own size), and Undo and Redo are not checked (WPS ignores them through COM). TexType must
+be ticked once in WPS Presentation's COM add-ins dialog (WPS keeps a newly found COM add-in off in each of its
+programs).
 
 | Mode | Checks |
 | --- | --- |
@@ -84,4 +92,8 @@ and sets it back to Word equations at its end.
   (`ribbon.ps1 -Wps -Nth <menu> -Down <item>`). The menu's label (the insert format) cannot be read. Closing the last
   document ends the add-in's connection: `reopen` connects it again. The add-in must be registered for WPS's
   bitness (`dev-register.ps1 -Platform x86` for a 32-bit WPS).
+- WPS Presentation: a deck's frame is wpp.exe's window inside WPS's main window, and the add-in runs in wpp.exe (its
+  message boxes are wpp's windows). The frame's Ribbon is missing from UI Automation's descendant search, so
+  `ribbon.ps1` walks the control view to find the tab and its buttons (`WPP_BUTTONS` and `WPP_MENUS` in
+  `harness.mjs`); the clicks are posted to the frame.
 - Word: quitting can ask about Document Recovery files; `word-recovery-keep.ps1` keeps them.

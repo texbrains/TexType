@@ -23,6 +23,14 @@ internal static class WpsEquations
 {
     private const int Attempts = 3;
 
+    /// <summary>The equations of a shape's text located in a saved copy the caller has (the text of <paramref name="host"/>).</summary>
+    public static (int Start, int Length)[] Zones(Shape shape, SlideXml.Snapshot copy, TextHost host)
+    {
+        var live = Live(shape);
+        if (!WpsMathText.MayContainMath(live)) return [];
+        return WpsMathText.Locate(copy.Text(host), live) ?? throw new InvalidOperationException(Texts.WpsEquationsNotLocated);
+    }
+
     /// <summary>The equations of a shape's text: (start, length) of each, in order.</summary>
     public static (int Start, int Length)[] Zones(Shape shape)
     {

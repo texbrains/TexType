@@ -86,6 +86,7 @@ public static class Texts
     public static string NoSlide => Pick("请先打开一个演示文稿并选中一张幻灯片。", "Open a presentation and select a slide first.");
     public static string ConvertPresentationQuestion => Pick("转换整个演示文稿中的所有公式？", "Convert every formula of the presentation?");
     public static string LatexPresentationQuestion => Pick("把整个演示文稿中的 LaTeX 代码转为公式？", "Turn all LaTeX code in the presentation into formulas?");
+    public static string LatexSkippedInGroups(int count) => Pick($"组合中有 {count} 处 LaTeX 代码没有转换。", $"LaTeX in {count} grouped shape(s) was not converted.");
     public static string SkippedInGroups(int count) => Pick($"组合中的 {count} 个公式没有转换。", $"{count} formula(s) in groups were not converted.");
     public static string EquationSharesText => Pick("与文字同在一个文本框中的公式不能转为 MathType 公式（MathType 公式是独立的形状）。", "An equation sharing its text box with text cannot become a MathType equation (a MathType equation is a shape of its own).");
     public static string LatexSharesText => Pick("只有独占一个文本框的 LaTeX 才能转为 MathType 公式。", "Only LaTeX alone in its text box can become a MathType equation.");

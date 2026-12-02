@@ -116,6 +116,8 @@ internal static class EquationWriter
             var original = Text(frame);
             if (start < 1 || length < 0 || start - 1 + length > original.Length) throw new InvalidOperationException(Texts.EquationChanged);
             var paragraph = EquationPackage.Paragraph(omml, sizePt, display, zone, Language(shape, start, length));
+            var check = WpsWriteCheck.Current;
+            check?.Writing(shape, original);
             var continuesList = false;
             if (display)
             {
@@ -139,9 +141,12 @@ internal static class EquationWriter
             Views.Show(application, shape);
             (int Start, int Length) pasted;
             using (Clipboard.Preserve()) pasted = WpsEquations.Paste(application, shape, start, length, paragraph);
-            if (!HasMath(shape, pasted.Start, pasted.Length)) throw new InvalidOperationException(Texts.NoPresentationEquation);
+            // (a batch proves its writes at its end)
+            if (check is not null) check.Added(shape);
+            else if (!HasMath(shape, pasted.Start, pasted.Length)) throw new InvalidOperationException(Texts.NoPresentationEquation);
             var range = frame.TextRange.Characters(pasted.Start, pasted.Length);
-            try { if (Math.Abs(range.Font.Size - sizePt) > 0.01) range.Font.Size = (float)sizePt; }
+            // (set even when WPS reports the size already: it reports the box's size for runs that have none)
+            try { range.Font.Size = (float)sizePt; }
             catch (COMException) { /* the equation keeps WPS's size */ }
             finally { ComObjects.Release(range); }
             if (display) Center(frame, pasted.Start, pasted.Length, continuesList);

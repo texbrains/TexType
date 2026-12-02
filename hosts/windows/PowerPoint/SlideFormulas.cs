@@ -46,8 +46,14 @@ internal sealed class SlideFormulas : IDisposable
     /// <summary>Formulas left because they are in groups.</summary>
     public int Grouped { get; private set; }
 
+    /// <summary>The texts in groups that may hold LaTeX (left by <see cref="TextsWithLatex"/>).</summary>
+    public int GroupedLatex { get; private set; }
+
     // each text read, as it was then (SlideXml.Fingerprint)
     private readonly Dictionary<TextHost, string> fingerprints = [];
+
+    /// <summary>The number of equations in each text read (WPS: the batch's proof of its writes counts from them).</summary>
+    public Dictionary<TextHost, int> EquationCounts { get; } = [];
 
     /// <summary>The texts read that have changed since (from a new saved copy): their formulas are left as they are.</summary>
     public HashSet<TextHost> Changed()
@@ -164,7 +170,11 @@ internal sealed class SlideFormulas : IDisposable
         using var copy = new SlideXml.Snapshot(Presentation);
         foreach (var (shape, slideId) in shapes)
         {
-            if (shape.Type == MsoShapeType.msoGroup) continue;
+            if (shape.Type == MsoShapeType.msoGroup)
+            {
+                GroupedLatex += GroupedLatexTexts(shape);
+                continue;
+            }
             foreach (var (host, textShape) in TextsOf(shape, slideId))
             {
                 try
@@ -174,7 +184,9 @@ internal sealed class SlideFormulas : IDisposable
                     ComObjects.Release(text);
                     if (value.IndexOf('$') < 0 && value.IndexOf('\\') < 0) continue;
                     var masked = value.ToCharArray();
-                    foreach (var (start, length) in ExistingEquation.Zones(textShape))
+                    var zones = ExistingEquation.Zones(textShape, copy, host);
+                    EquationCounts[host] = zones.Length;
+                    foreach (var (start, length) in zones)
                         for (var index = start - 1; index < start - 1 + length && index < masked.Length; index++) masked[index] = Mask;
                     // the selected characters only
                     if (characters is { } selected && selected.Host == host)
@@ -219,7 +231,8 @@ internal sealed class SlideFormulas : IDisposable
 
     private IEnumerable<FoundEquation> Equations(SlideXml.Snapshot copy, TextHost host, Shape shape)
     {
-        var zones = ExistingEquation.Zones(shape);
+        var zones = ExistingEquation.Zones(shape, copy, host);
+        EquationCounts[host] = zones.Length;
         if (zones.Length == 0) yield break;
         var text = copy.Text(host);
         fingerprints[host] = SlideXml.Fingerprint(text);
@@ -285,6 +298,37 @@ internal sealed class SlideFormulas : IDisposable
                 {
                     if (MathTypeShapes.IsMathType(item)) count++;
                     else if (item.HasTextFrame == MsoTriState.msoTrue) count += ExistingEquation.Zones(item).Length;
+                }
+                finally
+                {
+                    ComObjects.Release(item);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(items);
+        }
+        return count;
+    }
+
+    // The texts in a group that may hold LaTeX, counted (not converted).
+    private static int GroupedLatexTexts(Shape group)
+    {
+        var count = 0;
+        var items = group.GroupItems;
+        try
+        {
+            for (var index = 1; index <= items.Count; index++)
+            {
+                var item = items[index];
+                try
+                {
+                    if (item.HasTextFrame != MsoTriState.msoTrue) continue;
+                    var text = item.TextFrame.TextRange;
+                    var value = text.Text ?? string.Empty;
+                    ComObjects.Release(text);
+                    if (value.IndexOf('$') >= 0 || value.IndexOf('\\') >= 0) count++;
                 }
                 finally
                 {

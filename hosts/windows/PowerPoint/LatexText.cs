@@ -15,6 +15,9 @@ internal static class LatexText
 {
     public static void Replace(Shape shape, int start, int length, string code)
     {
+        // (a WPS batch proves its writes at its end)
+        var check = WpsWriteCheck.Current;
+        check?.Writing(shape, WpsEquations.Live(shape));
         var text = shape.TextFrame.TextRange;
         TextRange? range = null;
         try
@@ -37,6 +40,7 @@ internal static class LatexText
             ComObjects.Release(range);
             ComObjects.Release(text);
         }
-        if (EquationWriter.HasMath(shape, start, code.Length)) throw new InvalidOperationException(Texts.LatexStayedMath);
+        if (check is not null) check.Removed(shape);
+        else if (EquationWriter.HasMath(shape, start, code.Length)) throw new InvalidOperationException(Texts.LatexStayedMath);
     }
 }

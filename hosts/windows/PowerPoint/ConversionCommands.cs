@@ -96,10 +96,13 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
             scope.Dispose();
             throw;
         }
+        var skipped = new List<string>();
+        if (scope.GroupedLatex > 0) skipped.Add(Texts.LatexSkippedInGroups(scope.GroupedLatex));
         if (texts.Count == 0)
         {
             scope.Dispose();
-            feedback.Tell(Texts.NoLatexFound);
+            if (skipped.Count > 0) feedback.Summary(0, skipped, Texts.NoLatexFound);
+            else feedback.Tell(Texts.NoLatexFound);
             return;
         }
         var request = new LatexToEquations(texts.Select(text => new TextParagraph(text.Text, text.SizePt)).ToArray(), Equations.MathFont);
@@ -108,7 +111,7 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
             var found = (answer as LatexConverted)?.Paragraphs
                 ?? throw new ProtocolException($"the app answered latexToEquations with {answer.GetType().Name}");
             if (found.Length != texts.Count) throw new ProtocolException($"the app answered for {found.Length} of {texts.Count} texts");
-            WriteLatex(scope, texts, found);
+            WriteLatex(scope, texts, found, skipped);
         });
     }
 
@@ -141,6 +144,7 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
             .ToList();
         SlideWrite.Run(application, () =>
         {
+            using var check = WpsWriteCheck.Begin(scope.EquationCounts);
             foreach (var index in order)
             {
                 var (formula, result) = (formulas[index], converted[index]);
@@ -164,6 +168,7 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
                     failures.Add(error.Message);
                 }
             }
+            written -= Unproved(check, scope, failures);
         });
         feedback.Summary(written, failures);
     }
@@ -225,13 +230,14 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
     // The formulas found in each text over their LaTeX, in one undo entry, from the end of each text backwards. A
     // display formula in running text gets a paragraph of its own; a MathType object replaces only a text box holding
     // nothing but its LaTeX.
-    private void WriteLatex(SlideFormulas scope, List<FoundText> texts, FoundLatex[][] found)
+    private void WriteLatex(SlideFormulas scope, List<FoundText> texts, FoundLatex[][] found, List<string> skipped)
     {
         var written = 0;
-        var failures = new List<string>();
+        var failures = new List<string>(skipped);
         var changed = scope.Changed();
         SlideWrite.Run(application, () =>
         {
+            using var check = WpsWriteCheck.Begin(scope.EquationCounts);
             for (var index = 0; index < texts.Count; index++)
             {
                 if (found[index].Length == 0) continue;
@@ -258,8 +264,19 @@ internal sealed class ConversionCommands(Application application, OfficeDispatch
                     }
                 }
             }
+            written -= Unproved(check, scope, failures);
         });
         feedback.Summary(written, failures, Texts.NoLatexFound);
+    }
+
+    // WPS: the batch's writes not proved by one saved copy at its end (no equation made, an equation left math under its
+    // LaTeX), each listed as a failure.
+    private static int Unproved(WpsWriteCheck? check, SlideFormulas scope, List<string> failures)
+    {
+        var (missing, stayed) = check?.Verify(scope.Presentation) ?? (0, 0);
+        for (var index = 0; index < missing; index++) failures.Add(Texts.NoPresentationEquation);
+        for (var index = 0; index < stayed; index++) failures.Add(Texts.LatexStayedMath);
+        return missing + stayed;
     }
 
     private void WriteFound(SlideFormulas scope, FoundText text, FoundLatex formula)

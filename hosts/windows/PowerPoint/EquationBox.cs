@@ -88,7 +88,19 @@ internal static class EquationBox
         {
             ComObjects.Release(frame);
         }
-        // WPS ignores TextFrame2.WordWrap: an equation wider than its box would wrap
-        if (OfficeHost.IsWps) shape.TextFrame.WordWrap = MsoTriState.msoFalse;
+        // WPS ignores TextFrame2.WordWrap (an equation wider than its box would wrap) and its bottom margin
+        if (OfficeHost.IsWps)
+        {
+            var old = shape.TextFrame;
+            try
+            {
+                old.WordWrap = MsoTriState.msoFalse;
+                old.MarginBottom = 0;
+            }
+            finally
+            {
+                ComObjects.Release(old);
+            }
+        }
     }
 }

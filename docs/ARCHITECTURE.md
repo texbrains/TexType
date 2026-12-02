@@ -183,7 +183,10 @@ A narrower scope wins over a wider one.
 - Equations are read back from a saved copy of the presentation (the object model exports none).
 - WPS Presentation has no math zones and no paste of PowerPoint's clipboard package: its equations are located by
   matching its saved text to its live text, and written by pasting its own copy of one imported into a windowless
-  scratch presentation. Its table cells take no equation.
+  scratch presentation. Its table cells take no equation. Proving a write there means saving a copy of the whole
+  presentation, so a conversion proves all its writes in one copy at its end (each text's equations counted before and
+  after). WPS stamps a new time into an OLE object's storage each time it saves it, so a MathType object is compared
+  without its times.
 
 ## Commands
 

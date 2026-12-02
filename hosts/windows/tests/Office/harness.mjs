@@ -10,9 +10,11 @@ export const run = promisify(execFile);
 export const HOST = process.argv[2] ?? "word";
 export const MODE = process.argv[3] ?? "full";
 export const WPS = HOST === "wps";
-// PowerPoint: the presentation runs (e2e-slides.mjs)
-export const SLIDES = HOST === "powerpoint";
-const PROCESS = SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
+// PowerPoint and WPS Presentation (wpp): the presentation runs (e2e-slides.mjs)
+export const WPP = HOST === "wpp";
+export const SLIDES = HOST === "powerpoint" || WPP;
+// (the process of the add-in's message boxes: in WPS Presentation the add-in runs in wpp.exe)
+const PROCESS = WPP ? "wpp" : SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
 // WPS Writer's Ribbon buttons and menus by their order on the tab, and each menu's items by their order in it (none of
 // them has a UI Automation name); items are named as in Word ("Word 公式" reads "WPS 公式" there)
 const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3, "编号公式": 5, "插入引用": 6, "更新编号": 7 };
@@ -22,6 +24,15 @@ const WPS_MENUS = {
   "转换": [9, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
   "LaTeX": [10, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
+// the same in WPS Presentation (no numbering; "PowerPoint 公式" reads "WPS 公式" there)
+const WPP_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3 };
+const WPP_MENUS = {
+  "插入为": [4, "PowerPoint 公式", "MathType"],
+  "转换": [5, "转为 PowerPoint 公式", "转为 MathType", "全部转为 PowerPoint 公式", "全部转为 MathType"],
+  "LaTeX": [6, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
+};
+// Ribbon clicks posted in WPS: the window they reached (Writer's Ribbon host, a presentation's frame)
+const WPS_RIBBON = /bosa_sdm|PP12FrameClass/;
 export const PORT = 9341;
 export const kit = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(kit, "..", "..", "..", "..");
@@ -57,16 +68,16 @@ export const pick = (n) => word(WPS ? "select-math" : "select-omath", { Index: n
 export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process", PROCESS, ...(press ? ["-Press", b64(press)] : [])])) || "[]");
 // a TexType Ribbon button
 export async function press(button) {
-  if (!WPS) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPS_BUTTONS[button])]);
-  if (!/bosa_sdm/.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
+  if (!WPS && !WPP) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String((WPP ? WPP_BUTTONS : WPS_BUTTONS)[button])]);
+  if (!WPS_RIBBON.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
 // a TexType Ribbon menu: with an item, clicks it; without, its label (Word only: WPS's label cannot be read)
 export async function menu(prefix, item) {
-  if (!WPS) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : []), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
+  if (!WPS && !WPP) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : []), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
   if (!item) return null;
-  const [nth, ...items] = WPS_MENUS[prefix];
+  const [nth, ...items] = (WPP ? WPP_MENUS : WPS_MENUS)[prefix];
   const down = items.indexOf(item) + 1;
   if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
   const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
@@ -76,7 +87,7 @@ export async function menu(prefix, item) {
 // the insert format (Word: until the menu's label shows it; WPS: a moment for the setting to be saved)
 export async function insertFormat(item) {
   log(await menu("插入为", item));
-  if (WPS) return sleep(1500);
+  if (WPS || WPP) return sleep(1500);
   await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
 }
 // selects equation n (document order): Word selects it; WPS gets the caret inside it (equation positions are not
