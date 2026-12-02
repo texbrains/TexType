@@ -183,7 +183,11 @@ impl Writer {
             writer.slot(lower, script, slots);
             writer.slot(upper, script, slots);
             match &old {
-                None => writer.line(&[operator], sign_size(size), slots),
+                None => {
+                    writer.sign = true;
+                    writer.line(&[operator], sign_size(size), slots);
+                    writer.sign = false;
+                }
                 Some(old) => {
                     writer.sized(sign_size(size), slots);
                     let mut sign = Vec::new();

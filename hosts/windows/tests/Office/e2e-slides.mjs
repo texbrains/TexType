@@ -115,12 +115,13 @@ async function full() {
 async function mathtype() {
   await insertFormat("MathType");
   try {
-    await undoable("new MathType", "行间公式", () => slides("no-selection"), "x", async () => {
+    // (one insert button while MathType is the insert format: a MathType object on a slide is neither inline nor display)
+    await undoable("new MathType", "插入公式", () => slides("no-selection"), "x", async () => {
       const objects = (await state()).objects;
       same(objects.map((o) => o.progId), ["Equation.DSMT4"], "a MathType object on the slide");
       check(objects[0].w > 5 && objects[0].h > 5, `at its picture's size: ${JSON.stringify(objects[0])}`);
     });
-    await undoable("MathType at a caret", "行内公式", () => slides("caret", { Index: 1, Offset: 7 }), "y", async () => {
+    await undoable("MathType at a caret", "插入公式", () => slides("caret", { Index: 1, Offset: 7 }), "y", async () => {
       same((await state()).objects.length, 2, "a second object, its own shape");
       same(await paragraphs(1), ["Before after.|"], "the text is left as it was");
     });
@@ -222,7 +223,9 @@ async function types() {
       await insertFormat(format);
       for (const [name, latex, reads = {}] of TYPES) {
         const readsAs = reads[key === "equations" ? "word" : "mathtype"];
-        for (const [kind, button] of [["inline", "行内公式"], ["display", "行间公式"]]) {
+        // (MathType: the one insert button, a display equation)
+        const buttons = key === "objects" ? [["object", "插入公式"]] : [["inline", "行内公式"], ["display", "行间公式"]];
+        for (const [kind, button] of buttons) {
           const label = `${format} ${name} ${kind}`;
           if (only && !only.test(label)) continue;
           log(await slides("no-selection"));
@@ -263,7 +266,7 @@ async function places() {
   });
   await insertFormat("MathType");
   try {
-    await undoable("MathType with the caret in a placeholder", "行内公式", () => slides("caret", { Index: 1, Offset: 2 }), "c", async () => {
+    await undoable("MathType with the caret in a placeholder", "插入公式", () => slides("caret", { Index: 1, Offset: 2 }), "c", async () => {
       same((await state()).objects.length, 1, "a MathType object, its own shape");
       same(await paragraphs(1), ["Title[a]|"], "the placeholder's text untouched");
     });

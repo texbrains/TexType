@@ -30,7 +30,12 @@ pub(super) struct Wanted<'a> {
 
 /// The formula an add-in writes for `wanted`. Waits for the render page (LaTeX to MathML).
 pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
-    let mathml = crate::render::mathml(app, wanted.latex, wanted.display)?;
+    let slide = matches!(wanted.host, Host::PowerPoint | Host::WpsPresentation);
+    // a MathType object on a slide is a shape of its own, never in a line of text: a new one is a display equation
+    // (an edited one keeps its own form)
+    let display = wanted.display
+        || (slide && wanted.format == EquationFormat::MathType && wanted.original.is_none());
+    let mathml = crate::render::mathml(app, wanted.latex, display)?;
     match wanted.format {
         EquationFormat::WordEquation => {
             let mut omml =
@@ -41,7 +46,7 @@ pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
             }
             let mut omml = convert::omml::insertion_omml(&omml, wanted.math_font)
                 .map_err(|error| anyhow!(error))?;
-            if matches!(wanted.host, Host::PowerPoint | Host::WpsPresentation) {
+            if slide {
                 omml = convert::omml::presentation_omml(&omml, wanted.size_pt)
                     .map_err(|error| anyhow!(error))?;
             }
@@ -53,9 +58,9 @@ pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
         EquationFormat::MathType => {
             let fonts = mathtype_fonts().map_err(|error| anyhow!(error.clone()))?;
             let drawn = match wanted.original {
-                None => equation::new(&mathml, wanted.display, wanted.size_pt, fonts),
+                None => equation::new(&mathml, display, wanted.size_pt, fonts),
                 Some(original) => {
-                    equation::edited(original, &mathml, wanted.display, wanted.size_pt, fonts)
+                    equation::edited(original, &mathml, display, wanted.size_pt, fonts)
                 }
             }
             .map_err(|error| anyhow!(error))?;

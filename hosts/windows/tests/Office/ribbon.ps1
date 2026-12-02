@@ -9,9 +9,10 @@
 #   ribbon.ps1 -Wps -Nth <n> -Down <k>     WPS: the n-th control is a menu; its items have no UI Automation
 #                                          name either, so item k is chosen with k arrow keys and Enter posted to
 #                                          the open menu's window (separators are skipped)
+#   ribbon.ps1 -Wps -Count                 WPS: the number of the tab's large buttons and menus (the tab selected)
 #   ribbon.ps1 -Wps -X <x> -Y <y>          WPS: the same at a point (physical pixels relative to the window)
 #   -App PowerPoint                        the Office forms in PowerPoint instead of Word
-param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0,
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [switch]$Count, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0,
   [ValidateSet('Word', 'PowerPoint')] [string]$App = 'Word')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -149,13 +150,14 @@ else { $tab.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invok
 Start-Sleep -Milliseconds 1000
 
 $r = New-Object Win+RECT; [void][Win]::GetWindowRect($top, [ref]$r)
-if ($Nth -gt 0) {
+if ($Nth -gt 0 -or $Count) {
   $below = $tab.Current.BoundingRectangle.Bottom
   $buttons = @(Ribbon-Elements | Where-Object { $_.Current.ClassName -ne 'KRbTabButton' } |
     # (the Ribbon's band only: a presentation's slide pane has tool buttons too)
     Where-Object { $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.Top -ge $below -and
       $_.Current.BoundingRectangle.Top -lt $below + 4 * $tab.Current.BoundingRectangle.Height } |
     Sort-Object { $_.Current.BoundingRectangle.Left })
+  if ($Count) { return ('buttons ' + $buttons.Count) }
   if ($buttons.Count -lt $Nth) { throw ('the tab has ' + $buttons.Count + ' large buttons, not ' + $Nth) }
   $b = $buttons[$Nth - 1].Current.BoundingRectangle
   $X = [int]($b.Left + $b.Width / 2) - $r.L; $Y = [int]($b.Top + $b.Height / 2) - $r.T

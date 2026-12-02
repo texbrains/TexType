@@ -160,6 +160,8 @@ struct Writer {
     /// the characters MathType has no glyph for, in order
     undrawable: Vec<char>,
     placeholder: Option<Char>,
+    /// writing a big operator's sign line (the big operator token there is the sign itself)
+    sign: bool,
 }
 
 impl Writer {
@@ -175,6 +177,7 @@ impl Writer {
             colors: Vec::new(),
             undrawable: Vec::new(),
             placeholder: None,
+            sign: false,
         };
         for record in header {
             match record {
@@ -374,6 +377,14 @@ impl Writer {
             .and_then(|&c| old_big_operator(c))
         {
             return self.old_big_operator(integral, None, None, false, size, content);
+        }
+        // a big operator without limits: its template with empty limits, as one with limits (as a plain character
+        // MathType draws the sign at the text's size, beside the operand like a letter)
+        if !self.sign && big_operator(element).is_some() {
+            let integral = letters
+                .first()
+                .is_some_and(|c| matches!(c, '\u{222B}'..='\u{2233}'));
+            return self.big_operator(element, None, None, !integral, size, content);
         }
         // accents written as combining marks of their own: embellishments of the character before them
         let marks: Option<Vec<u8>> = letters

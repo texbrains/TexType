@@ -173,6 +173,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         }
     }
 
+    public bool GetVisible(IRibbonControl control) => true;
+
     public string GetLabel(IRibbonControl control) =>
         RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat,
             Texts.HostEquationFormat(OfficeHost.IsWps));
