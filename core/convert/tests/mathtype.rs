@@ -257,7 +257,7 @@ fn outline(records: &[Record], depth: usize, out: &mut String) {
 
 /// Where the writer stores a formula otherwise than MathType's import does: the import loses what the formula
 /// draws, the writer uses the template MathType's editor makes.
-const WRITER_CHOICES: [(&str, &str); 14] = [
+const WRITER_CHOICES: [(&str, &str); 22] = [
     ("omml-0151", MONOSPACE),
     ("omml-0152", MONOSPACE),
     ("layout-wide-0477", MONOSPACE),
@@ -272,10 +272,20 @@ const WRITER_CHOICES: [(&str, &str); 14] = [
     ("layout-wide-0402", "\\middle|: the parenthesis template around a plain bar; the import writes plain characters"),
     ("layout-extra-0239", RULE_SPACE),
     ("layout-extra-0240", RULE_SPACE),
+    ("omml-0119", BARE_BIG_OPERATOR),
+    ("omml-0120", BARE_BIG_OPERATOR),
+    ("layout-esint-0233", BARE_BIG_OPERATOR),
+    ("layout-esint-0234", BARE_BIG_OPERATOR),
+    ("layout-extra2-0247", BARE_BIG_OPERATOR),
+    ("layout-extra2-0248", BARE_BIG_OPERATOR),
+    ("layout-extra5-0279", BARE_BIG_OPERATOR),
+    ("layout-extra5-0280", BARE_BIG_OPERATOR),
 ];
 const MONOSPACE: &str = "\\mathtt: plain Courier New; the import makes it bold italic";
 const DOUBLE_BAR: &str =
     "\\| fences: the double-bar template; the import writes plain characters that do not grow";
+const BARE_BIG_OPERATOR: &str = "a big operator without limits: its template with empty limits, the sign at the big \
+    operators' size (as the earlier add-in writes it, docs/SOURCES.md); the import writes a plain character at the text's size";
 const RULE_SPACE: &str =
     "a 0.5em space in a superscript: one 1/3-em space; the import writes two (EF03, EF02)";
 

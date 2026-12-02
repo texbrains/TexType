@@ -15,6 +15,7 @@ public static class RibbonXml
 {
     public const string InlineButton = "InlineEquation";
     public const string DisplayButton = "DisplayEquation";
+    public const string ObjectButton = "InsertObjectEquation";
     public const string EditButton = "EditEquation";
     public const string InsertFormatMenu = "InsertFormat";
     public const string HostFormatToggle = "InsertHostEquation";
@@ -39,13 +40,20 @@ public static class RibbonXml
                         groups))))
             .ToString(SaveOptions.DisableFormatting);
 
-    /// <summary>Inline, display, edit, and the "Insert as" menu; <paramref name="hostEquation"/> names the host's equations.</summary>
-    public static XElement EquationsGroup(string hostEquation, bool wps) =>
+    /// <summary>
+    /// Inline, display, edit, and the "Insert as" menu; <paramref name="hostEquation"/> names the host's equations.
+    /// With <paramref name="oneObjectButton"/> (slides: a MathType object is a shape of its own, neither inline nor
+    /// display) one insert button stands for both while MathType is the insert format (<see cref="Visible"/>).
+    /// </summary>
+    public static XElement EquationsGroup(string hostEquation, bool wps, bool oneObjectButton = false) =>
         new(Ui + "group",
             new XAttribute("id", "TexTypeEquations"),
             new XAttribute("label", Texts.Caption),
-            Button(InlineButton, Texts.InlineEquation, Texts.InlineEquationWps, "EquationScriptGallery", wps),
-            Button(DisplayButton, Texts.DisplayEquation, Texts.DisplayEquationWps, "EquationInsertGallery", wps),
+            Button(InlineButton, Texts.InlineEquation, Texts.InlineEquationWps, "EquationScriptGallery", wps, oneObjectButton),
+            Button(DisplayButton, Texts.DisplayEquation, Texts.DisplayEquationWps, "EquationInsertGallery", wps, oneObjectButton),
+            oneObjectButton
+                ? Button(ObjectButton, Texts.InsertEquation, Texts.InsertEquationWps, "EquationInsertGallery", wps, visibility: true)
+                : null,
             Button(EditButton, Texts.EditEquation, Texts.EditEquationWps,
                 wps ? "KSEquationEditor" : "EquationProfessional", wps),
             new XElement(Ui + "menu",
@@ -99,6 +107,14 @@ public static class RibbonXml
     public static string InsertFormatLabel(EquationFormat format, string hostEquation) =>
         Texts.InsertAs(format == EquationFormat.MathType ? Texts.MathTypeFormat : hostEquation);
 
+    /// <summary>Whether a control shows while <paramref name="format"/> is the insert format (the one object button or the two others).</summary>
+    public static bool Visible(string controlId, EquationFormat format) => controlId switch
+    {
+        ObjectButton => format == EquationFormat.MathType,
+        InlineButton or DisplayButton => format != EquationFormat.MathType,
+        _ => true,
+    };
+
     /// <summary>The format a toggle of the "Insert as" menu stands for.</summary>
     public static EquationFormat? FormatOf(string controlId) => controlId switch
     {
@@ -138,8 +154,11 @@ public static class RibbonXml
             new XAttribute("label", label),
             new XAttribute("onAction", nameof(IRibbonCallbacks.OnAction)));
 
-    /// <summary>A large button; WPS shows <paramref name="wpsLabel"/>, broken where it has "\n".</summary>
-    public static XElement Button(string id, string label, string wpsLabel, string image, bool wps) =>
+    /// <summary>
+    /// A large button; WPS shows <paramref name="wpsLabel"/>, broken where it has "\n"; with
+    /// <paramref name="visibility"/> it asks whether to show (<see cref="IRibbonCallbacks.GetVisible"/>).
+    /// </summary>
+    public static XElement Button(string id, string label, string wpsLabel, string image, bool wps, bool visibility = false) =>
         new(Ui + "button",
             new XAttribute("id", id),
             new XAttribute("label", wps ? wpsLabel : label),
@@ -147,6 +166,7 @@ public static class RibbonXml
             new XAttribute("size", "large"),
             new XAttribute("imageMso", image),
             wps ? new XAttribute("enableLineBreak", "true") : null,
+            visibility ? new XAttribute("getVisible", nameof(IRibbonCallbacks.GetVisible)) : null,
             new XAttribute("onAction", nameof(IRibbonCallbacks.OnAction)));
 
     /// <summary>A toggle in a menu.</summary>

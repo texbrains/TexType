@@ -177,7 +177,9 @@ A narrower scope wins over a wider one.
   properties, an aligned block as an equation array with alignment marks); the add-in packs it into PowerPoint's own
   clipboard package and pastes it. A table cell takes an equation only as typed text, so it gets PowerPoint's linear
   format of it, built up by PowerPoint's own commands (colours and run fonts are lost there).
-- A MathType object is always a shape of its own: a text box holds only text and PowerPoint equations. It is made in
+- A MathType object is always a shape of its own: a text box holds only text and PowerPoint equations. So it is
+  neither inline nor display: while MathType is the insert format the ribbon has one insert button instead of the
+  two, and every new object is a display equation (an edited one keeps its form). It is made in
   a windowless staging presentation as package markup and copied in; an edit or a conversion replaces a shape in its
   place, keeping what belongs to it (stacking order, animations, actions, tags, connectors).
 - Equations are read back from a saved copy of the presentation (the object model exports none).

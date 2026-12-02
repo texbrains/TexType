@@ -89,6 +89,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             {
                 case RibbonXml.InlineButton: commands!.Insert(display: false); break;
                 case RibbonXml.DisplayButton: commands!.Insert(display: true); break;
+                // a MathType object on a slide: a display equation (the app makes every new one so)
+                case RibbonXml.ObjectButton: commands!.Insert(display: true); break;
                 case RibbonXml.EditButton: commands!.EditSelected(); break;
                 default:
                     if (RibbonXml.ConversionOf(control.Id) is { } conversion)
@@ -107,6 +109,9 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public bool GetPressed(IRibbonControl control) =>
         RibbonXml.FormatOf(control.Id) is { } format && settings?.Current.InsertFormat == format;
+
+    public bool GetVisible(IRibbonControl control) =>
+        RibbonXml.Visible(control.Id, settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat);
 
     public string GetLabel(IRibbonControl control) =>
         RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat, Ribbon.HostEquation);

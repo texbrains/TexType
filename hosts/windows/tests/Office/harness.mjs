@@ -24,13 +24,17 @@ const WPS_MENUS = {
   "转换": [9, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
   "LaTeX": [10, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
-// the same in WPS Presentation (no numbering; "PowerPoint 公式" reads "WPS 公式" there)
-const WPP_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3 };
+// the same in WPS Presentation (no numbering; "PowerPoint 公式" reads "WPS 公式" there); while MathType is the
+// insert format one insert button stands for inline and display, so the controls after it move one place left
+const WPP_BUTTONS = { "行内公式": 1, "行间公式": 2, "插入公式": 1, "编辑公式": 3 };
 const WPP_MENUS = {
   "插入为": [4, "PowerPoint 公式", "MathType"],
   "转换": [5, "转为 PowerPoint 公式", "转为 MathType", "全部转为 PowerPoint 公式", "全部转为 MathType"],
   "LaTeX": [6, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
+let wppMathType = false;
+// a WPS Presentation control's place on the tab, as the insert format leaves it
+const wppPlace = (place, button) => (wppMathType && button !== "插入公式" && place > 1 ? place - 1 : place);
 // Ribbon clicks posted in WPS: the window they reached (Writer's Ribbon host, a presentation's frame)
 const WPS_RIBBON = /bosa_sdm|PP12FrameClass/;
 export const PORT = 9341;
@@ -69,7 +73,8 @@ export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-
 // a TexType Ribbon button
 export async function press(button) {
   if (!WPS && !WPP) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String((WPP ? WPP_BUTTONS : WPS_BUTTONS)[button])]);
+  const nth = WPP ? wppPlace(WPP_BUTTONS[button], button) : WPS_BUTTONS[button];
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth)]);
   if (!WPS_RIBBON.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
@@ -80,13 +85,17 @@ export async function menu(prefix, item) {
   const [nth, ...items] = (WPP ? WPP_MENUS : WPS_MENUS)[prefix];
   const down = items.indexOf(item) + 1;
   if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPP ? wppPlace(nth, prefix) : nth), "-Down", String(down)]);
   if (!/menu item/.test(result)) throw new Error(`the menu item was not chosen: ${result}`);
   return result;
 }
 // the insert format (Word: until the menu's label shows it; WPS: a moment for the setting to be saved)
 export async function insertFormat(item) {
+  // WPS Presentation: the layout the format left (the app keeps the format chosen last): one insert button for
+  // MathType makes five controls, the inline and display buttons six
+  if (WPP) wppMathType = /buttons 5\b/.test(await ps("ribbon.ps1", ["-Wps", "-Count"]));
   log(await menu("插入为", item));
+  wppMathType = item === "MathType";
   if (WPS || WPP) return sleep(1500);
   await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
 }

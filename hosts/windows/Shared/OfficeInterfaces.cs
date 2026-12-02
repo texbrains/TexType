@@ -74,4 +74,7 @@ public interface IRibbonCallbacks
 
     [DispId(5)]
     string GetLabel(IRibbonControl control);
+
+    [DispId(6)]
+    bool GetVisible(IRibbonControl control);
 }
