@@ -20,6 +20,10 @@ internal static class MathTypeShapes
 {
     private const int Attempts = 5;
 
+    // The staging presentation as saved (a blank slide holding the placeholder), made once: making it is most of an
+    // object's time in WPS
+    private static byte[]? stagingTemplate;
+
     /// <summary>Whether the shape is an embedded MathType object (its class read without starting MathType).</summary>
     public static bool IsMathType(Shape shape)
     {
@@ -115,15 +119,7 @@ internal static class MathTypeShapes
         try
         {
             var package = Path.Combine(folder, "equation.pptx");
-            staging = presentations.Add(MsoTriState.msoFalse);
-            var placeholder = staging.Slides.Add(1, PpSlideLayout.ppLayoutBlank).Shapes
-                .AddShape(MsoAutoShapeType.msoShapeRectangle, 0, 0, Math.Max(1f, (float)formula.WidthPt), Math.Max(1f, (float)formula.HeightPt));
-            placeholder.Name = MathTypePackage.Placeholder;
-            ComObjects.Release(placeholder);
-            staging.SaveCopyAs(package, PpSaveAsFileType.ppSaveAsOpenXMLPresentation);
-            staging.Close();
-            ComObjects.Release(staging);
-            staging = null;
+            File.WriteAllBytes(package, stagingTemplate ??= StagingTemplate(presentations, folder));
             MathTypePackage.Write(package, Convert.FromBase64String(formula.Object), Convert.FromBase64String(formula.Picture),
                 formula.WidthPt, formula.HeightPt);
             staging = presentations.Open(package, MsoTriState.msoTrue, MsoTriState.msoFalse, MsoTriState.msoFalse);
@@ -159,6 +155,32 @@ internal static class MathTypeShapes
             try { Directory.Delete(folder, true); }
             catch (IOException) { /* a temporary folder left behind */ }
         }
+    }
+
+    private static byte[] StagingTemplate(Microsoft.Office.Interop.PowerPoint.Presentations presentations, string folder)
+    {
+        var path = Path.Combine(folder, "staging.pptx");
+        var staging = presentations.Add(MsoTriState.msoFalse);
+        try
+        {
+            var slide = staging.Slides.Add(1, PpSlideLayout.ppLayoutBlank);
+            var shapes = slide.Shapes;
+            var placeholder = shapes.AddShape(MsoAutoShapeType.msoShapeRectangle, 0, 0, 10, 10);
+            placeholder.Name = MathTypePackage.Placeholder;
+            ComObjects.Release(placeholder);
+            ComObjects.Release(shapes);
+            ComObjects.Release(slide);
+            staging.SaveCopyAs(path, PpSaveAsFileType.ppSaveAsOpenXMLPresentation);
+        }
+        finally
+        {
+            try { staging.Close(); }
+            catch (COMException) { /* closed with the host */ }
+            ComObjects.Release(staging);
+        }
+        var bytes = File.ReadAllBytes(path);
+        File.Delete(path);
+        return bytes;
     }
 
     // Copy renders lazily: a clipboard listener (an input method, a clipboard history) reading the new data keeps the

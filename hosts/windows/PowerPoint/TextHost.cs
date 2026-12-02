@@ -49,6 +49,8 @@ internal readonly record struct TextHost(int SlideId, int ShapeId, int Row = 0, 
     public static TextHost? Of(Slide slide, Shape shape)
     {
         if (shape.HasTable != MsoTriState.msoTrue) return new TextHost(slide.SlideID, shape.Id);
+        // WPS Presentation's table cells hold no equation TexType writes (and WPS does not implement Cell.Selected)
+        if (OfficeHost.IsWps) return null;
         return SelectedCell(shape) is { } cell ? new TextHost(slide.SlideID, shape.Id, cell.Row, cell.Column) : null;
     }
 

@@ -70,7 +70,7 @@ internal static class MathTypePackage
     /// <summary>
     /// Replaces the staging placeholder on the first slide of the staging package <paramref name="path"/> with a MathType
     /// object: its storage <paramref name="storage"/>, its picture <paramref name="picture"/> (a placeable WMF), at
-    /// its natural size.
+    /// its natural size (<paramref name="widthPt"/> by <paramref name="heightPt"/>, whatever the placeholder's size).
     /// </summary>
     public static void Write(string path, byte[] storage, byte[] picture, double widthPt, double heightPt)
     {
@@ -88,8 +88,9 @@ internal static class MathTypePackage
                 (string?)shape.Element(P + "nvSpPr")?.Element(P + "cNvPr")?.Attribute("name") == Placeholder)
             ?? throw new InvalidDataException("The staging placeholder is missing.");
         var id = (string?)placeholder.Element(P + "nvSpPr")!.Element(P + "cNvPr")!.Attribute("id") ?? "2";
-        var transform = placeholder.Element(P + "spPr")?.Element(A + "xfrm")
-            ?? throw new InvalidDataException("The staging placeholder has no geometry.");
+        var transform = new XElement(A + "xfrm",
+            new XElement(A + "off", new XAttribute("x", "0"), new XAttribute("y", "0")),
+            new XElement(A + "ext", new XAttribute("cx", Emu(widthPt)), new XAttribute("cy", Emu(heightPt))));
         var used = new HashSet<string>(relationships.Root!.Elements(Rel + "Relationship")
             .Select(item => (string?)item.Attribute("Id") ?? string.Empty), StringComparer.Ordinal);
         string NewId(string stem)

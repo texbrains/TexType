@@ -1,6 +1,8 @@
-// End-to-end runs of the PowerPoint add-in in real PowerPoint: its Ribbon buttons, the app's editor window and the
-// slide as PowerPoint saved it.
-//   node hosts/windows/tests/Office/e2e-slides.mjs powerpoint full
+// End-to-end runs of the PowerPoint add-in in real PowerPoint and in WPS Presentation: its Ribbon buttons, the app's
+// editor window and the slide as the host saved it.
+//   node hosts/windows/tests/Office/e2e-slides.mjs powerpoint|wpp full
+// WPS Presentation (wpp): the deck is made in PowerPoint, then opened in WPS; Undo and Redo are not checked (WPS ignores
+// them through COM).
 import { spawn } from "node:child_process";
 import { openSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,17 +10,20 @@ import { Page } from "./editor-page.mjs";
 import { TYPES } from "./formulas.mjs";
 import { setLatex } from "./level2.mjs";
 import {
-  run, MODE, PORT, root, work, doc, sleep, log, ps, b64, menu, insertFormat, waitFor, page, setPage, popups, check, same,
-  openEditor, finish, INSERT, CANCEL, popupList,
+  run, MODE, PORT, root, work, doc, sleep, log, ps, b64, menu, press, insertFormat, waitFor, page, setPage, popups, check,
+  same, openEditor, finish, INSERT, CANCEL, popupList, WPP,
 } from "./harness.mjs";
 
 // the deck a mode starts with (slides.ps1 newdeck -Text); none: two text boxes and a table
 const DECKS = { places: "places", budgets: `formulas:${process.env.SLIDES ?? 30}x10` };
-const slides = (action, opts = {}, timeout = 90000) => {
+// an action of slides.ps1 on the test deck, in PowerPoint or (wps) in WPS Presentation
+const slidesIn = (wps, action, opts = {}, timeout = 90000) => {
   const args = ["-Action", action, "-Path", doc];
   for (const [k, v] of Object.entries(opts)) args.push(`-${k}`, typeof v === "number" ? String(v) : b64(v));
+  if (wps) args.push("-Wps");
   return ps("slides.ps1", args, timeout);
 };
+const slides = (action, opts, timeout) => slidesIn(WPP, action, opts, timeout);
 const state = async () => JSON.parse(await slides("state"));
 const snapshot = () => slides("snapshot");
 // PowerPoint's own Redo of an equation pasted into text drops a space right after it (measured; the write itself keeps
@@ -39,6 +44,7 @@ async function undoable(name, button, place, typed, expected, steps = 1) {
   const after = await snapshot();
   check(after !== before, `${name}: the slide changed`);
   await expected();
+  if (WPP) return;
   for (let step = 0; step < steps; step++) log(await slides("undo"));
   const undone = await snapshot();
   if (undone !== before) {
@@ -64,14 +70,27 @@ async function full() {
   await undoable("display", "行间公式", () => slides("caret", { Index: 2, Offset: 9 }), "c", async () => {
     same(await paragraphs(2), ["Line one.|", "[c]|ctr", "Line two.|"], "display equation in a centred paragraph of its own");
   });
-  await undoable("table cell", "行内公式", () => slides("cell", { Index: 3, Row: 1, Column: 1, Offset: 4 }), "e", async () => {
-    same((await state()).cells[0], "Cell math=1", "an equation in the table cell, built up");
-  }, 3);
+  if (WPP) {
+    // WPS: a table cell is refused with a message, the slide left as it was
+    log(await slides("cell", { Index: 3, Row: 1, Column: 1, Offset: 4 }));
+    const unchanged = await snapshot();
+    log(await press("行内公式"));
+    const shown = await waitFor("the refusal", async () => { const s = await popupList("确定"); return s.length ? s : null; });
+    log("message box", JSON.stringify(shown));
+    check(shown.length === 1 && /表格单元格/.test(shown[0].text), "table cell: TexType's message says why");
+    check((await page.openFormula()) === "null", "table cell: no editor opened");
+    check((await snapshot()) === unchanged, "table cell: refused, the slide as it was");
+  } else {
+    await undoable("table cell", "行内公式", () => slides("cell", { Index: 3, Row: 1, Column: 1, Offset: 4 }), "e", async () => {
+      same((await state()).cells[0], "Cell math=1", "an equation in the table cell, built up");
+    }, 3);
+  }
   await undoable("no caret", "行间公式", () => slides("no-selection"), "d", async () => {
     const shapes = (await state()).shapes;
     same(shapes.length, 3, "a new text box");
     same(shapes[2].paragraphs.map((p) => p.text.normalize("NFKC")), ["[d]"], "holding the equation");
-    same(shapes[2].paragraphs[0].math[0].sizes, ["1800"], "at a new text box's size");
+    // (WPS writes no size where the text has a new box's own size)
+    same(shapes[2].paragraphs[0].math[0].sizes, [WPP ? "" : "1800"], "at a new text box's size");
   });
   // the editor reads the equation back and writes the edit into its own zone
   log(await slides("caret", { Index: 1, Offset: 8 }));
@@ -120,10 +139,12 @@ async function mathtype() {
     const edited = objects.find((o) => o.x === before.x && o.y === before.y);
     check(edited && edited.w > before.w, `the edit at the same place, wider: ${JSON.stringify(objects)} (was ${JSON.stringify(before)})`);
     same(JSON.parse(await slides("animations")), [`Equation.DSMT4 at ${before.x}`], "its animation moved to the edited object");
-    log(await slides("undo"));
-    check((await snapshot()) === slideBefore, "one undo restores the object before the edit");
-    log(await slides("redo"));
-    check((await snapshot()) === slideAfter, "redo restores the edit");
+    if (!WPP) {
+      log(await slides("undo"));
+      check((await snapshot()) === slideBefore, "one undo restores the object before the edit");
+      log(await slides("redo"));
+      check((await snapshot()) === slideAfter, "redo restores the edit");
+    }
     log(await slides("save"));
     log(await slides("reopen"));
     await sleep(1500);
@@ -153,6 +174,7 @@ async function convert() {
     if (!summary) check((await popupList()).length === 0, `${name}: no message box`);
     const after = await snapshot();
     const written = await state();
+    if (WPP) return written;
     log(await slides("undo"));
     check((await snapshot()) === before, `${name}: one undo restores the slide exactly`);
     log(await slides("redo"));
@@ -257,6 +279,7 @@ async function places() {
   await sleep(2500);
   const shown = await popupList("确定");
   log("message box", JSON.stringify(shown));
+  check(shown.length === 1 && /组合/.test(shown[0].text), "the message says the LaTeX in the group was left");
   same(JSON.parse(await slides("totals")), before, "the LaTeX in the group is left");
 }
 
@@ -308,18 +331,23 @@ try {
   await page.open();
   // a PowerPoint left from an earlier run would not load a new build of the add-in: quit (killed, PowerPoint asks
   // about its safe mode on the next start)
-  log(await slides("quit").catch((error) => error.message));
+  log(await slidesIn(false, "quit").catch((error) => error.message));
   await sleep(2000);
-  log(await slides("launch"));
+  log(await slidesIn(false, "launch"));
   // a start prompt (PowerPoint's safe mode after a failed start) is answered with No
   await waitFor("PowerPoint started and the test deck made", async () => {
     const seen = await popupList("否");
     if (seen.length) log("start prompt", JSON.stringify(seen));
-    return slides("newdeck", DECKS[MODE] ? { Text: DECKS[MODE] } : {});
+    return slidesIn(false, "newdeck", DECKS[MODE] ? { Text: DECKS[MODE] } : {});
   }, 60000, 1500).then(log);
+  if (WPP) {
+    log(await slidesIn(false, "quit"));
+    log(await slides("open", {}, 120000));
+  }
   await sleep(2000);
-  // every mode starts inserting PowerPoint equations: the app keeps the format chosen last
-  if (!(await menu("插入为")).endsWith("PowerPoint 公式")) await insertFormat("PowerPoint 公式");
+  // every mode starts inserting PowerPoint equations: the app keeps the format chosen last (WPS: its label is not
+  // readable)
+  if (WPP || !(await menu("插入为")).endsWith("PowerPoint 公式")) await insertFormat("PowerPoint 公式");
   await { full, mathtype, convert, types, places, budgets }[MODE]();
 } catch (error) {
   failed = error;
@@ -329,7 +357,8 @@ try {
   if (page?.errors.length) log("page errors", JSON.stringify(page.errors.slice(0, 10)));
   if (failed) {
     try {
-      const { stdout } = await run("powershell", ["-NoProfile", "-Command", "'{0:x}' -f (Get-Process POWERPNT | ? { $_.MainWindowHandle -ne 0 } | select -First 1).MainWindowHandle.ToInt64()"], { encoding: "utf8" });
+      const host = WPP ? "wps | ? { $_.MainWindowTitle -like 'test.pptx*' }" : "POWERPNT | ? { $_.MainWindowHandle -ne 0 }";
+      const { stdout } = await run("powershell", ["-NoProfile", "-Command", `'{0:x}' -f (Get-Process ${host} | select -First 1).MainWindowHandle.ToInt64()`], { encoding: "utf8" });
       log(await ps("capture-window.ps1", ["-Handle", stdout.trim(), "-Out", path.join(work, "host.png")]));
     } catch (error) { log("host screenshot:", error.message); }
     try {
@@ -341,7 +370,7 @@ try {
     // the add-in's message boxes closed with their one button
     for (let i = 0; i < 3 && (await popupList("确定")).length; i++) await sleep(700);
   } catch (error) { log("message boxes:", error.message); }
-  if (failed && process.env.KEEP_OPEN) log("PowerPoint stays open (KEEP_OPEN)");
+  if (failed && process.env.KEEP_OPEN) log("the host stays open (KEEP_OPEN)");
   else try { log(await slides("quit")); } catch (error) { log("quit:", error.message); }
   try { page?.ws.close(); } catch {}
   if (app) { app.kill(); log("app stopped"); }

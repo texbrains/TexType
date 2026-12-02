@@ -2,14 +2,14 @@
 #   ribbon.ps1 -Name <button>              Word: the tab is selected and the button invoked through UI Automation
 #   ribbon.ps1 -Menu <prefix> [-Item <n>]  Word: prints the label of the menu whose label starts with <prefix>; with
 #                                          -Item, opens the menu and clicks its item <n>
-#   ribbon.ps1 -Wps -Nth <n>               WPS Writer: its large Ribbon buttons have no UI Automation name, so the
+#   ribbon.ps1 -Wps -Nth <n>               WPS (Writer, Presentation): its large Ribbon buttons have no UI Automation name, so the
 #                                          tab is selected through UI Automation and a click is posted to the
 #                                          window under the centre of the tab's n-th button or menu (KToolButton,
 #                                          KMenuButton, left to right; the groups are centred, so no fixed place)
-#   ribbon.ps1 -Wps -Nth <n> -Down <k>     WPS Writer: the n-th control is a menu; its items have no UI Automation
+#   ribbon.ps1 -Wps -Nth <n> -Down <k>     WPS: the n-th control is a menu; its items have no UI Automation
 #                                          name either, so item k is chosen with k arrow keys and Enter posted to
 #                                          the open menu's window (separators are skipped)
-#   ribbon.ps1 -Wps -X <x> -Y <y>          WPS Writer: the same at a point (physical pixels relative to the window)
+#   ribbon.ps1 -Wps -X <x> -Y <y>          WPS: the same at a point (physical pixels relative to the window)
 #   -App PowerPoint                        the Office forms in PowerPoint instead of Word
 param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0,
   [ValidateSet('Word', 'PowerPoint')] [string]$App = 'Word')
@@ -112,6 +112,8 @@ public static class Win {
 # physical pixels, as a window capture measures them
 [void][Win]::SetProcessDPIAware()
 $pids = [uint32[]]@(Get-Process -Name wps -ErrorAction Stop | ForEach-Object { [uint32]$_.Id })
+# a presentation's add-in runs in wpp.exe: its menus are wpp's windows
+$menuPids = [uint32[]]@($pids + @(Get-Process -Name wpp -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id }))
 $top = [IntPtr]::Zero
 [void][Win]::EnumWindows({ param($h, $l)
   $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($h, [ref]$p)
@@ -120,13 +122,25 @@ $top = [IntPtr]::Zero
 if ($top -eq [IntPtr]::Zero) { throw 'no visible WPS window' }
 
 # The Ribbon is a Qt widget tree inside its host child window (Writer: bosa_sdm_...; a presentation: the main window
-# itself); its tabs are KRbTabButton buttons.
+# itself); its tabs are KRbTabButton buttons. A presentation's Ribbon (in wpp.exe's frame) is missing from a
+# descendant search; walking the control view finds it.
 $ribbonHost = [Win]::Children($top) | Where-Object { [Win]::Cls($_) -like 'bosa_sdm*' } | Select-Object -First 1
 if (-not $ribbonHost) { $ribbonHost = $top }
-$tabCond = New-Object Windows.Automation.AndCondition(
-  (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KRbTabButton')),
-  (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $tabName)))
-$tab = $AE::FromHandle($ribbonHost).FindFirst($TS::Descendants, $tabCond)
+function Ribbon-Elements {
+  $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+  $found = New-Object System.Collections.Generic.List[object]
+  $stack = New-Object System.Collections.Stack
+  $stack.Push(@($AE::FromHandle($ribbonHost), 0))
+  while ($stack.Count) {
+    $item = $stack.Pop(); $e = $item[0]
+    if ($e.Current.ClassName -match '^K(RbTabButton|ToolButton|MenuButton)$') { $found.Add($e) }
+    if ($item[1] -ge 24) { continue }
+    $c = $walker.GetFirstChild($e)
+    while ($null -ne $c) { $stack.Push(@($c, ($item[1] + 1))); $c = $walker.GetNextSibling($c) }
+  }
+  $found
+}
+$tab = Ribbon-Elements | Where-Object { $_.Current.ClassName -eq 'KRbTabButton' -and $_.Current.Name -eq $tabName } | Select-Object -First 1
 if (-not $tab) { throw 'TexType tab not found (add-in not connected?)' }
 $selection = $null
 if ($tab.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) { $selection.Select() }
@@ -137,10 +151,10 @@ Start-Sleep -Milliseconds 1000
 $r = New-Object Win+RECT; [void][Win]::GetWindowRect($top, [ref]$r)
 if ($Nth -gt 0) {
   $below = $tab.Current.BoundingRectangle.Bottom
-  $buttons = @($AE::FromHandle($ribbonHost).FindAll($TS::Descendants, (New-Object Windows.Automation.OrCondition(
-      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KToolButton')),
-      (New-Object Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'KMenuButton'))))) |
-    Where-Object { $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.Top -ge $below } |
+  $buttons = @(Ribbon-Elements | Where-Object { $_.Current.ClassName -ne 'KRbTabButton' } |
+    # (the Ribbon's band only: a presentation's slide pane has tool buttons too)
+    Where-Object { $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.Top -ge $below -and
+      $_.Current.BoundingRectangle.Top -lt $below + 4 * $tab.Current.BoundingRectangle.Height } |
     Sort-Object { $_.Current.BoundingRectangle.Left })
   if ($buttons.Count -lt $Nth) { throw ('the tab has ' + $buttons.Count + ' large buttons, not ' + $Nth) }
   $b = $buttons[$Nth - 1].Current.BoundingRectangle
@@ -178,7 +192,7 @@ for ($try = 1; $try -le 3 -and $popup -eq [IntPtr]::Zero; $try++) {
     Start-Sleep -Milliseconds 150
     [void][Win]::EnumWindows({ param($w, $l)
       $p = [uint32]0; [void][Win]::GetWindowThreadProcessId($w, [ref]$p)
-      if ($pids -contains $p -and [Win]::IsWindowVisible($w) -and [Win]::Cls($w) -eq 'Qt5QWindowPopupSaveBits') { $script:popup = $w; return $false }
+      if ($menuPids -contains $p -and [Win]::IsWindowVisible($w) -and [Win]::Cls($w) -eq 'Qt5QWindowPopupSaveBits') { $script:popup = $w; return $false }
       return $true }, [IntPtr]::Zero)
   }
 }

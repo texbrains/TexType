@@ -31,7 +31,6 @@ internal sealed class NewEquation : IEquationEdit
     public static NewEquation AtSelection(Application application, bool display)
     {
         var caret = TextTarget.AtSelection(application);
-        if (caret is { Host.IsCell: true } && OfficeHost.IsWps) throw new InvalidOperationException(Texts.NoTableCellInWps);
         var active = Views.ActiveSlide(application) ?? throw new InvalidOperationException(Texts.NoSlide);
         try
         {

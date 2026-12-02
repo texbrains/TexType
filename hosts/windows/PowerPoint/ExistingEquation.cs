@@ -120,11 +120,18 @@ internal sealed class ExistingEquation : IEquationEdit
             equation.ToString(SaveOptions.DisableFormatting), display, Size(shape, start, length));
     }
 
-    /// <summary>The text's equations as PowerPoint's math zones: (start, length) of each, in order.</summary>
-    public static (int Start, int Length)[] Zones(Shape shape)
+    /// <summary>
+    /// The text's equations as PowerPoint's math zones: (start, length) of each, in order. WPS has no math zones: its
+    /// equations are located in its saved text, from <paramref name="copy"/> (the text of <paramref name="host"/>) when
+    /// the caller has one.
+    /// </summary>
+    public static (int Start, int Length)[] Zones(Shape shape, SlideXml.Snapshot? copy = null, TextHost? host = null)
     {
-        // WPS has no math zones: its equations are located in its saved text
-        if (OfficeHost.IsWps) return shape.Parent is Slide ? WpsEquations.Zones(shape) : [];
+        if (OfficeHost.IsWps)
+        {
+            if (copy is not null && host is { } known) return WpsEquations.Zones(shape, copy, known);
+            return shape.Parent is Slide ? WpsEquations.Zones(shape) : [];
+        }
         TextFrame2? frame = null;
         TextRange2? text = null, all = null;
         try

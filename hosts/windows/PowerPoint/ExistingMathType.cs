@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Core;
 using Microsoft.Office.Interop.PowerPoint;
@@ -108,7 +107,7 @@ internal sealed class ExistingMathType : IEquationEdit
             source = slide is null ? null : Find(slide, shapeId);
             if (slide is null || source is null) throw new InvalidOperationException(Texts.EquationChanged);
             // the object as it is now must still hold what was read (MathType may have changed it meanwhile)
-            if (!MathTypePackage.Read(presentation, slideId, shapeId).Object.SequenceEqual(storage))
+            if (!OleStorage.SameContent(MathTypePackage.Read(presentation, slideId, shapeId).Object, storage))
                 throw new InvalidOperationException(Texts.EquationChanged);
             MathTypeShapes.Replace(application, slide, source, mathType, scale);
         }
