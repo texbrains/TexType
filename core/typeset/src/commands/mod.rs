@@ -109,6 +109,8 @@ pub struct Defined {
     /// TexType's former text rewrite: read as if its body stood in its place (arguments put in as written, the
     /// body laid out even where the profile records the name, expanded where it is read as an argument)
     pub inline: bool,
+    /// the character that reads as this command when typed (U+2254 is `\coloneq`)
+    pub typed: Option<char>,
 }
 
 /// One reading of a name with several: its arguments and what it is (`Read`, `Defined` or `Structure`).
@@ -129,11 +131,6 @@ pub struct Symbol {
     pub ams: bool,
     /// when several entries have this character, the one a typed character is read as (else the first)
     pub preferred: bool,
-    /// only how the character is written back: the name itself reads as a structure (`\~`, text `\!`)
-    pub write_only: bool,
-    /// only the meaning of its typed character (and how that is written back): the name itself reads as a
-    /// defined command (`\coloneq`, `\restriction`)
-    pub typed: bool,
     /// how the layout draws it beyond the recorded meaning
     pub draw: Draw,
     /// the name its recorded meaning is looked up by, when not names[0] (LaTeX's `\|` is `\Vert`)
@@ -363,8 +360,7 @@ pub fn readings_of(name: &str) -> impl Iterator<Item = (&'static str, &'static R
 }
 
 /// The entry of a name as written in the input: a command with its backslash (`\alpha`, `\frac`, `\tag*`) or a
-/// character (`(`). A command that is a symbol in math mode is found before one in text mode; the symbols that
-/// only write a character back (`write_only`, `typed`) are not found.
+/// character (`(`). A command that is a symbol in math mode is found before one in text mode.
 pub fn lookup(written: &str) -> Option<&'static Command> {
     static INDEX: OnceLock<HashMap<String, &'static Command>> = OnceLock::new();
     INDEX
@@ -378,7 +374,6 @@ pub fn lookup(written: &str) -> Option<&'static Command> {
                 };
                 match &c.what {
                     What::Environment(_) => continue,
-                    What::Symbol(s) if s.write_only || s.typed => continue,
                     What::Symbol(_) if c.mode == Mode::Text => {
                         text.extend(c.names.iter().map(|n| (key(n), c)));
                         continue;
@@ -398,8 +393,7 @@ pub fn lookup(written: &str) -> Option<&'static Command> {
         .copied()
 }
 
-/// The symbol of a name as written (`\alpha`, `(`), the math one before the text one; also the symbols that only
-/// write a character back or stand for a typed character (a symbol atom of such a name is that symbol).
+/// The symbol of a name as written (`\alpha`, `(`), the math one before the text one.
 pub fn symbol_named(written: &str) -> Option<&'static Symbol> {
     static INDEX: OnceLock<HashMap<String, &'static Symbol>> = OnceLock::new();
     INDEX
@@ -426,6 +420,25 @@ pub fn symbol_named(written: &str) -> Option<&'static Symbol> {
         })
         .get(written)
         .copied()
+}
+
+/// The command a typed character reads as when it is a defined command (U+2254: `\coloneq`), with its backslash.
+pub fn typed_command(ch: char) -> Option<&'static str> {
+    static INDEX: OnceLock<HashMap<char, String>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index = HashMap::new();
+            for c in all() {
+                if let What::Defined(Defined { typed: Some(t), .. }) = c.what {
+                    index
+                        .entry(t)
+                        .or_insert_with(|| format!("\\{}", c.names[0]));
+                }
+            }
+            index
+        })
+        .get(&ch)
+        .map(String::as_str)
 }
 
 /// The environment entry of a name.
@@ -527,8 +540,6 @@ const fn symbol_of(class: Class, char: char) -> Symbol {
         fallback: None,
         ams: false,
         preferred: false,
-        write_only: false,
-        typed: false,
         draw: Draw::Recorded,
         recorded: None,
         delimiter: None,
@@ -589,6 +600,7 @@ pub const fn definition(body: &'static str) -> Defined {
         capture: false,
         layout: None,
         inline: false,
+        typed: None,
     }
 }
 
@@ -623,6 +635,7 @@ pub const fn definition_form(
             capture,
             layout: None,
             inline: false,
+            typed: None,
         }),
     }
 }
@@ -742,10 +755,10 @@ impl Command {
         self
     }
 
-    /// The same symbol, only the meaning of its typed character: its name reads as a defined command.
-    pub const fn typed(mut self) -> Command {
-        if let What::Symbol(s) = &mut self.what {
-            s.typed = true;
+    /// The same definition, read for its typed character (the character's only meaning).
+    pub const fn typed(mut self, ch: char) -> Command {
+        if let What::Defined(d) = &mut self.what {
+            d.typed = Some(ch);
         }
         self
     }
@@ -760,14 +773,6 @@ impl Command {
     pub const fn ams(mut self) -> Command {
         if let What::Symbol(s) | What::Character(s) = &mut self.what {
             s.ams = true;
-        }
-        self
-    }
-
-    /// The same symbol, only for writing its character back.
-    pub const fn write_only(mut self) -> Command {
-        if let What::Symbol(s) = &mut self.what {
-            s.write_only = true;
         }
         self
     }
@@ -799,11 +804,6 @@ mod tests {
     fn names_are_unique_but_where_an_entry_replaces_another() {
         let mut seen: HashMap<(&str, &str, bool), Package> = HashMap::new();
         for c in all() {
-            if let What::Symbol(s) = c.what {
-                if s.write_only || s.typed {
-                    continue;
-                }
-            }
             for &name in c.names {
                 for text in [false, true] {
                     // a structure takes its name in both modes: the registry finds it first, and in a mode it

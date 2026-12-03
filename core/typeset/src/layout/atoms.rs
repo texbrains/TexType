@@ -258,7 +258,7 @@ impl<'a> Adapter<'a> {
         let body = self.body(a);
         match self.symbol_of(a).map(|s| s.draw) {
             Some(Draw::Dots(dots)) => {
-                out.extend(self.smart_dots(a, dots, true));
+                out.extend(self.smart_dots(a, dots, ctx.display));
                 return true;
             }
             Some(Draw::Primes(n)) => {
@@ -322,7 +322,7 @@ impl<'a> Adapter<'a> {
                     self.box_noad(self.text_mode_box(body, ctx, tag), tag),
                 ));
             }
-            Structure::Dots(dots) => out.extend(self.smart_dots(a, dots, false)),
+            Structure::Dots(dots) => out.extend(self.smart_dots(a, dots, ctx.display)),
             _ => return self.package_command(a, kind, ctx, out),
         }
         true
@@ -394,13 +394,12 @@ impl<'a> Adapter<'a> {
 
     /// amsmath's dots, which look at the token after them (\dots chooses \dotsc before a comma, \dotsb before a
     /// binary operator or relation, \dotsi before \DOTSI, else \dotso@; \extrap@, \extra@ add \, before
-    /// punctuation or a closing delimiter). `dollar_end`: the end of the formula is `$` (the symbol `\cdots`, as
-    /// its stored pictures are), else the token the LaTeX cases have there (`\showlists`, no `\,`: the `\dots`
-    /// commands, as the cases of `\dots` record).
-    pub fn smart_dots(&self, a: AtomId, dots: Dots, dollar_end: bool) -> Vec<MItem> {
+    /// punctuation, a closing delimiter or `$`). The end of the formula is what follows it in a document: `$` in
+    /// text (so dots at the end add \,), `\]` in a display (a macro: no \,).
+    pub fn smart_dots(&self, a: AtomId, dots: Dots, display: bool) -> Vec<MItem> {
         let mut next = self.next_token(a);
-        if next == "$" && !dollar_end {
-            next = "\\showlists".into();
+        if next == "$" && display {
+            next = "\\]".into();
         }
         let meaning = if next.starts_with('\\') {
             let m = self.meaning(&next).unwrap_or("");

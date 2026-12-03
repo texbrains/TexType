@@ -37,6 +37,17 @@ const fn matrix(environment: &'static str, open: &'static str, close: &'static s
         environment,
         open,
         close,
+        braces: false,
+    }
+}
+
+/// A small matrix in physics' `\pqty`, `\bqty` or `\vqty` (a group).
+const fn braced(open: &'static str, close: &'static str) -> Reading {
+    Matrix {
+        environment: "smallmatrix",
+        open,
+        close,
+        braces: true,
     }
 }
 
@@ -146,12 +157,12 @@ pub const COMMANDS: &[Command] = &[
     read(&["vmqty"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
     read(&["matrixdeterminant"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
     read(&["mdet"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
-    read(&["spmqty"], "m:matrix(smallmatrix)", matrix("smallmatrix", "(", ")")),
+    read(&["spmqty"], "m:matrix(smallmatrix)", braced("(", ")")),
     read(&["sPmqty"], "m:matrix(smallmatrix)", matrix("smallmatrix", "\\lgroup", "\\rgroup")),
-    read(&["sbmqty"], "m:matrix(smallmatrix)", matrix("smallmatrix", "[", "]")),
-    read(&["svmqty"], "m:matrix(smallmatrix)", matrix("smallmatrix", "\\lvert", "\\rvert")),
-    read(&["smallmatrixdeterminant"], "m:matrix(smallmatrix)", matrix("smallmatrix", "\\lvert", "\\rvert")),
-    read(&["smdet"], "m:matrix(smallmatrix)", matrix("smallmatrix", "\\lvert", "\\rvert")),
+    read(&["sbmqty"], "m:matrix(smallmatrix)", braced("[", "]")),
+    read(&["svmqty"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
+    read(&["smallmatrixdeterminant"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
+    read(&["smdet"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
     // a text between quads
     read(&["qq"], "m:text", QuadText),
     read(&["qqtext"], "m:text", QuadText),

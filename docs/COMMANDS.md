@@ -515,6 +515,47 @@ Found, not changed: a switch with a rest argument inside `[...]` reads past the 
 `\sqrt[\rmfamily 3]{x}` and `\sqrt[\em 3]{x}` already do); text italics (`\text{a {\it b} c}`) draw no glyph without
 the app's measure hook, as before; the 17 `\sym...` (unicode_math) are still former rewrites marked as candidates.
 
+Done: step 7b (2026-12-03, awaiting the owner's look; not committed). The sheet is `target/command-table/step7b.html`
+(today, after, LaTeX from real runs made for it: pdfLaTeX with the cm or ntx preamble plus the package named, display as
+`\[...\]`, text as `$...$` in a paragraph; item 7 XeLaTeX + unicode-math).
+
+- One meaning per name: `Symbol.typed` and `Symbol.write_only` are gone. `\coloneq`, `\coloneqq` are only mathtools'
+  definitions; a typed U+2254 reads as `\coloneq` (`Defined.typed`, `commands::typed_command`; unicode-math's name of the
+  character): in cm the typed character drew nothing, now mathtools' sign; in ntx newtxmath's recorded glyph as before
+  (newtxmath defines `\coloneq` before mathtools' `\providecommand`). `\restriction` is an alias of `\upharpoonright`
+  (amssymb's `\let`); a typed U+21BE is `\upharpoonright`. `\colonequals` keeps its definition (`\coloneq`); only its
+  typed symbol is gone. Open, for the owner: colonequals.sty defines `\colonequals` differently (no -1.2mu kern) and its
+  other names are mathtools' and newtxmath's too. Other names of two meanings: none left; `\qty`, `\braket`, physics'
+  trigonometric functions and plain second forms are forms told apart by their arguments (decided).
+- Physics matrices: a first `[` of the content is a cell's (`\pmqty[x]{a}` draws physics.sty's matrix of `[`, then
+  `x]a`). Found with it and fixed: physics.sty sets `\pmqty`, `\bmqty`, `\vmqty`, `\Pmqty`, `\mdet`, `\sPmqty` as their
+  `\left...\right` (inner) and `\spmqty`, `\sbmqty`, `\svmqty`, `\smdet` inside `\pqty`/`\bqty`/`\vqty` (a group); the
+  reader's `\mathord` is gone for them (`Reading::Matrix { braces }`).
+- `smallmatrix*`: mathtools' small matrix with one alignment (`o:string`, `[l|c|r]`); `subequations`: its content laid out
+  as it stands; `math`: its content in text style. None is a plain matrix any more.
+- LaTeX written back: a typed `~` in math is written `~` (TeX's tie, what it draws), a text `!` is written `!`.
+  `tests/round_trip.rs`: every symbol and character entry by each name and its typed character (1,411 forms) is written
+  as for an edited formula and read again: a name reads back as the same tree, a typed character draws the same picture
+  as its LaTeX in both profiles, the LaTeX reads back as itself.
+- Dots at the end: real documents add amsmath's `\,` after `\dots`, `\cdots`, `\dotsb`, `\dotsc`, `\dotsm`, `\dotso` at the
+  end of an inline formula (`$` follows) and not in a display (`\]`, a macro; `$$` would add it); `\ldots`, `\dotsi` never.
+  The Dots kinds and the symbol `\cdots` now read the end so. The comparison cases misrepresent inline formulas there:
+  they are recorded with `\showlists` before `$`; affected: `wide/089-text` (cm, ntx), now a known difference with that
+  reason (cm 12 -> 13, ntx 16 -> 17). The corpus is not rewritten.
+- A switch inside `[...]` ends at its `]` (`Parser::in_optional_argument`): `\sqrt[\bf 3]{x}`, `\rmfamily`, `\em`.
+- The 17 `\sym...`: not changed; the sheet compares them with unicode-math and proposes one kind that maps each letter by its
+  class as unicode-math does (bold-style=TeX), onto the profile's fonts, the nearest where a font is missing.
+
+Stored pictures changed (10): `wide/089-text` (`\dots`, cm and ntx), and in both extra files `\cdots`, `\begin{math}x\end{math}`,
+`\begin{subequations}x\end{subequations}`, `\begin{smallmatrix*}a&b\end{smallmatrix*}` (display). The step 6 dump before and after
+(its 82,670 sources and 52 for these items, both profiles, display and inline): 408 sources (1,116 pictures) differ,
+each holding a name of an item (10 hold two): colon names 6, physics matrices 120, the environments 24, dots 263 (at the
+formula's end, or before a command that adds nothing there), switches in `[...]` 5; none without one.
+
+Found, not changed: dots at the end of an alphabet or colour group (`\mathbf{\cdots}`, `\textcolor{blue}{\cdots}`) read the
+formula's end, where LaTeX meets the group's `}`; the text accent `\~` falls back to an acute accent for letters it does not
+know (MathLive's table); a typed character in text is a text atom, its LaTeX (`\ss`) a symbol atom (same picture).
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

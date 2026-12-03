@@ -348,6 +348,30 @@ impl<'a> Adapter<'a> {
                 None => body,
             }
         };
+        // mathtools' starred matrices: one alignment (`l`, `c`, `r`) for every column, `c` by default
+        let starred_align = || {
+            let args = data
+                .and_then(|d| d.environment_arguments.as_deref())
+                .unwrap_or("");
+            args.strip_prefix('[')
+                .map(str::trim_start)
+                .and_then(|r| {
+                    r.chars()
+                        .next()
+                        .filter(|c| "lcr".contains(*c))
+                        .map(|c| (c, &r[1..]))
+                })
+                .filter(|(_, r)| r.trim_start().starts_with(']'))
+                .map_or('c', |(c, _)| c)
+        };
+        // the cells in order, as one list
+        let content = || -> Vec<AtomId> {
+            self.array_rows(a)
+                .iter()
+                .flat_map(|row| self.row_cells(row))
+                .flatten()
+                .collect()
+        };
         match environment.map(|e| (e.rows, e.cells)) {
             Some((
                 Rows::Matrix {
@@ -356,6 +380,20 @@ impl<'a> Adapter<'a> {
                 },
                 _,
             )) => matrix("*{10}{c}", &stretch, delims(d)),
+            // LaTeX's math environment is \(...\): its content in text style
+            Some((
+                Rows::One {
+                    display: false,
+                    center: false,
+                },
+                _,
+            )) => {
+                let mut list = vec![style_item(TEXT_STYLE, tg(a))];
+                list.extend(self.list(Some(&content()), ctx));
+                vec![noad_item(self.group_noad(list, tg(a)))]
+            }
+            // amsmath's subequations only numbers what it holds: its content as it stands
+            Some((Rows::Equation { display: false }, _)) => self.list(Some(&content()), ctx),
             Some((
                 Rows::Cases {
                     right: false,
@@ -389,21 +427,7 @@ impl<'a> Adapter<'a> {
                 _,
             )) => {
                 // mathtools \MT_matrix_begin:N: \hskip-\arraycolsep \array{*\c@MaxMatrixCols #1}
-                let args = data
-                    .and_then(|d| d.environment_arguments.as_deref())
-                    .unwrap_or("");
-                let align = args
-                    .strip_prefix('[')
-                    .map(str::trim_start)
-                    .and_then(|r| {
-                        r.chars()
-                            .next()
-                            .filter(|c| "lcr".contains(*c))
-                            .map(|c| (c, &r[1..]))
-                    })
-                    .filter(|(_, r)| r.trim_start().starts_with(']'))
-                    .map_or('c', |(c, _)| c);
-                matrix(&format!("*{{10}}{{{align}}}"), "1", delims(d))
+                matrix(&format!("*{{10}}{{{}}}", starred_align()), "1", delims(d))
             }
             Some((Rows::Subarray, _)) => {
                 let left = data.is_some_and(|d| {
@@ -463,8 +487,16 @@ impl<'a> Adapter<'a> {
                     starred: false,
                 },
                 _,
-            )) => self.small_matrix_env(a, ctx),
-            // any other (`math`, `subequations`, `smallmatrix*`): a plain matrix
+            )) => self.small_matrix_env(a, ctx, 'c'),
+            // mathtools' smallmatrix* (\MT_smallmatrix_begin:N)
+            Some((
+                Rows::Matrix {
+                    delims: None,
+                    starred: true,
+                },
+                _,
+            )) => self.small_matrix_env(a, ctx, starred_align()),
+            // any other (`center`): a plain matrix
             _ => matrix("*{10}{c}", &stretch, None),
         }
     }
@@ -667,8 +699,8 @@ impl<'a> Adapter<'a> {
         vc
     }
 
-    /// amsmath smallmatrix
-    pub fn small_matrix_env(&self, a: AtomId, ctx: Ctx) -> Vec<MItem> {
+    /// amsmath's smallmatrix, and mathtools' smallmatrix* with its column alignment (`l`, `c`, `r`)
+    pub fn small_matrix_env(&self, a: AtomId, ctx: Ctx, align: char) -> Vec<MItem> {
         let tag = tg(a);
         let ex = PT; // \ex@ at 10pt
         let rows = self.array_rows(a);
@@ -691,9 +723,13 @@ impl<'a> Adapter<'a> {
                     } else {
                         vec![new_kern(thick, tag)]
                     };
-                    l.push(self.hfil(a));
+                    if align != 'l' {
+                        l.push(self.hfil(a));
+                    }
                     l.extend(f);
-                    l.push(self.hfil(a));
+                    if align != 'r' {
+                        l.push(self.hfil(a));
+                    }
                     l
                 })
                 .collect();

@@ -286,6 +286,10 @@ pub fn code_point_to_latex(c: &str) -> Option<String> {
             return Some(latex.to_string());
         }
     }
+    // a character whose meaning is a defined command (U+2254 is \coloneq)
+    if let Some(command) = char::from_u32(codepoint).and_then(crate::commands::typed_command) {
+        return Some(command.to_string());
+    }
     let (ch, variant, style) = unicode_to_math_variant(codepoint);
     if variant.is_none() && style.is_none() {
         return None;

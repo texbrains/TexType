@@ -46,10 +46,6 @@ pub const COMMANDS: &[Command] = &[
     s(&["Coppa", "Koppa"], Ord, '\u{03d8}').ams(),
     s(&["sampi"], Ord, '\u{03e1}').ams(),
     s(&["Sampi"], Ord, '\u{03e0}').ams(),
-    // a typed character; the name reads as the definition below
-    s(&["colonequals"], Rel, '\u{2254}').typed(),
-    // a typed `~` (U+007E) in math is written `\~`, which reads back as the text accent
-    s(&["~"], Rel, '~').write_only(),
     s(&["differencedelta"], Rel, '\u{2206}'),
     s(&["mvert"], Rel, '\u{2223}'),
     s(&["backdoubleprime"], Ord, '\u{2036}').ams(),
