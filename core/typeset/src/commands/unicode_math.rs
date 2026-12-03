@@ -3,7 +3,8 @@
 use super::Class::Rel;
 use super::{symbol, Command, Package};
 
-use super::kinds::{integral, Structure};
+use super::kinds::Family::{Bb, Bf, Cal, Frak, Mi, Rm, Scr, Sf, Tt};
+use super::kinds::{integral, Face, Family, Letter, Structure, UnicodeAlphabet};
 use super::structure;
 use super::Mode::{self, Both};
 
@@ -11,12 +12,65 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
     structure(Package::UnicodeMath, names, args, s)
 }
 
-const fn d(names: &'static [&'static str], body: &'static str) -> Command {
-    super::defined(Package::UnicodeMath, names, "m", body)
-}
-
 const fn s(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::UnicodeMath, names, class, char)
+}
+
+const KEPT: Face = Face {
+    letter: Letter::Kept,
+    bold: false,
+};
+const BBM: Face = Face {
+    letter: Letter::Bbm,
+    bold: false,
+};
+/// upgreek's upright letter
+const UPRIGHT: Face = Face {
+    letter: Letter::Symbol(Package::Upgreek),
+    bold: false,
+};
+
+/// In the family of a math alphabet.
+const fn of(family: Family) -> Face {
+    Face {
+        letter: Letter::Alphabet(family),
+        bold: false,
+    }
+}
+
+/// In bold symbols (bm).
+const fn bold(face: Face) -> Face {
+    Face {
+        letter: face.letter,
+        bold: true,
+    }
+}
+
+/// In the family of a math alphabet, in bold symbols (`\boldsymbol{\mathcal{A}}`).
+const fn bm(family: Family) -> Face {
+    bold(of(family))
+}
+
+const BOLD: Face = bold(KEPT);
+const BOLD_UPRIGHT: Face = bold(UPRIGHT);
+
+/// An alphabet: the faces of Latin capitals, Latin small letters, Greek capitals, Greek small letters, digits.
+const fn a(
+    names: &'static [&'static str],
+    latin_upper: Face,
+    latin_lower: Face,
+    greek_upper: Face,
+    greek_lower: Face,
+    digit: Face,
+) -> Command {
+    let alphabet = UnicodeAlphabet {
+        latin_upper,
+        latin_lower,
+        greek_upper,
+        greek_lower,
+        digit,
+    };
+    f(names, "m:math", Structure::UnicodeAlphabet(alphabet))
 }
 
 pub const COMMANDS: &[Command] = &[
@@ -75,22 +129,24 @@ pub const COMMANDS: &[Command] = &[
     ),
     f(&["intclockwise"], "", integral('\u{2231}', false)),
     f(&["intctrclockwise"], "", integral('\u{2a11}', false)),
-    // step-7 candidates: the alphabets as TexType's rewrite drew them (unicode-math: Unicode math letters)
-    d(&["symup"], "\\mathrm{#1}").inline(),
-    d(&["symit"], "\\mathit{#1}").inline(),
-    d(&["symbf"], "\\mathbf{#1}").inline(),
-    d(&["symbfup"], "\\mathbf{#1}").inline(),
-    d(&["symbfit"], "\\mathbfit{#1}").inline(),
-    d(&["symbb"], "\\mathbb{#1}").inline(),
-    d(&["symcal"], "\\mathcal{#1}").inline(),
-    d(&["symbfcal"], "\\mathbf{\\mathcal{#1}}").inline(),
-    d(&["symscr"], "\\mathscr{#1}").inline(),
-    d(&["symbfscr"], "\\mathbf{\\mathscr{#1}}").inline(),
-    d(&["symfrak"], "\\mathfrak{#1}").inline(),
-    d(&["symbffrak"], "\\mathbf{\\mathfrak{#1}}").inline(),
-    d(&["symsfup"], "\\mathsf{#1}").inline(),
-    d(&["symsfit"], "\\mathsf{\\mathit{#1}}").inline(),
-    d(&["symbfsfup"], "\\mathbf{\\mathsf{#1}}").inline(),
-    d(&["symbfsfit"], "\\mathbfit{#1}").inline(),
-    d(&["symtt"], "\\mathtt{#1}").inline(),
+    // the alphabets: latin upper, latin lower, greek upper, greek lower, digits, as unicode-math maps them
+    // (bold-style=TeX, checked against XeLaTeX); the nearest font only where the profile has none (script small
+    // letters, double-struck Greek, bold upright and bold sans Greek)
+    a(&["symup"], of(Rm), of(Rm), of(Rm), UPRIGHT, of(Rm)),
+    a(&["symit"], KEPT, KEPT, of(Mi), KEPT, KEPT),
+    a(&["symbf"], of(Bf), of(Bf), of(Bf), BOLD, of(Bf)),
+    a(&["symbfup"], of(Bf), of(Bf), of(Bf), BOLD_UPRIGHT, of(Bf)),
+    a(&["symbfit"], BOLD, BOLD, bm(Mi), BOLD, KEPT),
+    a(&["symbb"], of(Bb), BBM, KEPT, KEPT, BBM),
+    a(&["symcal"], of(Cal), KEPT, KEPT, KEPT, KEPT),
+    a(&["symscr"], of(Scr), KEPT, KEPT, KEPT, KEPT),
+    a(&["symbfcal"], bm(Cal), BOLD, KEPT, KEPT, KEPT),
+    a(&["symbfscr"], bm(Scr), BOLD, KEPT, KEPT, KEPT),
+    a(&["symfrak"], of(Frak), of(Frak), KEPT, KEPT, KEPT),
+    a(&["symbffrak"], bm(Frak), bm(Frak), KEPT, KEPT, KEPT),
+    a(&["symsfup"], of(Sf), of(Sf), KEPT, KEPT, of(Sf)),
+    a(&["symsfit"], of(Sf), of(Sf), KEPT, KEPT, KEPT),
+    a(&["symbfsfup"], bm(Sf), bm(Sf), bm(Sf), BOLD, of(Bf)),
+    a(&["symbfsfit"], bm(Sf), bm(Sf), bm(Sf), BOLD, KEPT),
+    a(&["symtt"], of(Tt), of(Tt), KEPT, KEPT, of(Tt)),
 ];

@@ -44,6 +44,23 @@ pub(super) fn style(
     }
 }
 
+/// unicode-math's alphabets (`\symbf`): the argument as the atom's body (the layout draws each character by its
+/// kind), written back with the command.
+pub(super) fn unicode_alphabet() -> Function {
+    Function::new()
+        .create_atom(|p, o| {
+            let body = arg(&o, 0);
+            plain_atom(p, &o, None, Some(body))
+        })
+        .serialize(|tree, id, options| {
+            let body = body_to_latex(tree, id, options);
+            if options.skip_styles {
+                return body;
+            }
+            format!("{}{{{body}}}", tree.atom(id).command)
+        })
+}
+
 /// The font size, 1 (`\tiny`) to 10 (`\Huge`).
 pub(super) fn size(size: u8) -> Function {
     Function::new().apply_style(move |style, _, _, _| {

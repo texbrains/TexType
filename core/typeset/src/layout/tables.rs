@@ -2,8 +2,8 @@
 //! alignment pieces. Ported from ui/kernel/src/layout/adapter-tables.ts.
 
 use crate::arith::{decimal_to_scaled, nx_plus_y, xn_over_d};
-use crate::commands::kinds::Family;
 pub use crate::commands::kinds::{fills, ArrowFill, ExtArrow, FillPiece, LabelSpace};
+use crate::commands::kinds::{Family, UnicodeAlphabet};
 use crate::commands::Structure;
 use crate::parse::{AtomId, AtomType, ParseMode, Tree};
 
@@ -121,6 +121,20 @@ pub struct Ctx {
     pub boldmath: bool,
     /// inside bbm.sty's \mathbbm: its \mathbb is the outline alphabet
     pub bbm: bool,
+    /// inside a unicode-math alphabet (`\symbf`): its characters drawn by their kind
+    pub unicode: Option<UnicodeScope>,
+}
+
+/// A unicode-math alphabet's argument: the alphabet, and the context and style at its command (each character it
+/// maps is drawn from them).
+#[derive(Clone, Copy, Debug)]
+pub struct UnicodeScope {
+    pub alphabet: UnicodeAlphabet,
+    pub fam: i64,
+    pub bold: bool,
+    pub bbm: bool,
+    /// the math alphabet and weight of the command's own style (one set inside the argument wins)
+    pub style: (Option<Family>, Option<super::Bold>),
 }
 
 pub const BASE_CTX: Ctx = Ctx {
@@ -130,6 +144,7 @@ pub const BASE_CTX: Ctx = Ctx {
     display: false,
     boldmath: false,
     bbm: false,
+    unicode: None,
 };
 
 /// The closing delimiter of each opening one (the kernel's RIGHT_DELIM).

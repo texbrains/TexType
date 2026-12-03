@@ -323,6 +323,9 @@ impl<'a> Adapter<'a> {
                 ));
             }
             Structure::Dots(dots) => out.extend(self.smart_dots(a, dots, ctx.display)),
+            Structure::UnicodeAlphabet(alphabet) if body.is_some() => {
+                out.extend(self.unicode_alphabet(a, alphabet, ctx))
+            }
             _ => return self.package_command(a, kind, ctx, out),
         }
         true
