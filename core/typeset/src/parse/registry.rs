@@ -1,9 +1,8 @@
 //! The command registry: symbols, functions and environments, and their lookup (getDefinition, charToLatex).
 //! Ported from ui/kernel/src/kernel/latex-commands/definitions-utils.ts and latex-commands/types.ts.
 //!
-//! Symbols and environments are read from the command table (crate::commands). The functions' definitions files
-//! (commands/*.rs) register into the same Registry, built once in the order the TypeScript modules registered (a
-//! later definition of a name replaces an earlier one).
+//! Symbols, functions (the table's structures, built by parse::kinds) and environments are read from the command
+//! table (crate::commands).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -69,7 +68,6 @@ pub struct SymbolDef {
 pub struct FunctionDef {
     pub params: Vec<Param>,
     pub infix: bool,
-    pub is_function: bool,
     pub if_mode: Option<ParseMode>,
     pub apply_mode: Option<ParseMode>,
     pub parse: Option<ParseFn>,
@@ -88,7 +86,8 @@ impl std::fmt::Debug for FunctionDef {
     }
 }
 
-/// The options of defineFunction, as a builder: `Function::new().create_atom(|p, o| ...)`.
+/// What a structure kind does, as a builder: `Function::new().create_atom(|p, o| ...)`; the parameters and the
+/// mode come from the entry.
 #[derive(Clone, Default)]
 pub struct Function(FunctionDef);
 
@@ -96,20 +95,12 @@ impl Function {
     pub fn new() -> Function {
         Function::default()
     }
-    pub fn if_mode(mut self, mode: ParseMode) -> Self {
-        self.0.if_mode = Some(mode);
-        self
-    }
     pub fn apply_mode(mut self, mode: ParseMode) -> Self {
         self.0.apply_mode = Some(mode);
         self
     }
     pub fn infix(mut self) -> Self {
         self.0.infix = true;
-        self
-    }
-    pub fn is_function(mut self) -> Self {
-        self.0.is_function = true;
         self
     }
     pub fn parse(mut self, f: impl Fn(&mut Parser) -> Args + Send + Sync + 'static) -> Self {
@@ -201,51 +192,8 @@ pub struct Registry {
     pub argument_writers: HashMap<String, ArgumentWriter>,
 }
 
-/// The parameters of a template: `[...]` optional, `{...}` required; `:type` after an optional name.
-pub fn parse_parameter_template(template: &str) -> Vec<Param> {
-    fn arg_type(t: &str) -> String {
-        match t.find(':') {
-            Some(i) => {
-                let rest = &t[i + 1..];
-                let end = rest.find('=').unwrap_or(rest.len());
-                if end == 0 {
-                    "auto".into()
-                } else {
-                    super::js::trim(&rest[..end]).to_string()
-                }
-            }
-            None => "auto".into(),
-        }
-    }
-    let mut result = Vec::new();
-    if template.is_empty() {
-        return result;
-    }
-    let parts: Vec<&str> = template.split(']').collect();
-    if parts[0].starts_with('[') {
-        result.push(Param {
-            is_optional: true,
-            kind: arg_type(&parts[0][1..]),
-        });
-        for p in &parts[1..] {
-            result.extend(parse_parameter_template(p));
-        }
-    } else {
-        let parts: Vec<&str> = template.split('}').collect();
-        if parts[0].starts_with('{') {
-            result.push(Param {
-                is_optional: false,
-                kind: arg_type(&parts[0][1..]),
-            });
-            for p in &parts[1..] {
-                result.extend(parse_parameter_template(p));
-            }
-        }
-    }
-    result
-}
-
-fn atom_type(class: Class) -> AtomType {
+/// The atom type of a math class.
+pub(crate) fn atom_type(class: Class) -> AtomType {
     match class {
         Class::Ord => AtomType::Mord,
         Class::Op => AtomType::Mop,
@@ -280,7 +228,7 @@ pub fn signature_params(signature: &str) -> Vec<Param> {
 }
 
 impl Registry {
-    /// The registry of the command table's symbols and environments (the functions are added by their files).
+    /// The registry of the command table's symbols, functions and environments.
     pub fn new() -> Registry {
         let mut r = Registry::default();
         // the characters the parser expands keep their LaTeX (a later one for a character wins)
@@ -310,6 +258,15 @@ impl Registry {
                 let codepoint = s.char.map_or(0, u32::from);
                 for name in c.names {
                     let key = symbol_key(c, name);
+                    if s.write_only {
+                        let index = if c.mode == Mode::Text {
+                            &mut self.text_reverse
+                        } else {
+                            &mut self.reverse_symbols
+                        };
+                        index.entry(codepoint).or_insert(key);
+                        continue;
+                    }
                     if c.mode != Mode::Text {
                         self.symbols.insert(
                             key.clone(),
@@ -329,6 +286,19 @@ impl Registry {
                     }
                 }
             }
+            What::Structure(s) => {
+                let mut def = super::kinds::function(c, s).0;
+                def.params = signature_params(c.args);
+                def.if_mode = match c.mode {
+                    Mode::Math => Some(ParseMode::Math),
+                    Mode::Text => Some(ParseMode::Text),
+                    Mode::Both => None,
+                };
+                let def = Arc::new(def);
+                for name in c.names {
+                    self.functions.insert(format!("\\{name}"), def.clone());
+                }
+            }
             What::Environment(env) => {
                 let def = Arc::new(EnvironmentDef {
                     tabular: !matches!(env.rows, Rows::One { .. }),
@@ -340,16 +310,6 @@ impl Registry {
                     self.environments.insert(name.to_string(), def.clone());
                 }
             }
-        }
-    }
-
-    /// defineFunction: the names without their backslash, the parameter template ('{}', '[string]{auto}'...).
-    pub fn define_function(&mut self, names: &[&str], parameters: &str, f: Function) {
-        let mut def = f.0;
-        def.params = parse_parameter_template(parameters);
-        let def = Arc::new(def);
-        for name in names {
-            self.functions.insert(format!("\\{name}"), def.clone());
         }
     }
 
@@ -470,12 +430,12 @@ impl Registry {
     }
 }
 
-/// The registry, built on first use from the command table and every definitions file (commands::register_all).
+/// The registry, built on first use from the command table, with the package readers (kinds::register_readers).
 pub fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
     REGISTRY.get_or_init(|| {
         let mut r = Registry::new();
-        super::commands::register_all(&mut r);
+        super::kinds::register_readers(&mut r);
         r
     })
 }

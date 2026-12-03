@@ -6,63 +6,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{ParseLatexOptions, Parser};
+use crate::commands::{Structure, What};
 use crate::parse::atom::AtomId;
 use crate::parse::atoms::{new_macro, MacroOptions};
 use crate::parse::registry::registry;
 use crate::parse::tokenizer::{tokens_to_string, MacroArgs};
 use crate::parse::types::ParseMode;
-
-/// The physics package's matrix commands and the environment each wraps its argument in.
-pub const KERNEL_PHYSICS_MATRIX_WRAPPERS: &[(&str, &str, &str)] = &[
-    ("pmqty", "\\begin{pmatrix}", "\\end{pmatrix}"),
-    (
-        "Pmqty",
-        "\\left\\lgroup\\begin{matrix}",
-        "\\end{matrix}\\right\\rgroup",
-    ),
-    ("bmqty", "\\begin{bmatrix}", "\\end{bmatrix}"),
-    ("vmqty", "\\begin{vmatrix}", "\\end{vmatrix}"),
-    ("matrixquantity", "\\begin{matrix}", "\\end{matrix}"),
-    ("mqty", "\\begin{matrix}", "\\end{matrix}"),
-    ("matrixdeterminant", "\\begin{vmatrix}", "\\end{vmatrix}"),
-    ("mdet", "\\begin{vmatrix}", "\\end{vmatrix}"),
-    (
-        "spmqty",
-        "\\left(\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right)",
-    ),
-    (
-        "sPmqty",
-        "\\left\\lgroup\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right\\rgroup",
-    ),
-    (
-        "sbmqty",
-        "\\left[\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right]",
-    ),
-    (
-        "svmqty",
-        "\\left\\lvert\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right\\rvert",
-    ),
-    (
-        "smallmatrixquantity",
-        "\\begin{smallmatrix}",
-        "\\end{smallmatrix}",
-    ),
-    ("smqty", "\\begin{smallmatrix}", "\\end{smallmatrix}"),
-    (
-        "smallmatrixdeterminant",
-        "\\left\\lvert\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right\\rvert",
-    ),
-    (
-        "smdet",
-        "\\left\\lvert\\begin{smallmatrix}",
-        "\\end{smallmatrix}\\right\\rvert",
-    ),
-];
 
 /// Mark the parameters of an unexpanded macro's definition as its slots: each `#n` not after `\` becomes
 /// `\kernelmacroarg{n}{#n}`.
@@ -99,13 +48,12 @@ impl Parser {
                 }
             }
         }
+        // the commands that read their brace group as written are not expanded as macros of the same name
         let bare = name.get(1..).unwrap_or("");
-        if KERNEL_PHYSICS_MATRIX_WRAPPERS
-            .iter()
-            .any(|(k, _, _)| *k == bare)
-            || matches!(name, "\\substack" | "\\qq" | "\\qqtext")
-        {
-            return None;
+        if let Some(c) = crate::commands::structure_of(bare) {
+            if let What::Structure(Structure::Wrapper { .. } | Structure::Substack) = c.what {
+                return None;
+            }
         }
         let def = self.context.get_macro(name)?;
         let initial = self.index;

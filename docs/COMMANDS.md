@@ -1,7 +1,7 @@
 # Commands
 
 How TexType knows LaTeX commands: one table, one entry per command (decided 2026-12-02, `DECISIONS.md`, "One
-command, one definition"). This is the plan; steps 0 and 1 are done (section 4). Counts were measured on
+command, one definition"). This is the plan; steps 0 to 2 are done (section 4). Counts were measured on
 `gpui-migration` at 851b700, from the built registry where possible.
 
 ## 1. Where command knowledge lives today
@@ -250,6 +250,50 @@ every symbol, character and environment in several forms): identical. Deviations
   parser and `atoms/array.rs` read cell mode, text column, display lines and column specification from the entry;
   the only environment name left in `parse/` is `lines` (the rows of `\displaylines`, a function). The layout still
   dispatches on environment names (`layout/arrays.rs`, step 4).
+
+Done: step 2. Every function is a `Structure` entry: 397 entries, 401 names. Aliases share an entry only where one
+package spells one command twice: `\ne \neq`, `\class \htmlClass`, `\cssId \htmlId`, `\style \htmlStyle`; every
+other name has its own entry (names in one old definition often meant different commands, `\fbox` and `\hbox`).
+Entries by package: `latex` 207, `input` 35, `amsmath` 33, `texvc` 26, `mathtools` 22, `unicode_math` 20, `physics`
+18, `own` 8, `amssymb` 6, `esint` 5, and the new files `xcolor` 4, `cancel` 4, `tensor` 4, `mhchem` 2, `bm`,
+`mathrsfs`, `siunitx` 1 each. `commands/kinds.rs` `Structure` has 62 kinds: Operator, BigOperator, MathOperator,
+OperatorName, MathClass, Radical, Fraction (forms Command, Continued, Infix, InfixDelims, Above, General, Partial),
+Middle, SizedDelimiter, Space (Named, Value, Root), Negation, Style, Size, FontSetting, Bold, Color, ColorBox,
+FrameColorBox, BBox, Boxed, Text, TextBox, MathStyle, Emphasis, Wrapped, Tooltip, Annotation, MathChoice, CharCode,
+Rule, Line, Stack (Over, Under, Both, Class), Phantom, Smash, Strut, Lap, Raise, Slot, Accent, WideAccent, Arc,
+UnderTilde, TextAccent, Enclose, Cancel, CancelTo, OverArrow, ExtensibleArrow, Bracket, Register, Indices, Tensor,
+Chemistry, ChemArrow, ChemLap, DisplayLines, Wrapper, Substack, Tag, Label, NoTag, Intertext. `parse/commands/` is
+`parse/kinds/`: `mod.rs` maps a kind and its parameters to what the parser does, one file per family (operators,
+fractions, styles, boxes, stacks, accents, enclose, packages, lines); the environments' atoms and the package
+readers moved along unchanged. The registry builds its functions from the entries: the parameters from the
+signature (`m`, `o` and slot kinds; they give exactly the old parameter templates), the mode restriction from
+`mode`. Where a definition compared the command name, the entry has a parameter now (`\frac` and its forms, `\bigl`
+..., the sizes, `\liminf`, `\Re`, `\ce`/`\pu`, `\stackrel`/`\stackbin`, `\operatorname*`, `\mathbin` ..., `\over`
+/`\atop`/`\choose`, the physics matrices). Still taken from the name: the picture of the over arrows, arrows with
+labels and wide accents, and the text of operator names. The parser's skip list in `scan_macro` asks the table
+(Wrapper and Substack entries); `KERNEL_PHYSICS_MATRIX_WRAPPERS` is gone, its brackets are in the physics entries.
+Proof: `parse.rs` 1,604 of 1,604 (strict), all other tests unchanged, and the registry dump of step 1 extended by
+the 401 functions (parameters, infix, mode, applied mode, which parts they define) and about 32,000 parse trees with
+their LaTeX (as written and without styles) of every function in 27 forms, in math, in text and inside `\text`:
+identical but for two intended differences: `\~` is no longer in the symbol map (below), and `FunctionDef`'s
+`is_function`, which nothing read, is gone. Deviations from section 2:
+
+- A structure takes its name in both modes: the registry finds it before any symbol, and in a mode it does not work
+  in the name means nothing. The uniqueness test counts it so. Two symbols had the name of a structure: `\~` (input,
+  math) and `\!` (latex, text). Both are kept as `write_only` symbols, used only to write a character back: a typed
+  `~` (U+007E) in math is written `\~`, a text `!` is written `\!`, and both read back as the structure (the text
+  accent, the negative thin space). This is today's behaviour, kept unchanged; it wants an owner decision.
+- Kinds hold the parameters the parser reads. What only the layout tells apart (the math style of `\displaystyle`
+  ..., `\overline` and `\underline`, the frame of `\fbox`) it still reads by name (step 4).
+- A kind that reads its own arguments (`\genfrac`, the text accents, `\tensor`, `\indices`, the wrappers) keeps the
+  signature it had as a parameter template; the parser does not use it.
+- The package of an entry is a first attribution, as for the symbols.
+
+Step 3 starts from: the package reader (`kernel_packages.rs` `read()` with `crate::expand::package_commands()`)
+still runs before the table in `scan_macro` and takes `\ang` and `\qty` before their entries; the argument writers are
+registered by kind name in the registry; `parse/macros.rs` still defines the physics matrix and `\substack` macros
+that the Wrapper and Substack entries shadow. Found while testing, not changed: parsing `\sbmqty[x]{a}{b}{c}` (a
+physics matrix with a size that is not a number) does not finish; memory grows until the process is killed.
 
 `svg_cases.rs` (SVG writer against the TypeScript) and `mhchem.rs` (mhchem text against the TypeScript) know no
 command; they stay until `ui/kernel` is removed.

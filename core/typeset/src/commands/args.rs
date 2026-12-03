@@ -3,7 +3,11 @@
 //! the entries that need them.
 //!
 //! Slot kinds: `colspec` (a column specification), `string` (the text as written), `position` (amsmath's `t`, `b` or
-//! `c`); none: an argument of the mode it stands in.
+//! `c`), `value` (a dimension, number or colour), `delim` (a delimiter), `bbox` (MathJax's box options),
+//! `balanced-string` (the text with its braces), `expression`, `math`, `text` (an argument in that mode), `rest` (the
+//! rest of the group); a `*` after the kind: read after the command has set its style or atom (the argument it
+//! styles, `m:text*`); none: an argument of the mode it stands in. The first two arguments of an infix command
+//! (`\over`) are the parts before and after it.
 
 /// One argument of a signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

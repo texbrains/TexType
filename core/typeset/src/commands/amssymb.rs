@@ -3,6 +3,13 @@
 use super::Class::{Bin, Close, Open, Ord, Rel};
 use super::{symbol, Command, Mode::Both, Package};
 
+use super::kinds::{integral, style, Structure};
+use super::structure;
+
+const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
+    structure(Package::Amssymb, names, args, s)
+}
+
 const fn s(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::Amssymb, names, class, char)
 }
@@ -243,4 +250,24 @@ pub const COMMANDS: &[Command] = &[
     a(&["beth"], Ord, '\u{2136}'),
     a(&["daleth"], Ord, '\u{2138}'),
     a(&["gimel"], Ord, '\u{2137}'),
+    // commands with arguments: these do nothing in text mode in LaTeX
+    f(
+        &["mathbb"],
+        "m:math*",
+        style(
+            None,
+            &[("variant", "double-struck"), ("variantStyle", "up")],
+        ),
+    )
+    .mode(Both),
+    f(
+        &["mathfrak"],
+        "m:math*",
+        style(None, &[("variant", "fraktur"), ("variantStyle", "up")]),
+    )
+    .mode(Both),
+    f(&["Cap"], "", integral('\u{22d2}', true)),
+    f(&["Cup"], "", integral('\u{22d3}', true)),
+    f(&["doublecap"], "", integral('\u{22d2}', true)),
+    f(&["doublecup"], "", integral('\u{22d3}', true)),
 ];

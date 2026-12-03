@@ -13,8 +13,6 @@ mod scan;
 
 use std::rc::Rc;
 
-pub use macros::KERNEL_PHYSICS_MATRIX_WRAPPERS;
-
 use super::atom::{AtomId, Tree};
 use super::context::Context;
 use super::registry::{get_definition, Definition};

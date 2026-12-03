@@ -4,17 +4,18 @@
 //!
 //! - `parse_for_layout` reads a formula as the app reads it for layout (mathlive-ssr.ts parseForLayout);
 //! - the tree is an arena (`Tree`, `AtomId`); `Tree::to_json` is the original's Atom.toJson;
-//! - commands, symbols and environments live in a `Registry` that the files of `commands/` fill.
+//! - commands, symbols and environments are entries of the command table (crate::commands), indexed in a
+//!   `Registry`; `kinds/` builds the atoms of the table's structures.
 
 pub mod atom;
 pub mod atoms;
 pub mod color;
-pub mod commands;
 pub mod context;
 pub mod delimiters;
 pub mod grapheme;
 pub mod js;
 pub mod json;
+pub mod kinds;
 pub mod macros;
 pub mod modes;
 pub mod parser;
