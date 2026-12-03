@@ -328,21 +328,6 @@ pub(super) fn smash() -> Function {
     })
 }
 
-/// `\mathstrut`: an invisible parenthesis.
-pub(super) fn strut() -> Function {
-    Function::new().create_atom(|p, o| {
-        let paren = p.tree.new_atom(AtomOptions {
-            value: Some("(".into()),
-            ..Default::default()
-        });
-        let flags = PhantomFlags {
-            is_invisible: true,
-            ..Default::default()
-        };
-        new_phantom(&mut p.tree, base(&o), vec![paren], flags)
-    })
-}
-
 /// latex.ltx \rlap, \llap; mathtools \clap, \mathrlap, \mathllap, \mathclap
 pub(super) fn lap(align: &'static str) -> Function {
     Function::new().create_atom(move |p, o| {

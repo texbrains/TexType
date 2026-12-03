@@ -1,5 +1,6 @@
-//! The readings of the physics.sty, braket.sty and bbm.sty commands for the package scanner (kernel_packages.rs):
-//! each reads its arguments at the cursor and gives its expansion, or None when the input is not its form.
+//! The readings of the physics.sty, braket.sty and bbm.sty commands (crate::commands::Reading) for the package
+//! scanner (kernel_packages.rs): each reads its arguments at the cursor and gives its expansion, or None when the
+//! input is not its form.
 //! Ported from ui/kernel/src/kernel/latex-commands/kernel-packages.ts.
 
 use std::sync::OnceLock;
@@ -7,6 +8,7 @@ use std::sync::OnceLock;
 use regex::{Captures, Regex};
 
 use super::kernel_xparse::{Cursor, XArgs, JS_SPACE};
+use crate::commands::kinds::{Bars, Reading};
 
 const BIG: [&str; 4] = ["\\big", "\\Big", "\\bigg", "\\Bigg"];
 
@@ -288,8 +290,6 @@ fn quad_text(c: &mut Cursor, a: &mut XArgs) -> String {
 
 // derivatives
 
-const DIFF: &str = "\\mathrm{d}";
-
 /// physics' \fractype: \frac, or \flatfrac (`\left.#1\middle\slash#2\right.`) when starred.
 fn fraction(flat: bool, num: &str, den: &str) -> String {
     if flat {
@@ -376,8 +376,6 @@ fn differential(c: &mut Cursor, a: &mut XArgs, d: &str) -> String {
 }
 
 // vector calculus
-
-const VNABLA: &str = "\\boldsymbol{\\nabla}";
 
 /// physics \gradient, \curl, \laplacian: `g o d()`.
 ///   \grad: \vnabla #1 | \fbraces{[}{]}{\vnabla}{#2} | \fbraces{(}{)}{\vnabla}{#3} | \vnabla
@@ -491,16 +489,17 @@ fn has_top_level_bar(text: &str) -> bool {
     false
 }
 
-/// \braket: physics' \innerproduct, except braket.sty's one argument with its own | (\braket{\phi|\psi}:
-/// \mathinner{\langle{#1}\rangle}).
-fn braket(c: &mut Cursor, a: &mut XArgs) -> String {
-    let star = a.s(c);
-    let x = a.m(c);
-    let y = a.g(c);
-    if !star && y.is_none() && has_top_level_bar(&a.source(x)) {
-        return format!("\\mathinner{{\\langle{{{}}}\\rangle}}", a.slot(x));
+/// braket.sty's \braket{\phi|\psi}: one argument with a | of its own, \mathinner{\langle{#1}\rangle}; another
+/// input (a star, a second group, no bar) is not this form (physics' \innerproduct is the next).
+fn braket_bar(c: &mut Cursor, a: &mut XArgs) -> Option<String> {
+    if a.s(c) {
+        return None;
     }
-    inner_product(a, star, x, y)
+    let x = a.m(c);
+    if a.g(c).is_some() || !has_top_level_bar(&a.source(x)) {
+        return None;
+    }
+    Some(format!("\\mathinner{{\\langle{{{}}}\\rangle}}", a.slot(x)))
 }
 
 /// physics \bra: `s m t\ket s g`; followed by \ket it is their contraction, \braket{#2}{#5} (\braket* if either
@@ -770,100 +769,80 @@ fn principal_value(c: &mut Cursor, a: &mut XArgs, sign: &str) -> String {
     }
 }
 
-/// The physics, braket.sty and bbm.sty command `name` read at the cursor: its expansion, or None when the input
-/// is not its form (the outer None: `name` is not one of them).
-pub fn read(name: &str, c: &mut Cursor, a: &mut XArgs) -> Option<Option<String>> {
-    Some(Some(match name {
-        // brackets and braces
-        "quantity" => quantity(c, a),
-        "pqty" => braces_command(c, a, "(", ")"),
-        "bqty" => braces_command(c, a, "[", "]"),
-        "Bqty" => braces_command(c, a, "\\lbrace", "\\rbrace"),
-        "vqty" | "absolutevalue" | "abs" => braces_command(c, a, "\\lvert", "\\rvert"),
-        "norm" => braces_command(c, a, "\\lVert", "\\rVert"),
-        "order" => {
+/// A physics, braket.sty or bbm.sty reading at the cursor: its expansion, or None when the input is not its form
+/// (or the reading is not one of these packages').
+pub fn read(reading: &Reading, c: &mut Cursor, a: &mut XArgs) -> Option<String> {
+    use Reading as R;
+    Some(match *reading {
+        R::Quantity => quantity(c, a),
+        R::Braces {
+            open,
+            close,
+            function: None,
+        } => braces_command(c, a, open, close),
+        R::Braces {
+            open,
+            close,
+            function: Some(f),
+        } => {
             let size = size_argument(c, a);
             let n = a.m(c);
             let body = a.slot(n);
-            fbraces(size, "(", ")", "\\mathcal{O}", &body, &a.copy(n))
+            fbraces(size, open, close, f, &body, &a.copy(n))
         }
-        "evaluated" | "eval" => evaluated(c, a),
-        "commutator" | "comm" => bracket_command(c, a, "[", "]"),
-        "anticommutator" | "acommutator" | "acomm" | "poissonbracket" | "pb" => {
-            bracket_command(c, a, "\\lbrace", "\\rbrace")
+        R::Evaluated => evaluated(c, a),
+        R::Bracket { open, close } => bracket_command(c, a, open, close),
+        R::MatrixQuantity { small } => matrix_quantity(c, a, small),
+        R::Matrix {
+            environment,
+            open,
+            close,
+        } => bracket_matrix(c, a, environment, open, close),
+        R::QuadText => quad_text(c, a),
+        R::Style {
+            plain,
+            starred: Some(starred),
+        } => vector_style(c, a, plain, starred),
+        // bbm.sty \mathbbm{...}
+        R::Style {
+            plain,
+            starred: None,
+        } => {
+            let n = a.m(c);
+            plain.replace('#', &a.slot(n))
         }
-        // matrices
-        "matrixquantity" | "mqty" => matrix_quantity(c, a, false),
-        "smallmatrixquantity" | "smqty" => matrix_quantity(c, a, true),
-        "qq" | "qqtext" => quad_text(c, a),
-        "pmqty" => bracket_matrix(c, a, "pmatrix", "", ""),
-        "Pmqty" => bracket_matrix(c, a, "matrix", "\\lgroup", "\\rgroup"),
-        "bmqty" => bracket_matrix(c, a, "bmatrix", "", ""),
-        "vmqty" | "matrixdeterminant" | "mdet" => bracket_matrix(c, a, "vmatrix", "", ""),
-        "spmqty" => bracket_matrix(c, a, "smallmatrix", "(", ")"),
-        "sPmqty" => bracket_matrix(c, a, "smallmatrix", "\\lgroup", "\\rgroup"),
-        "sbmqty" => bracket_matrix(c, a, "smallmatrix", "[", "]"),
-        "svmqty" | "smallmatrixdeterminant" | "smdet" => {
-            bracket_matrix(c, a, "smallmatrix", "\\lvert", "\\rvert")
-        }
-        // vectors
-        "vectorbold" | "vb" => vector_style(c, a, "\\mathbf{#}", "\\boldsymbol{#}"),
-        "vectorarrow" | "va" => vector_style(c, a, "\\vec{\\mathbf{#}}", "\\vec{\\boldsymbol{#}}"),
-        "vectorunit" | "vu" => vector_style(c, a, "\\mathbf{\\hat{#}}", "\\boldsymbol{\\hat{#}}"),
-        "gradient" | "grad" => vector_operator(c, a, VNABLA, true),
-        "curl" => vector_operator(c, a, &format!("{VNABLA}\\boldsymbol{{\\times}}"), false),
-        "laplacian" => vector_operator(c, a, "\\nabla^2", true),
-        // operators
-        "tr" => op_braces(c, a, "\\operatorname{tr}"),
-        "Tr" => op_braces(c, a, "\\operatorname{Tr}"),
-        "Res" => op_braces(c, a, "\\operatorname{Res}"),
-        "principalvalue" | "pv" => principal_value(c, a, "\\mathcal{P}"),
-        "PV" => principal_value(c, a, "\\mathrm{P.V.}"),
-        "arccsc" | "arcsec" | "arccot" | "asin" | "acos" | "atan" | "acsc" | "asec" | "acot"
-        | "csch" | "sech" => {
-            return Some(trig_braces(
-                c,
-                a,
-                &format!("\\operatorname{{{name}}}"),
-                false,
-            ))
-        }
-        "sin" | "cos" | "tan" | "csc" | "sec" | "cot" | "arcsin" | "arccos" | "arctan" | "sinh"
-        | "cosh" | "tanh" | "coth" | "log" | "ln" => {
-            return Some(trig_braces(c, a, &format!("\\{name}"), true))
-        }
-        // derivatives
-        "differential" | "dd" => differential(c, a, DIFF),
-        "variation" | "var" => differential(c, a, "\\delta"),
-        "derivative" | "dv" => derivative(c, a, DIFF),
-        "partialderivative" | "pderivative" | "pdv" => partial_derivative(c, a),
-        "functionalderivative" | "fderivative" | "fdv" => derivative(c, a, "\\delta"),
-        // Dirac notation (\bra, \ket and \braket as physics reads them; \braket{\phi|\psi} as braket.sty)
-        "bra" => bra(c, a),
-        "ket" => ket(c, a),
-        "innerproduct" | "ip" => {
+        R::VectorOperator { op, fbraced } => vector_operator(c, a, op, fbraced),
+        R::OpBraces { op } => op_braces(c, a, op),
+        R::PrincipalValue { sign } => principal_value(c, a, sign),
+        R::Trig { op, latex_defines } => return trig_braces(c, a, op, latex_defines),
+        R::Differential { d } => differential(c, a, d),
+        R::Derivative { d } => derivative(c, a, d),
+        R::PartialDerivative => partial_derivative(c, a),
+        R::Bra => bra(c, a),
+        R::Ket => ket(c, a),
+        R::InnerProduct => {
             let star = a.s(c);
             let x = a.m(c);
             let y = a.g(c);
             inner_product(a, star, x, y)
         }
-        "braket" => braket(c, a),
-        "outerproduct" | "dyad" | "ketbra" | "op" => outer_product(c, a),
-        "expectationvalue" | "expval" | "ev" => expectation_value(c, a),
-        "vev" => vacuum_expectation_value(c, a),
-        "matrixelement" | "matrixel" | "mel" => matrix_element(c, a),
-        // braket.sty
-        "Braket" => return Some(big_braket(c, a)),
-        "Set" => return Some(big_set(c, a)),
-        "set" => return Some(small_set(c, a)),
-        // bbm.sty \mathbbm{...} (the layout engine draws bbm's own double-struck letters; other renderers show
-        // the expansion's \mathbb)
-        "mathbbm" => {
-            let n = a.m(c);
-            format!("\\mathbb{{{}}}", a.slot(n))
-        }
-        _ => return None,
-    }))
+        R::BraketBar => return braket_bar(c, a),
+        R::OuterProduct => outer_product(c, a),
+        R::ExpectationValue => expectation_value(c, a),
+        R::VacuumExpectationValue => vacuum_expectation_value(c, a),
+        R::MatrixElement => matrix_element(c, a),
+        R::Bars(Bars::Braket) => return big_braket(c, a),
+        R::Bars(Bars::BigSet) => return big_set(c, a),
+        R::Bars(Bars::SmallSet) => return small_set(c, a),
+        R::Number
+        | R::NumberUnit { .. }
+        | R::Unit
+        | R::Angle
+        | R::NumberList
+        | R::NumberUnitList
+        | R::NumberRange
+        | R::NumberUnitRange => return None,
+    })
 }
 
 #[cfg(test)]

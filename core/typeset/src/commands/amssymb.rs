@@ -19,6 +19,10 @@ const fn a(names: &'static [&'static str], class: super::Class, char: char) -> C
     symbol(Package::Amssymb, names, class, char).ams()
 }
 
+const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    super::defined(Package::Amssymb, names, args, body)
+}
+
 pub const COMMANDS: &[Command] = &[
     // `preferred`: a typed character of \approx, \sim, \smile, \frown, \models or \propto is read as the AMS
     // symbol marked so (the order the editor has always read them in)
@@ -64,7 +68,8 @@ pub const COMMANDS: &[Command] = &[
     a(&["Lsh"], Rel, '\u{21b0}'),
     a(&["circlearrowright"], Rel, '\u{21bb}'),
     a(&["circlearrowleft"], Rel, '\u{21ba}'),
-    a(&["restriction"], Rel, '\u{21be}'),
+    // a typed U+21BE; the name reads as the definition below
+    a(&["restriction"], Rel, '\u{21be}').typed(),
     a(&["upharpoonright"], Rel, '\u{21be}'),
     a(&["upharpoonleft"], Rel, '\u{21bf}'),
     a(&["downharpoonright"], Rel, '\u{21c2}'),
@@ -268,6 +273,9 @@ pub const COMMANDS: &[Command] = &[
     .mode(Both),
     f(&["Cap"], "", integral('\u{22d2}', true)),
     f(&["Cup"], "", integral('\u{22d3}', true)),
-    f(&["doublecap"], "", integral('\u{22d2}', true)),
-    f(&["doublecup"], "", integral('\u{22d3}', true)),
+    d(&["doublecap"], "", "\\Cap").expand().capture(),
+    d(&["doublecup"], "", "\\Cup").expand().capture(),
+    d(&["restriction"], "", "\\upharpoonright")
+        .expand()
+        .capture(),
 ];

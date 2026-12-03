@@ -35,12 +35,17 @@ const fn cases(right: bool, display: bool, text_column: bool) -> super::Rows {
     }
 }
 
+const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    super::defined(Package::Mathtools, names, args, body)
+}
+
 pub const COMMANDS: &[Command] = &[
     // `preferred`: the LaTeX of the code points of ( and ) (a typed ( or ) is still LaTeX's character)
     s(&["lparen"], Open, '(').preferred(),
     s(&["rparen"], Close, ')').preferred(),
-    s(&["coloneq"], Rel, '\u{2254}'),
-    s(&["coloneqq"], Rel, '\u{2254}'),
+    // typed characters; the names read as the definitions below
+    s(&["coloneq"], Rel, '\u{2254}').typed(),
+    s(&["coloneqq"], Rel, '\u{2254}').typed(),
     // the starred matrices take one alignment for every column, not a column specification
     e(&["matrix*"], "o:string", rows(matrix(".", "."))),
     e(&["pmatrix*"], "o:string", rows(matrix("(", ")"))),
@@ -66,10 +71,42 @@ pub const COMMANDS: &[Command] = &[
     e(&["rcases*"], "", rows(cases(true, false, true))),
     e(&["drcases*"], "", rows(cases(true, true, true))),
     // commands with arguments
-    f(&["clap"], "m", Lap { align: "center" }).mode(Both),
-    f(&["mathrlap"], "m:math", Lap { align: "right" }).mode(Both),
-    f(&["mathllap"], "m:math", Lap { align: "left" }).mode(Both),
-    f(&["mathclap"], "m:math", Lap { align: "center" }).mode(Both),
+    f(
+        &["clap"],
+        "m",
+        Lap {
+            align: "center",
+            verbatim: true,
+        },
+    )
+    .mode(Both),
+    f(
+        &["mathrlap"],
+        "m:math",
+        Lap {
+            align: "right",
+            verbatim: true,
+        },
+    )
+    .mode(Both),
+    f(
+        &["mathllap"],
+        "m:math",
+        Lap {
+            align: "left",
+            verbatim: true,
+        },
+    )
+    .mode(Both),
+    f(
+        &["mathclap"],
+        "m:math",
+        Lap {
+            align: "center",
+            verbatim: true,
+        },
+    )
+    .mode(Both),
     // \overbracket[rule thickness][bracket height]{arg}
     f(&["overbracket"], "o:value o:value m", Bracket),
     f(&["underbracket"], "o:value o:value m", Bracket),
@@ -89,4 +126,64 @@ pub const COMMANDS: &[Command] = &[
     f(&["xhookleftarrow"], "o m", ExtensibleArrow).mode(Both),
     f(&["xhookrightarrow"], "o m", ExtensibleArrow).mode(Both),
     f(&["xmapsto"], "o m", ExtensibleArrow).mode(Both),
+    d(&["prescript"], "m m m", "{}^{#1}_{#2}#3"),
+    d(&["ordinarycolon"], "", ":").capture(),
+    d(&["vcentcolon"], "", "\\mathrel{\\mathop\\ordinarycolon}").capture(),
+    d(
+        &["dblcolon"],
+        "",
+        "\\vcentcolon\\mathrel{\\mkern-.9mu}\\vcentcolon",
+    )
+    .capture(),
+    d(&["coloneqq"], "", "\\vcentcolon\\mathrel{\\mkern-1.2mu}=").capture(),
+    d(&["Coloneqq"], "", "\\dblcolon\\mathrel{\\mkern-1.2mu}=").capture(),
+    d(&["coloneq"], "", "\\vcentcolon\\mathrel{\\mkern-1.2mu}=").capture(),
+    d(&["Coloneq"], "", "\\dblcolon\\mathrel{\\mkern-1.2mu}=").capture(),
+    d(&["eqqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\vcentcolon").capture(),
+    d(&["Eqqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\dblcolon").capture(),
+    d(&["eqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\vcentcolon").capture(),
+    d(&["Eqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\dblcolon").capture(),
+    d(
+        &["colonapprox"],
+        "",
+        "\\vcentcolon\\mathrel{\\mkern-1.2mu}\\approx",
+    )
+    .capture(),
+    d(
+        &["Colonapprox"],
+        "",
+        "\\dblcolon\\mathrel{\\mkern-1.2mu}\\approx",
+    )
+    .capture(),
+    d(
+        &["colonsim"],
+        "",
+        "\\vcentcolon\\mathrel{\\mkern-1.2mu}\\sim",
+    )
+    .capture(),
+    d(&["Colonsim"], "", "\\dblcolon\\mathrel{\\mkern-1.2mu}\\sim").capture(),
+    d(
+        &["colondash"],
+        "",
+        "\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}",
+    )
+    .capture(),
+    d(
+        &["Colondash"],
+        "",
+        "\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}",
+    )
+    .capture(),
+    d(
+        &["dashcolon"],
+        "",
+        "\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\vcentcolon}",
+    )
+    .capture(),
+    d(
+        &["Dashcolon"],
+        "",
+        "\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\dblcolon}",
+    )
+    .capture(),
 ];

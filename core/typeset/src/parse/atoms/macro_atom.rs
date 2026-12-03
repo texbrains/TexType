@@ -182,8 +182,8 @@ fn join_command(command: &str, rest: &str) -> String {
     }
 }
 
-/// A writer of an edited package-command argument back into its source, by argument kind (registered by the
-/// package commands); none: the slot's LaTeX.
+/// A writer of an edited package-command argument back into its source, by its slot kind
+/// (crate::parse::kinds::slot_writer); none: the slot's LaTeX.
 pub type ArgumentWriter = fn(latex: &str, kind: &str) -> String;
 
 pub fn macro_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> String {
@@ -248,12 +248,10 @@ fn package_source(tree: &Tree, id: AtomId, d: &MacroData, options: &ToLatexOptio
                             source
                         } else {
                             let base_kind = kind.split(':').next().unwrap_or("");
-                            let written = crate::parse::registry::registry()
-                                .argument_writer(base_kind)
-                                .map_or_else(
-                                    || body_to_latex(tree, slot, options),
-                                    |w| w(&body_to_latex(tree, slot, options), &kind),
-                                );
+                            let written = crate::parse::kinds::slot_writer(base_kind).map_or_else(
+                                || body_to_latex(tree, slot, options),
+                                |w| w(&body_to_latex(tree, slot, options), &kind),
+                            );
                             if kind == "bare" && !is_single_token(&written) {
                                 format!("{{{written}}}")
                             } else {

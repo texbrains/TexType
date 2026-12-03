@@ -2,13 +2,13 @@
 //! Ported from ui/kernel/src/kernel/latex-commands/definitions-utils.ts and latex-commands/types.ts.
 //!
 //! Symbols, functions (the table's structures, built by parse::kinds) and environments are read from the command
-//! table (crate::commands).
+//! table (crate::commands). Defined commands and package readings are not indexed here: the parser's macro
+//! lookup reads them from the table (Parser::scan_macro).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use super::atom::{AtomId, Tree};
-use super::atoms::macro_atom::ArgumentWriter;
 use super::context::Context;
 use super::js::len16;
 use super::parser::Parser;
@@ -50,10 +50,6 @@ pub struct EnvironmentInput {
     pub args: Args,
     pub max_matrix_cols: usize,
 }
-
-/// A package command reader (kernel-packages.ts scanKernelPackageCommand): at the parser's index (just after
-/// `command`), the command's MacroAtom and the index after its arguments, or None (the index unchanged).
-pub type PackageScanner = fn(&mut Parser, command: &str) -> Option<(AtomId, usize)>;
 
 /// A symbol: a command (or character) of one code point.
 #[derive(Clone, Debug, PartialEq)]
@@ -174,7 +170,7 @@ impl Definition {
     }
 }
 
-/// The registry of symbols, functions, environments and package commands.
+/// The registry of symbols, functions and environments.
 #[derive(Default)]
 pub struct Registry {
     pub functions: HashMap<String, Arc<FunctionDef>>,
@@ -187,9 +183,6 @@ pub struct Registry {
     /// the LaTeX of a character in text mode
     text_reverse: HashMap<u32, String>,
     pub environments: HashMap<String, Arc<EnvironmentDef>>,
-    /// set by the package commands (kernel-packages.ts)
-    pub package_scanner: Option<PackageScanner>,
-    pub argument_writers: HashMap<String, ArgumentWriter>,
 }
 
 /// The atom type of a math class.
@@ -286,19 +279,16 @@ impl Registry {
                     }
                 }
             }
-            What::Structure(s) => {
-                let mut def = super::kinds::function(c, s).0;
-                def.params = signature_params(c.args);
-                def.if_mode = match c.mode {
-                    Mode::Math => Some(ParseMode::Math),
-                    Mode::Text => Some(ParseMode::Text),
-                    Mode::Both => None,
-                };
-                let def = Arc::new(def);
-                for name in c.names {
-                    self.functions.insert(format!("\\{name}"), def.clone());
+            What::Structure(s) => self.add_function(c, c.args, s),
+            // a form that is a structure (LaTeX's \sin beside physics' \sin[2](x)) is the function of the name
+            What::Forms(forms) => {
+                for form in forms.iter() {
+                    if let What::Structure(s) = &form.what {
+                        self.add_function(c, form.args, s);
+                    }
                 }
             }
+            What::Defined(_) | What::Read(_) => {}
             What::Environment(env) => {
                 let def = Arc::new(EnvironmentDef {
                     tabular: !matches!(env.rows, Rows::One { .. }),
@@ -313,13 +303,27 @@ impl Registry {
         }
     }
 
-    /// macroArgumentWriters of macro.ts: how an edited argument of a package command is written back, by kind.
-    pub fn define_argument_writer(&mut self, kind: &str, writer: ArgumentWriter) {
-        self.argument_writers.insert(kind.to_string(), writer);
-    }
-
-    pub fn argument_writer(&self, kind: &str) -> Option<ArgumentWriter> {
-        self.argument_writers.get(kind).copied()
+    /// Index a structure of an entry as the function of its names (not the kinds the parser reads itself).
+    fn add_function(
+        &mut self,
+        c: &'static Command,
+        args: &str,
+        s: &'static crate::commands::Structure,
+    ) {
+        let Some(function) = super::kinds::function(c, s) else {
+            return;
+        };
+        let mut def = function.0;
+        def.params = signature_params(args);
+        def.if_mode = match c.mode {
+            Mode::Math => Some(ParseMode::Math),
+            Mode::Text => Some(ParseMode::Text),
+            Mode::Both => None,
+        };
+        let def = Arc::new(def);
+        for name in c.names {
+            self.functions.insert(format!("\\{name}"), def.clone());
+        }
     }
 
     pub fn environment(&self, name: &str) -> Option<Arc<EnvironmentDef>> {
@@ -430,14 +434,10 @@ impl Registry {
     }
 }
 
-/// The registry, built on first use from the command table, with the package readers (kinds::register_readers).
+/// The registry, built on first use from the command table.
 pub fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        let mut r = Registry::new();
-        super::kinds::register_readers(&mut r);
-        r
-    })
+    REGISTRY.get_or_init(Registry::new)
 }
 
 /// getDefinition on the registry.

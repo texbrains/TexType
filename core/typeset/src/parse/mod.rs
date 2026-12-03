@@ -64,7 +64,7 @@ pub struct ParseOptions {
     pub default_mode: DefaultMode,
     /// 'auto', 'tex', 'french', 'iso' or 'upright'
     pub letter_shape_style: Option<String>,
-    /// user macros (name without backslash -> definition); given, they replace the default macros
+    /// user macros (name without backslash -> definition); given, they replace the table's defined commands
     pub macros: Option<HashMap<String, String>>,
     pub registers: Option<HashMap<String, RegisterValue>>,
 }
@@ -89,7 +89,7 @@ pub fn parse_for_layout_with_errors(
         context.letter_shape_style = l.clone();
     }
     if let Some(m) = &options.macros {
-        context.macros = Rc::new(macros::normalize_macro_dictionary(m));
+        context.macros = Some(Rc::new(macros::normalize_macro_dictionary(m)));
     }
     if let Some(r) = &options.registers {
         let mut regs = context.registers.borrow().clone();

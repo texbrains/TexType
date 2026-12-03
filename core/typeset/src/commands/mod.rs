@@ -1,9 +1,9 @@
 //! The command table: one entry per LaTeX command, character or environment, one file per package (docs/COMMANDS.md).
 //! An entry holds data and parameters; the code that reads and lays out each kind stays in parse/ and layout/.
 //!
-//! So far the table holds the symbols (commands and characters of one code point), the structures (commands with
-//! arguments, switches) and the environments; the parser's registry reads them from here (parse::registry). Macros
-//! and package commands follow.
+//! The table holds the symbols (commands and characters of one code point), the structures (commands with
+//! arguments, switches), the environments, the commands defined by other LaTeX (the default macros) and the
+//! package commands read as their packages read them; the parser's registry and macro lookup read them from here.
 //!
 //! The table is built in a fixed package order, as a preamble loads packages. A name is unique among the entries of
 //! its kind and mode (commands, characters, environments), unless the later entry says `replaces`.
@@ -13,7 +13,11 @@ pub mod kinds;
 
 mod amsmath;
 mod amssymb;
+mod arydshln;
+mod bbm;
 mod bm;
+mod booktabs;
+mod braket;
 mod cancel;
 mod esint;
 mod input;
@@ -21,6 +25,7 @@ mod latex;
 mod mathrsfs;
 mod mathtools;
 mod mhchem;
+mod multirow;
 mod own;
 mod physics;
 mod siunitx;
@@ -34,7 +39,7 @@ mod xcolor;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-pub use kinds::{Environment, Rows, Structure};
+pub use kinds::{Environment, Reading, Rows, Structure};
 
 /// One command (or character, or environment) and everything TexType knows about it.
 #[derive(Clone, Copy, Debug)]
@@ -43,9 +48,9 @@ pub struct Command {
     pub names: &'static [&'static str],
     pub package: Package,
     pub mode: Mode,
-    /// the arguments, as xparse letters: `m` required, `o` optional, each with a slot kind after `:` (`m:colspec`,
-    /// `o:position`, `m:text`); see args.rs. A structure that reads its own arguments keeps the parameters it
-    /// was registered with.
+    /// the arguments, as xparse letters (`m`, `o`, `s`, `g`, `t<token>`, `d<open><close>`), each with a slot kind
+    /// after `:` (`m:colspec`, `o:position`, `m:si-unit`); see args.rs. A structure or reading that reads its own
+    /// arguments keeps them here as the names of what it reads.
     pub args: &'static str,
     pub what: What,
     /// the one other package that also defines a name of this entry
@@ -72,6 +77,33 @@ pub enum What {
     /// a command with arguments, or one that changes the style or mode
     Structure(Structure),
     Environment(Environment),
+    /// defined by other LaTeX: `#1`..`#9` its arguments; laid out as its expansion (a macro)
+    Defined(Defined),
+    /// read as its package reads it (math mode), laid out as its expansion
+    Read(Reading),
+    /// readings of one name, the first whose arguments match the input: the package's forms, then (in text
+    /// mode, or when the input is no form of the package) LaTeX's or a plain definition
+    Forms(&'static [Form]),
+}
+
+/// A command defined by other LaTeX: its body, written with `#1`..`#9` (the arguments of the signature, read as
+/// macro arguments: `m`, and a last `g`).
+#[derive(Clone, Copy, Debug)]
+pub struct Defined {
+    pub body: &'static str,
+    /// the body when the last argument (`g`) is not given
+    pub without_last: Option<&'static str>,
+    /// written back as its expansion when expanded LaTeX is asked for
+    pub expand: bool,
+    /// selected as a whole in the editor
+    pub capture: bool,
+}
+
+/// One reading of a name with several: its arguments and what it is (`Read`, `Defined` or `Structure`).
+#[derive(Clone, Copy, Debug)]
+pub struct Form {
+    pub args: &'static str,
+    pub what: What,
 }
 
 /// A symbol: its class and code point. Laid out from the profile's recorded meaning of names[0].
@@ -87,6 +119,9 @@ pub struct Symbol {
     pub preferred: bool,
     /// only how the character is written back: the name itself reads as a structure (`\~`, text `\!`)
     pub write_only: bool,
+    /// only the meaning of its typed character (and how that is written back): the name itself reads as a
+    /// defined command (`\coloneq`, `\sslash`)
+    pub typed: bool,
 }
 
 /// TeX's math classes (`space`: a space character, as `\ ` and `~`).
@@ -132,6 +167,9 @@ pub enum Package {
     Derivative,
     Mhchem,
     Tensor,
+    Booktabs,
+    Arydshln,
+    Multirow,
     Newtx,
     ExamZh,
     UnicodeMath,
@@ -179,9 +217,14 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
         esint::COMMANDS,
         cancel::COMMANDS,
         physics::COMMANDS,
+        braket::COMMANDS,
+        bbm::COMMANDS,
         siunitx::COMMANDS,
         mhchem::COMMANDS,
         tensor::COMMANDS,
+        booktabs::COMMANDS,
+        arydshln::COMMANDS,
+        multirow::COMMANDS,
         unicode_math::COMMANDS,
         texvc::COMMANDS,
         input::COMMANDS,
@@ -191,14 +234,18 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
     .flatten()
 }
 
-/// The structure entry of a command name (without the backslash).
-pub fn structure_of(name: &str) -> Option<&'static Command> {
+/// The entry of a command name (without the backslash) that is not a symbol: a structure, a defined command, a
+/// package command.
+pub fn command(name: &str) -> Option<&'static Command> {
     static INDEX: OnceLock<HashMap<&'static str, &'static Command>> = OnceLock::new();
     INDEX
         .get_or_init(|| {
             let mut index = HashMap::new();
             for c in all() {
-                if let What::Structure(_) = c.what {
+                if matches!(
+                    c.what,
+                    What::Structure(_) | What::Defined(_) | What::Read(_) | What::Forms(_)
+                ) {
                     for &name in c.names {
                         index.insert(name, c);
                     }
@@ -208,6 +255,41 @@ pub fn structure_of(name: &str) -> Option<&'static Command> {
         })
         .get(name)
         .copied()
+}
+
+/// The structure of a command name (without the backslash), if it is one or has one among its forms.
+pub fn structure_of(name: &str) -> Option<&'static Structure> {
+    command(name)?.forms().find_map(|(_, what)| match what {
+        What::Structure(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// The definition of a command name (without the backslash), if it is defined by other LaTeX or has such a form,
+/// with its signature.
+pub fn defined_of(name: &str) -> Option<(&'static str, &'static Defined)> {
+    command(name)?.forms().find_map(|(args, what)| match what {
+        What::Defined(d) => Some((args, d)),
+        _ => None,
+    })
+}
+
+/// The package readings of a command name (without the backslash), with their signatures, in order.
+pub fn readings_of(name: &str) -> impl Iterator<Item = (&'static str, &'static Reading)> + 'static {
+    command(name)
+        .into_iter()
+        .flat_map(Command::forms)
+        .filter_map(|(args, what)| match what {
+            What::Read(r) => Some((args, r)),
+            _ => None,
+        })
+}
+
+/// The name TexType writes for the first entry of a structure kind (`\kernelmacroarg` for `Structure::Slot`).
+pub fn name_of(structure: Structure) -> &'static str {
+    all()
+        .find(|c| matches!(c.what, What::Structure(s) if s == structure))
+        .map_or("", |c| c.names[0])
 }
 
 const fn entry(package: Package, names: &'static [&'static str], what: What) -> Command {
@@ -234,6 +316,7 @@ const fn symbol_of(class: Class, char: char) -> Symbol {
         ams: false,
         preferred: false,
         write_only: false,
+        typed: false,
     }
 }
 
@@ -269,6 +352,77 @@ pub const fn structure(
     c
 }
 
+/// A command defined by other LaTeX (a macro): `#1`.. the arguments of its signature.
+pub const fn defined(
+    package: Package,
+    names: &'static [&'static str],
+    args: &'static str,
+    body: &'static str,
+) -> Command {
+    let mut c = entry(package, names, What::Defined(definition(body)));
+    c.args = args;
+    c
+}
+
+/// A definition, not expanded when written back, not selected as a whole.
+pub const fn definition(body: &'static str) -> Defined {
+    Defined {
+        body,
+        without_last: None,
+        expand: false,
+        capture: false,
+    }
+}
+
+/// A reading of a package, as a form of a command of several.
+pub const fn form(args: &'static str, reading: Reading) -> Form {
+    Form {
+        args,
+        what: What::Read(reading),
+    }
+}
+
+/// A plain definition (a macro), as a form of a command of several: used in text mode, or when the input is no
+/// form of the package.
+pub const fn definition_form(
+    args: &'static str,
+    body: &'static str,
+    without_last: Option<&'static str>,
+    expand: bool,
+    capture: bool,
+) -> Form {
+    Form {
+        args,
+        what: What::Defined(Defined {
+            body,
+            without_last,
+            expand,
+            capture,
+        }),
+    }
+}
+
+/// A package command read by its package's reading.
+pub const fn read(
+    package: Package,
+    names: &'static [&'static str],
+    args: &'static str,
+    reading: Reading,
+) -> Command {
+    let mut c = entry(package, names, What::Read(reading));
+    c.args = args;
+    c
+}
+
+/// A command of several readings.
+pub const fn forms(
+    package: Package,
+    names: &'static [&'static str],
+    forms: &'static [Form],
+) -> Command {
+    entry(package, names, What::Forms(forms))
+}
+
 /// An environment and its arguments.
 pub const fn environment(
     package: Package,
@@ -282,6 +436,46 @@ pub const fn environment(
 }
 
 impl Command {
+    /// What the entry is with its signature, one form after the other (one for an entry of one reading).
+    pub fn forms(&self) -> impl Iterator<Item = (&'static str, &What)> {
+        let (one, many): (Option<(&'static str, &What)>, &'static [Form]) = match &self.what {
+            What::Forms(forms) => (None, forms),
+            what => (Some((self.args, what)), &[]),
+        };
+        one.into_iter()
+            .chain(many.iter().map(|f| (f.args, &f.what)))
+    }
+
+    /// The same definition, written back as its expansion when expanded LaTeX is asked for.
+    pub const fn expand(mut self) -> Command {
+        if let What::Defined(d) = &mut self.what {
+            d.expand = true;
+        }
+        self
+    }
+
+    /// The same definition, selected as a whole in the editor.
+    pub const fn capture(mut self) -> Command {
+        if let What::Defined(d) = &mut self.what {
+            d.capture = true;
+        }
+        self
+    }
+
+    /// The same entry, declaring that it replaces the entry of another package with a name of it.
+    pub const fn replaces(mut self, package: Package) -> Command {
+        self.replaces = Some(package);
+        self
+    }
+
+    /// The same symbol, only the meaning of its typed character: its name reads as a defined command.
+    pub const fn typed(mut self) -> Command {
+        if let What::Symbol(s) = &mut self.what {
+            s.typed = true;
+        }
+        self
+    }
+
     /// The same entry in another mode.
     pub const fn mode(mut self, mode: Mode) -> Command {
         self.mode = mode;
@@ -321,9 +515,9 @@ mod tests {
     /// The namespace of a name: commands, characters and environments apart, by mode.
     fn space(c: &Command) -> &'static str {
         match c.what {
-            What::Symbol(_) | What::Structure(_) => "command",
             What::Character(_) => "character",
             What::Environment(_) => "environment",
+            _ => "command",
         }
     }
 
@@ -332,7 +526,7 @@ mod tests {
         let mut seen: HashMap<(&str, &str, bool), Package> = HashMap::new();
         for c in all() {
             if let What::Symbol(s) = c.what {
-                if s.write_only {
+                if s.write_only || s.typed {
                     continue;
                 }
             }
@@ -341,7 +535,7 @@ mod tests {
                     // a structure takes its name in both modes: the registry finds it first, and in a mode it
                     // does not work in the name means nothing
                     let used = match c.mode {
-                        _ if matches!(c.what, What::Structure(_)) => true,
+                        _ if !matches!(c.what, What::Symbol(_) | What::Character(_)) => true,
                         Mode::Math => !text,
                         Mode::Text => text,
                         Mode::Both => true,
@@ -366,14 +560,71 @@ mod tests {
     fn every_signature_reads_and_every_symbol_has_a_character() {
         for c in all() {
             assert!(!c.names.is_empty());
-            assert!(
-                args::parse(c.args).is_ok(),
-                "{}: {:?}",
-                c.names[0],
-                args::parse(c.args)
-            );
+            for (signature, what) in c.forms() {
+                let parsed = args::parse(signature);
+                assert!(parsed.is_ok(), "{}: {parsed:?}", c.names[0]);
+                for a in parsed.unwrap() {
+                    if let Some(kind) = a.kind {
+                        assert!(
+                            args::is_slot_kind(kind),
+                            "{}: slot kind {kind:?}",
+                            c.names[0]
+                        );
+                    }
+                }
+                if let What::Forms(_) = what {
+                    panic!("{}: forms in forms", c.names[0]);
+                }
+            }
             if let What::Symbol(s) | What::Character(s) = c.what {
                 assert!(s.char.is_some(), "{} has no character", c.names[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn every_definition_and_reading_uses_known_commands() {
+        for c in all() {
+            for (signature, what) in c.forms() {
+                if !matches!(what, What::Defined(_) | What::Read(_)) {
+                    continue;
+                }
+                let required = args::parse(signature)
+                    .unwrap()
+                    .iter()
+                    .filter(|a| a.letter == "m")
+                    .count();
+                let source = format!("\\{}{}", c.names[0], "{x}".repeat(required));
+                let options = crate::parse::ParseOptions::default();
+                let (_, errors) = crate::parse::parse_for_layout_with_errors(&source, &options);
+                assert!(
+                    errors.iter().all(|e| e.code != "unknown-command"),
+                    "{source}: {errors:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_definition_has_the_arguments_of_its_body() {
+        for c in all() {
+            for (signature, what) in c.forms() {
+                let What::Defined(d) = what else { continue };
+                let a = args::parse(signature).unwrap();
+                // macro arguments: `m`, and a last `g` when the body without it is given
+                for (i, arg) in a.iter().enumerate() {
+                    let last_g = i + 1 == a.len() && d.without_last.is_some();
+                    assert!(
+                        arg.letter == if last_g { "g" } else { "m" },
+                        "{}: {signature:?}",
+                        c.names[0]
+                    );
+                }
+                let highest = (1..=9)
+                    .filter(|n| d.body.contains(&format!("#{n}")))
+                    .max()
+                    .unwrap_or(0);
+                assert_eq!(highest, a.len(), "{}: {:?}", c.names[0], d.body);
             }
         }
     }

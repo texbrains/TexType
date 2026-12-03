@@ -93,7 +93,7 @@ fn missing_definition(line: &Value) -> Option<String> {
             "cmd" => r.functions.contains_key(name),
             "env" => r.environments.contains_key(name),
             "sym" => r.symbols.contains_key(name),
-            "pkg" => r.package_scanner.is_some(),
+            "pkg" => true,
             _ => true,
         };
         if !known {
@@ -210,12 +210,7 @@ fn every_formula_parses_as_the_typescript_parser_with_the_same_definitions() {
     let mut failures: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for l in lines {
         let line: Value = serde_json::from_str(l).expect("jsonl line");
-        let package = line["used"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|u| u.as_str().is_some_and(|u| u.starts_with("pkg:")));
-        if line.get("json").is_none() || (package && registry().package_scanner.is_none()) {
+        if line.get("json").is_none() {
             skipped += 1;
             continue;
         }
@@ -229,7 +224,7 @@ fn every_formula_parses_as_the_typescript_parser_with_the_same_definitions() {
     }
     std::panic::set_hook(quiet);
     let failing: usize = failures.values().map(Vec::len).sum();
-    println!("parser with the registered definitions: {total} formulas, {} passing, {failing} failing ({skipped} not compared: package commands or TypeScript errors)", total - failing);
+    println!("parser with the registered definitions: {total} formulas, {} passing, {failing} failing ({skipped} not compared: TypeScript errors)", total - failing);
     for (path, list) in &failures {
         println!("  {path}: {}", list.len());
         for (source, d) in list.iter().take(3) {

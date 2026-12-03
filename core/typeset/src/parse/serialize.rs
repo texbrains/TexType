@@ -271,19 +271,20 @@ fn emit_background_color_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptio
         .collect()
 }
 
-const SIZE_COMMANDS: [&str; 11] = [
-    "",
-    "\\tiny",
-    "\\scriptsize",
-    "\\footnotesize",
-    "\\small",
-    "\\normalsize",
-    "\\large",
-    "\\Large",
-    "\\LARGE",
-    "\\huge",
-    "\\Huge",
-];
+/// The size commands by size (1 `\tiny` to 10 `\Huge`), from the table's size entries; "" for none.
+fn size_commands() -> &'static [String] {
+    static SIZES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(|| {
+        (0..=10)
+            .map(
+                |n| match crate::commands::name_of(crate::commands::Structure::Size(n)) {
+                    "" => String::new(),
+                    name => format!("\\{name}"),
+                },
+            )
+            .collect()
+    })
+}
 
 fn size_command(v: Option<&SVal>) -> Option<&'static str> {
     let n = match v? {
@@ -291,8 +292,9 @@ fn size_command(v: Option<&SVal>) -> Option<&'static str> {
         SVal::Str(s) => super::js::to_number(s),
         SVal::Undefined | SVal::Null => return None,
     };
-    if n >= 0.0 && n.fract() == 0.0 && (n as usize) < SIZE_COMMANDS.len() {
-        Some(SIZE_COMMANDS[n as usize])
+    let sizes = size_commands();
+    if n >= 0.0 && n.fract() == 0.0 && (n as usize) < sizes.len() {
+        Some(sizes[n as usize].as_str())
     } else {
         None
     }

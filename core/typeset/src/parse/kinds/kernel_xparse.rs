@@ -13,6 +13,17 @@ pub(crate) const JS_SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{20
 
 const SPACE: &str = "<space>";
 
+/// `\kernelmacroarg`: the command of a macro's argument slot (the entry of kind Slot).
+pub(crate) fn slot_command() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        format!(
+            "\\{}",
+            crate::commands::name_of(crate::commands::Structure::Slot)
+        )
+    })
+}
+
 /// The parser's tokens and the position of the next one. The tokenizer makes the stars after a command name
 /// part of it (`\abs*`): `stars` are those of the command being read, taken by its `s` arguments first.
 #[derive(Clone, Copy, Debug)]
@@ -177,7 +188,7 @@ impl XArgs {
         if !self.shown.insert(n) {
             return format!("{{{display}}}");
         }
-        format!("\\kernelmacroarg{{{n}}}{{{display}}}")
+        format!("{}{{{n}}}{{{display}}}", slot_command())
     }
 
     /// The slot drawn as its source.

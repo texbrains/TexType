@@ -144,22 +144,6 @@ pub(super) fn display_lines() -> Function {
         })
 }
 
-/// A brace group read as written and parsed between `open` and `close` (the physics matrices, \qq), written
-/// back as `\name{group}`.
-pub(super) fn wrapper(open: &'static str, close: &'static str) -> Function {
-    Function::new()
-        .parse(literal_group_argument)
-        .create_atom(move |p, o| {
-            let latex = format!("{open}{}{close}", string_arg(&o));
-            let body = p.parse_latex(&latex, ParseLatexOptions::default());
-            wrapped_macro(p, &o, body, 0)
-        })
-        .serialize(move |tree, id, options| {
-            let command = &tree.atom(id).command;
-            unwrap_expansion(command, body_to_latex(tree, id, options), open, close)
-        })
-}
-
 const SUBSTACK_OPEN: &str = "\\begin{array}{c}";
 const SUBSTACK_CLOSE: &str = "\\end{array}";
 

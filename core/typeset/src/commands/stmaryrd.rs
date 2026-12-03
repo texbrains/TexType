@@ -33,7 +33,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["rightslice"], Rel, '\u{2aa7}'),
     s(&["interleave"], Bin, '\u{2af4}'),
     s(&["biginterleave"], Op, '\u{2afc}'),
-    s(&["sslash"], Bin, '\u{2afd}'),
+    // a typed U+2AFD; the name reads as the definition in input.rs
+    s(&["sslash"], Bin, '\u{2afd}').typed(),
     s(&["talloblong"], Bin, '\u{2afe}'),
     s(&["llparenthesis"], Open, '\u{2987}'),
     s(&["rrparenthesis"], Close, '\u{2988}'),
