@@ -4,6 +4,14 @@ use super::kinds::{rows, Environment, Rows::Matrix};
 use super::Class::{Close, Open, Rel};
 use super::{environment, symbol, Command, Package};
 
+use super::kinds::Structure::{self, *};
+use super::structure;
+use super::Mode::Both;
+
+const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
+    structure(Package::Mathtools, names, args, s)
+}
+
 const fn s(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::Mathtools, names, class, char)
 }
@@ -57,4 +65,28 @@ pub const COMMANDS: &[Command] = &[
     e(&["dcases*"], "", rows(cases(false, true, true))),
     e(&["rcases*"], "", rows(cases(true, false, true))),
     e(&["drcases*"], "", rows(cases(true, true, true))),
+    // commands with arguments
+    f(&["clap"], "m", Lap { align: "center" }).mode(Both),
+    f(&["mathrlap"], "m:math", Lap { align: "right" }).mode(Both),
+    f(&["mathllap"], "m:math", Lap { align: "left" }).mode(Both),
+    f(&["mathclap"], "m:math", Lap { align: "center" }).mode(Both),
+    // \overbracket[rule thickness][bracket height]{arg}
+    f(&["overbracket"], "o:value o:value m", Bracket),
+    f(&["underbracket"], "o:value o:value m", Bracket),
+    f(&["shortintertext"], "m:text", Intertext),
+    f(&["xRightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xLeftarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xleftharpoonup"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xleftharpoondown"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xrightharpoonup"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xrightharpoondown"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xtwoheadleftarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xtwoheadrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xLeftrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xrightleftharpoons"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xleftrightharpoons"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xhookleftarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xhookrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xmapsto"], "o m", ExtensibleArrow).mode(Both),
 ];

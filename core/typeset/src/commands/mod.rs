@@ -1,8 +1,9 @@
 //! The command table: one entry per LaTeX command, character or environment, one file per package (docs/COMMANDS.md).
 //! An entry holds data and parameters; the code that reads and lays out each kind stays in parse/ and layout/.
 //!
-//! So far the table holds the symbols (commands and characters of one code point) and the environments; the parser's
-//! registry reads them from here (parse::registry). Functions, macros and package commands follow.
+//! So far the table holds the symbols (commands and characters of one code point), the structures (commands with
+//! arguments, switches) and the environments; the parser's registry reads them from here (parse::registry). Macros
+//! and package commands follow.
 //!
 //! The table is built in a fixed package order, as a preamble loads packages. A name is unique among the entries of
 //! its kind and mode (commands, characters, environments), unless the later entry says `replaces`.
@@ -12,15 +13,28 @@ pub mod kinds;
 
 mod amsmath;
 mod amssymb;
+mod bm;
+mod cancel;
+mod esint;
 mod input;
 mod latex;
+mod mathrsfs;
 mod mathtools;
+mod mhchem;
+mod own;
+mod physics;
+mod siunitx;
 mod stmaryrd;
+mod tensor;
 mod texvc;
 mod unicode_math;
 mod upgreek;
+mod xcolor;
 
-pub use kinds::{Environment, Rows};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+pub use kinds::{Environment, Rows, Structure};
 
 /// One command (or character, or environment) and everything TexType knows about it.
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +44,8 @@ pub struct Command {
     pub package: Package,
     pub mode: Mode,
     /// the arguments, as xparse letters: `m` required, `o` optional, each with a slot kind after `:` (`m:colspec`,
-    /// `o:position`); see args.rs
+    /// `o:position`, `m:text`); see args.rs. A structure that reads its own arguments keeps the parameters it
+    /// was registered with.
     pub args: &'static str,
     pub what: What,
     /// the one other package that also defines a name of this entry
@@ -54,6 +69,8 @@ pub enum What {
     Symbol(Symbol),
     /// a character of the input with its own meaning, found without a backslash (`+`, `(`, `A`)
     Character(Symbol),
+    /// a command with arguments, or one that changes the style or mode
+    Structure(Structure),
     Environment(Environment),
 }
 
@@ -68,6 +85,8 @@ pub struct Symbol {
     pub ams: bool,
     /// when several entries have this character, the one a typed character is read as (else the first)
     pub preferred: bool,
+    /// only how the character is written back: the name itself reads as a structure (`\~`, text `\!`)
+    pub write_only: bool,
 }
 
 /// TeX's math classes (`space`: a space character, as `\ ` and `~`).
@@ -152,14 +171,43 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
         amsmath::COMMANDS,
         amssymb::COMMANDS,
         mathtools::COMMANDS,
+        bm::COMMANDS,
+        xcolor::COMMANDS,
+        mathrsfs::COMMANDS,
         stmaryrd::COMMANDS,
         upgreek::COMMANDS,
+        esint::COMMANDS,
+        cancel::COMMANDS,
+        physics::COMMANDS,
+        siunitx::COMMANDS,
+        mhchem::COMMANDS,
+        tensor::COMMANDS,
         unicode_math::COMMANDS,
         texvc::COMMANDS,
         input::COMMANDS,
+        own::COMMANDS,
     ]
     .into_iter()
     .flatten()
+}
+
+/// The structure entry of a command name (without the backslash).
+pub fn structure_of(name: &str) -> Option<&'static Command> {
+    static INDEX: OnceLock<HashMap<&'static str, &'static Command>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index = HashMap::new();
+            for c in all() {
+                if let What::Structure(_) = c.what {
+                    for &name in c.names {
+                        index.insert(name, c);
+                    }
+                }
+            }
+            index
+        })
+        .get(name)
+        .copied()
 }
 
 const fn entry(package: Package, names: &'static [&'static str], what: What) -> Command {
@@ -185,6 +233,7 @@ const fn symbol_of(class: Class, char: char) -> Symbol {
         fallback: None,
         ams: false,
         preferred: false,
+        write_only: false,
     }
 }
 
@@ -206,6 +255,18 @@ pub const fn character(
     char: char,
 ) -> Command {
     entry(package, names, What::Character(symbol_of(class, char)))
+}
+
+/// A structure and its arguments.
+pub const fn structure(
+    package: Package,
+    names: &'static [&'static str],
+    args: &'static str,
+    structure: Structure,
+) -> Command {
+    let mut c = entry(package, names, What::Structure(structure));
+    c.args = args;
+    c
 }
 
 /// An environment and its arguments.
@@ -235,6 +296,14 @@ impl Command {
         self
     }
 
+    /// The same symbol, only for writing its character back.
+    pub const fn write_only(mut self) -> Command {
+        if let What::Symbol(s) = &mut self.what {
+            s.write_only = true;
+        }
+        self
+    }
+
     /// The same symbol, read for its typed character before the others of the character.
     pub const fn preferred(mut self) -> Command {
         if let What::Symbol(s) | What::Character(s) = &mut self.what {
@@ -252,7 +321,7 @@ mod tests {
     /// The namespace of a name: commands, characters and environments apart, by mode.
     fn space(c: &Command) -> &'static str {
         match c.what {
-            What::Symbol(_) => "command",
+            What::Symbol(_) | What::Structure(_) => "command",
             What::Character(_) => "character",
             What::Environment(_) => "environment",
         }
@@ -262,9 +331,17 @@ mod tests {
     fn names_are_unique_but_where_an_entry_replaces_another() {
         let mut seen: HashMap<(&str, &str, bool), Package> = HashMap::new();
         for c in all() {
+            if let What::Symbol(s) = c.what {
+                if s.write_only {
+                    continue;
+                }
+            }
             for &name in c.names {
                 for text in [false, true] {
+                    // a structure takes its name in both modes: the registry finds it first, and in a mode it
+                    // does not work in the name means nothing
                     let used = match c.mode {
+                        _ if matches!(c.what, What::Structure(_)) => true,
                         Mode::Math => !text,
                         Mode::Text => text,
                         Mode::Both => true,

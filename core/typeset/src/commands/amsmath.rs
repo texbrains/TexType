@@ -7,6 +7,39 @@ use super::kinds::{
 use super::Class::{Bin, Close, Open, Rel};
 use super::{environment, symbol, Command, Package};
 
+use super::kinds::{
+    integral,
+    Fraction::{Command as Frac, Continued, General},
+    Limits::{Adjacent, OverUnder},
+    Space::Root,
+    Stack::{Over, Under},
+    Structure::{self, *},
+};
+use super::structure;
+use super::Mode::Both;
+
+const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
+    structure(Package::Amsmath, names, args, s)
+}
+
+const FRACTION: &str = "m:expression m:expression";
+const PARENS: Option<(&str, &str)> = Some(("(", ")"));
+
+const fn fraction(
+    bar: bool,
+    delims: Option<(&'static str, &'static str)>,
+    style: Option<&'static str>,
+) -> Structure {
+    Fraction(Frac { bar, delims, style })
+}
+
+const fn arrow(under: bool) -> Structure {
+    OverArrow {
+        under,
+        class: super::Class::Rel,
+    }
+}
+
 const fn s(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::Amsmath, names, class, char)
 }
@@ -87,4 +120,85 @@ pub const COMMANDS: &[Command] = &[
     e(&["smallmatrix"], "o:colspec", rows(Matrix { delims: None })),
     e(&["cases"], "", rows(cases(false, false, false))),
     e(&["subarray"], "m:colspec", rows(Subarray)),
+    // commands with arguments, switches
+    f(
+        &["mod"],
+        "",
+        Operator {
+            text: None,
+            limits: OverUnder,
+            function: false,
+            variant: "main",
+            upright: false,
+        },
+    ),
+    f(
+        &["dfrac"],
+        FRACTION,
+        fraction(true, None, Some("displaystyle")),
+    ),
+    f(
+        &["tfrac"],
+        FRACTION,
+        fraction(true, None, Some("textstyle")),
+    ),
+    f(&["binom"], FRACTION, fraction(false, PARENS, None)),
+    f(
+        &["dbinom"],
+        FRACTION,
+        fraction(false, PARENS, Some("displaystyle")),
+    ),
+    f(
+        &["tbinom"],
+        FRACTION,
+        fraction(false, PARENS, Some("textstyle")),
+    ),
+    f(
+        &["cfrac"],
+        "o:string m:expression m:expression",
+        Fraction(Continued),
+    ),
+    // \genfrac{left}{right}{thickness}{style}{num}{den}
+    f(&["genfrac"], "", Fraction(General)),
+    f(&["iint"], "", integral('\u{222c}', false)),
+    f(&["iiint"], "", integral('\u{222d}', false)),
+    f(&["iiiint"], "", integral('\u{2a0c}', false)),
+    // amsmath's \operatorname sets ":.'-/*" as in text mode (not the space), upright unless styled
+    f(
+        &["operatorname"],
+        "m:math",
+        OperatorName { limits: Adjacent },
+    )
+    .mode(Both),
+    f(
+        &["operatorname*"],
+        "m:math",
+        OperatorName { limits: OverUnder },
+    )
+    .mode(Both),
+    // \boldsymbol does not keep the kerning between characters
+    f(&["boldsymbol"], "m:math*", Bold).mode(Both),
+    f(&["text"], "m:text", Text),
+    f(&["boxed"], "m:math", Boxed).mode(Both),
+    f(&["overset"], "m m", Stack(Over)).mode(Both),
+    f(&["underset"], "m m", Stack(Under)).mode(Both),
+    f(&["dddot"], "m", Accent { char: '\u{20db}' }).mode(Both),
+    f(&["ddddot"], "m", Accent { char: '\u{20dc}' }).mode(Both),
+    f(&["overleftrightarrow"], "m", arrow(false)).mode(Both),
+    f(&["underrightarrow"], "m", arrow(true)).mode(Both),
+    f(&["underleftarrow"], "m", arrow(true)).mode(Both),
+    f(&["underleftrightarrow"], "m", arrow(true)).mode(Both),
+    f(&["xrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xleftarrow"], "o m", ExtensibleArrow).mode(Both),
+    // \leftroot{n} and \uproot{n}, inside the index of \sqrt[...]{...}
+    f(&["leftroot"], "m:value", Space(Root)),
+    f(&["uproot"], "m:value", Space(Root)),
+    // its argument slot holds the real array, so its rows can be reached
+    f(&["substack"], "", Substack),
+    // \tag{x} draws "(x)", \tag*{x} "x" (text); \notag draws nothing and is kept for saving
+    f(&["tag"], "m:text", Tag),
+    f(&["tag*"], "m:text", Tag),
+    f(&["notag"], "", NoTag),
+    // a line of text between the rows of an alignment
+    f(&["intertext"], "m:text", Intertext),
 ];
