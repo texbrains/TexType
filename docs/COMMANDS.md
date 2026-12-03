@@ -574,6 +574,38 @@ Stored pictures changed: none (none holds a `\sym...`); `latex_path` the same. T
 holding a `\sym...` name (8 only `\simbfit`); none without one. 34 of them (136 pictures) are now errors, as for
 `\mathbf`: `\symbf*{x}` and `\symbf\limits_a^b` (inputs LaTeX rejects).
 
+Done: step 8 (2026-12-03). physics.sty, braket.sty and bbm.sty commands are signatures and bodies: a `Defined`
+entry or form with `xparse` is read in math mode by its whole signature (`parse/kinds/kernel_body.rs`), its body
+expanded with the arguments as slots, as the reader code did. 109 bodies: physics 107 (34 entries, 73 forms beside a
+plain definition or LaTeX's operator), siunitx's `\qty` (physics' `\quantity` as its second form), bbm's `\mathbbm`
+(`.layout(Structure::Bbm)`, the new layout-only kind of its outline letters). `Reading` keeps 9 kinds: braket.sty's
+`Bars` (`\Braket \Set \set`: braket.sty makes `|` active, the argument is split at its bars) and the 8 siunitx ones;
+the 23 others and their reader code (`kernel_packages_physics.rs`, now `kernel_braket.rs` with the bars only) are gone.
+Adding a physics command is an entry: a signature and a body after physics.sty.
+
+- Bodies: `#n` is argument n by its place in the signature: its slot where it first appears, a copy after; inside
+  `\vphantom` a copy only; `#+n` a slot again (the power of `\dv`, editable in numerator and denominator as before);
+  a `t` gives its token (`#1l(` is `\bigl(`). xparse's `\IfBooleanTF`, `\IfValueTF`, `\IfNoValueTF` and their `T`/`F`
+  forms. `\begin{<matrix>}#n\end{<matrix>}` makes the slot the matrix (physics' generators `\imat` ... written out,
+  the slot kind `matrix:<matrix>`), `\text{#n}` the text (`\qq`). Repeated bodies are written once as `macro_rules!`
+  in `physics.rs` (physics' own helpers: `\braces`, `\fbraces`, `\fractype` ...).
+- Signature reader: `G{<default>}` (a group, else an argument with the default: `\bra{a}\ket` has an empty slot); `t`
+  with several tokens (one of them: `t\big\Big\bigg\Bigg`); `?n` / `?!n` after a letter (read only when argument n
+  is / is not given: physics' `l` is `s t\big\Big\bigg\Bigg?!1`, `\dv` reads no `(..)` after a function, `\eval`
+  reads one of `{..}`, `[..|`, `(..|`); a `t` command right before an `s` takes the stars written after it (`\ket*`).
+  Checks of a form: `:given` (its opening token comes next: LaTeX's `\sin` is physics' only as `\sin[2](x)`),
+  `:none` (not given), `:bar` (a `|` of its own: braket.sty's `\braket{\phi|\psi}`). The slot kinds
+  `matrix(<environment>)` (the body decides now) and `m:text` on `\qq` are gone from the signatures.
+- These signatures are what TexType reads, which is not always physics.sty's: physics.sty reads `s t\big t\Big t\bigg
+  t\Bigg`, so `\abs*\big{x}` would take both; TexType takes the star and reads `\big` as the argument, as before.
+
+Proof: `cargo test -p typeset --release` green (pictures, `latex_path` with the same 13/17 known differences, oracle,
+round_trip, svg_cases, mhchem, table tests). A dump before and after of every physics, braket, bbm and siunitx name
+(171 names, with aliases) in 178 forms (stars, optional arguments, one to six groups, parentheses, brackets, bars,
+sizes, `\ket` after `\bra`, matrix generators, nested, missing and unclosed arguments, in text and inside other
+commands; 30,438 sources): the pictures in both profiles, display and inline, and the trees with the LaTeX written
+back (as written, expanded, and both for an edited formula) in math, inline and text mode: identical.
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

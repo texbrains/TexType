@@ -4,26 +4,25 @@
 //! and its source is saved as written. Ported from ui/kernel/src/kernel/latex-commands/kernel-packages.ts.
 //!
 //! The parser asks here first for every command in math mode (Parser::scan_macro): a command whose entry has
-//! package readings (crate::commands::Reading) is read with the first that matches; a form that is not the
-//! package's (`\cos x`, a plain LaTeX meaning) is left to the parser.
+//! package forms (a definition read by its signature, kernel_body.rs, or a reading, crate::commands::Reading) is
+//! read with the first that matches; a form that is not the package's (`\cos x`, a plain LaTeX meaning) is left
+//! to the parser.
 
-use std::sync::OnceLock;
-
-use regex::Regex;
-
-use super::kernel_packages_physics as physics;
-use super::kernel_siunitx as siunitx;
 use super::kernel_xparse::{Cursor, XArgs};
-use crate::commands::Reading;
+use crate::commands::What;
 use crate::parse::atom::AtomId;
 use crate::parse::atoms::{new_macro, MacroOptions};
-use crate::parse::js::trim;
 use crate::parse::parser::Parser;
 use crate::parse::tokenizer::tokens_to_string;
 
-/// A package reading at the cursor: the command's expansion, or None when the input is not its form.
-fn read(reading: &Reading, c: &mut Cursor, a: &mut XArgs) -> Option<String> {
-    siunitx::read(reading, c, a).or_else(|| physics::read(reading, c, a))
+/// A package form at the cursor: the command's expansion, or None when the input is not its form.
+fn read(signature: &str, what: &What, c: &mut Cursor, a: &mut XArgs) -> Option<String> {
+    match what {
+        What::Defined(d) => super::kernel_body::read(signature, d.body, c, a),
+        What::Read(reading) => super::kernel_siunitx::read(reading, c, a)
+            .or_else(|| super::kernel_braket::read(reading, c, a)),
+        _ => None,
+    }
 }
 
 /// scanKernelPackageCommand: a package command at the parser's index (just after its name), as a MacroAtom and
@@ -34,16 +33,16 @@ pub fn scan_package_command(p: &mut Parser, command: &str) -> Option<(AtomId, us
     let index = p.index;
     let (body, end, args, source) = {
         let tokens = p.tokens();
-        // the first reading whose form the input is
+        // the first form the input is
         let (body, cursor, args) =
-            crate::commands::readings_of(name).find_map(|(_, reading)| {
+            crate::commands::package_forms_of(name).find_map(|(signature, what)| {
                 let mut cursor = Cursor {
                     tokens,
                     index,
                     stars: bare.len() - name.len(),
                 };
                 let mut args = XArgs::default();
-                let body = read(reading, &mut cursor, &mut args)?;
+                let body = read(signature, what, &mut cursor, &mut args)?;
                 Some((body, cursor, args))
             })?;
         // a star the command does not take is not its form
@@ -79,69 +78,37 @@ pub fn scan_package_command(p: &mut Parser, command: &str) -> Option<(AtomId, us
     Some((atom, end))
 }
 
-/// An edited matrix slot: the environment's content; anything typed beside the matrix in its slot joins its
-/// first or last cell.
-pub(super) fn write_matrix(latex: &str, kind: &str) -> String {
-    let environment = kind.get("matrix:".len()..).unwrap_or("");
-    let begin = format!("\\begin{{{environment}}}");
-    let end = format!("\\end{{{environment}}}");
-    let (Some(open), Some(close)) = (latex.find(&begin), latex.rfind(&end)) else {
-        return latex.to_string();
-    };
-    if close < open {
-        return latex.to_string();
-    }
-    let inner = latex.get(open + begin.len()..close).unwrap_or("");
-    format!(
-        "{}{inner}{}",
-        trim(&latex[..open]),
-        trim(&latex[close + end.len()..])
-    )
-}
-
-/// An edited text slot: the text of its \text groups (what was typed beside one, at its edge, joins the text).
-pub(super) fn write_text(latex: &str, _kind: &str) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(&format!(
-            r"\\text{}*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}",
-            super::kernel_xparse::JS_SPACE
-        ))
-        .expect("text pattern")
-    });
-    trim(&re.replace_all(latex, "${1}")).to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_reading_reads_a_command_without_arguments() {
+    fn every_package_form_reads_a_command_without_arguments() {
+        use crate::commands::Reading;
         let tokens: Vec<String> = Vec::new();
         for c in crate::commands::all() {
-            for (_, what) in c.forms() {
-                let crate::commands::What::Read(reading) = what else {
-                    continue;
+            for (signature, what) in c.forms() {
+                let needs_argument = match what {
+                    What::Read(reading) => {
+                        matches!(
+                            reading,
+                            Reading::NumberUnit { strict: true } | Reading::Bars(_)
+                        )
+                    }
+                    // a form told by its arguments (`given`, `bar`)
+                    What::Defined(d) if d.xparse => {
+                        signature.contains(":given") || signature.contains(":bar")
+                    }
+                    _ => continue,
                 };
                 let mut cursor = Cursor {
                     tokens: &tokens,
                     index: 0,
                     stars: 0,
                 };
-                // the readings that need their argument to tell their form
-                let latex_defines = matches!(
-                    reading,
-                    Reading::Trig {
-                        latex_defines: true,
-                        ..
-                    } | Reading::NumberUnit { strict: true }
-                        | Reading::Bars(_)
-                        | Reading::BraketBar
-                );
                 assert_eq!(
-                    read(reading, &mut cursor, &mut XArgs::default()).is_some(),
-                    !latex_defines,
+                    read(signature, what, &mut cursor, &mut XArgs::default()).is_some(),
+                    !needs_argument,
                     "{}",
                     c.names[0]
                 );
@@ -180,14 +147,5 @@ mod tests {
                 "{source}: {latex}"
             );
         }
-    }
-
-    #[test]
-    fn edited_slots_are_written_back() {
-        assert_eq!(
-            write_matrix("x \\begin{pmatrix}a&b\\end{pmatrix} y", "matrix:pmatrix"),
-            "xa&by"
-        );
-        assert_eq!(write_text(" \\text{if }x", "text"), "if x");
     }
 }

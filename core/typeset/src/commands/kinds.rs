@@ -230,6 +230,8 @@ pub enum Structure {
     Dots(Dots),
     /// mathtools' `\vcentcolon`: the colon as an operator in a relation
     CenteredColon,
+    /// bbm.sty's `\mathbbm`: its `\mathbb` is bbm's outline alphabet
+    Bbm,
     // read by the parser itself, not a function of the registry
     /// `\placeholder[id][default][locked]{value}`
     Placeholder,
@@ -288,81 +290,11 @@ pub enum Cell {
     Hdotsfor,
 }
 
-/// How a package reads a command with optional, delimited or variable arguments (xparse), and what it expands
-/// to: a closed set, each read by code in parse/kinds/kernel_packages*.rs and kernel_siunitx.rs. The entry's
-/// signature names the arguments; the reading follows the package's definition (quoted there).
+/// A package command whose reading needs code (parse/kinds/kernel_braket.rs, kernel_siunitx.rs): its entry's
+/// signature names the arguments. The commands that are a definition are `Defined` entries read by their signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
-    /// physics `\quantity`: a size, then the first of `{...}`, `[...]`, `(...)`, `|...|`
-    Quantity,
-    /// physics `\pqty` ...: a star or a size, the argument in delimiters, after `function` (physics `\fbraces`)
-    Braces {
-        open: &'static str,
-        close: &'static str,
-        function: Option<&'static str>,
-    },
-    /// physics `\comm` ...: a star or a size, two arguments in delimiters, comma separated
-    Bracket {
-        open: &'static str,
-        close: &'static str,
-    },
-    /// physics `\evaluated`: the bar after the argument (`[` or `(` before it in the delimited forms)
-    Evaluated,
-    /// physics `\matrixquantity`, `\smallmatrixquantity`: the matrix in the brackets the argument comes in
-    MatrixQuantity { small: bool },
-    /// physics `\pmqty` ...: the argument as the content of `environment` (its matrix generators written out),
-    /// between `open` and `close` ("" none); `braces`: inside physics' `\braces` group (`\spmqty` is
-    /// `\pqty{...}`), so an ordinary atom
-    Matrix {
-        environment: &'static str,
-        open: &'static str,
-        close: &'static str,
-        braces: bool,
-    },
-    /// physics `\qq`: a text between quads
-    QuadText,
-    /// the argument (`#`) in a style; with `starred`, a star gives that one (physics `\vb`); `bbm`: its `\mathbb`
-    /// is bbm.sty's outline alphabet (`\mathbbm`)
-    Style {
-        plain: &'static str,
-        starred: Option<&'static str>,
-        bbm: bool,
-    },
-    /// physics `\grad`, `\curl`, `\laplacian`: `op`, then the argument; `fbraced`: in physics `\fbraces`
-    VectorOperator { op: &'static str, fbraced: bool },
-    /// physics `\tr` ...: `op`, then the argument in braces, brackets or parentheses
-    OpBraces { op: &'static str },
-    /// physics `\pv`, `\PV`: the sign, then the argument as an ord
-    PrincipalValue { sign: &'static str },
-    /// physics `\trigbraces` after `op`: `[power](argument)`; `latex_defines`: LaTeX defines the name, only the
-    /// form with both is the package's (`\sin x` stays LaTeX's)
-    Trig {
-        op: &'static str,
-        latex_defines: bool,
-    },
-    /// physics `\differential`, `\variation`: the sign `d`
-    Differential { d: &'static str },
-    /// physics `\derivative`, `\functionalderivative`: the sign `d`
-    Derivative { d: &'static str },
-    /// physics `\partialderivative`
-    PartialDerivative,
-    /// physics `\bra`, and `\bra{a}\ket{b}` as their inner product
-    Bra,
-    /// physics `\ket`
-    Ket,
-    /// physics `\innerproduct`
-    InnerProduct,
-    /// braket.sty's `\braket{\phi|\psi}`: one argument with its own bar
-    BraketBar,
-    /// physics `\outerproduct`
-    OuterProduct,
-    /// physics `\expectationvalue`
-    ExpectationValue,
-    /// physics `\vev`
-    VacuumExpectationValue,
-    /// physics `\matrixelement`
-    MatrixElement,
-    /// braket.sty `\Braket`, `\Set`, `\set`: the argument split at its bars
+    /// braket.sty `\Braket`, `\Set`, `\set`: the argument split at its bars (braket.sty makes `|` active)
     Bars(Bars),
     /// siunitx `\num`
     Number,

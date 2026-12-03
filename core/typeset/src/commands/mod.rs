@@ -3,7 +3,8 @@
 //!
 //! The table holds the symbols (commands and characters of one code point), the structures (commands with
 //! arguments, switches), the environments, the commands defined by other LaTeX (the default macros) and the
-//! package commands read as their packages read them; the parser's registry and macro lookup read them from here.
+//! package commands, read as their packages define them (signature and body) or read them (code); the parser's
+//! registry and macro lookup read them from here.
 //!
 //! The table is built in a fixed package order, as a preamble loads packages. A name is unique among the entries of
 //! its kind and mode (commands, characters, environments), unless the later entry says `replaces`.
@@ -81,9 +82,10 @@ pub enum What {
     /// a command with arguments, or one that changes the style or mode
     Structure(Structure),
     Environment(Environment),
-    /// defined by other LaTeX: `#1`..`#9` its arguments; laid out as its expansion (a macro)
+    /// defined by other LaTeX: `#1`..`#9` its arguments; laid out as its expansion (a macro, or with `xparse` a
+    /// package command read by its signature)
     Defined(Defined),
-    /// read as its package reads it (math mode), laid out as its expansion
+    /// read by its package's code (math mode), laid out as its expansion
     Read(Reading),
     /// readings of one name, the first whose arguments match the input: the package's forms, then (in text
     /// mode, or when the input is no form of the package) LaTeX's or a plain definition
@@ -95,6 +97,13 @@ pub enum What {
 
 /// A command defined by other LaTeX: its body, written with `#1`..`#9` (the arguments of the signature, read as
 /// macro arguments: `m`, and a last `g`).
+///
+/// With `xparse`, a package command as the package defines it (physics.sty, braket.sty, bbm.sty): read in math
+/// mode by its whole signature (parse/kinds/kernel_body.rs), each argument an editable slot of the expansion.
+/// Its body is LaTeX with `#n` (argument n by its place in the signature: a slot where it first appears, a copy
+/// after; inside `\vphantom` a copy only; `#+n` a slot again; a `t` gives its token) and xparse's
+/// `\IfBooleanTF{#n}{..}{..}`, `\IfValueTF`, `\IfNoValueTF` (and their `T`, `F` forms). `\begin{<matrix>}#n\end{<matrix>}`
+/// makes the slot the matrix (physics' matrix generators written out), `\text{#n}` the text.
 #[derive(Clone, Copy, Debug)]
 pub struct Defined {
     pub body: &'static str,
@@ -111,6 +120,8 @@ pub struct Defined {
     pub inline: bool,
     /// the character that reads as this command when typed (U+2254 is `\coloneq`)
     pub typed: Option<char>,
+    /// a package command read by its signature (above)
+    pub xparse: bool,
 }
 
 /// One reading of a name with several: its arguments and what it is (`Read`, `Defined` or `Structure`).
@@ -339,23 +350,27 @@ pub fn structure_of(name: &str) -> Option<&'static Structure> {
     })
 }
 
-/// The definition of a command name (without the backslash), if it is defined by other LaTeX or has such a form,
-/// with its signature.
+/// The macro definition of a command name (without the backslash), if it is defined by other LaTeX or has such a
+/// form, with its signature.
 pub fn defined_of(name: &str) -> Option<(&'static str, &'static Defined)> {
     command(name)?.forms().find_map(|(args, what)| match what {
-        What::Defined(d) => Some((args, d)),
+        What::Defined(d) if !d.xparse => Some((args, d)),
         _ => None,
     })
 }
 
-/// The package readings of a command name (without the backslash), with their signatures, in order.
-pub fn readings_of(name: &str) -> impl Iterator<Item = (&'static str, &'static Reading)> + 'static {
+/// The package forms of a command name (without the backslash), read in math mode before anything else: its
+/// readings and its definitions read by their signature, in order.
+pub fn package_forms_of(
+    name: &str,
+) -> impl Iterator<Item = (&'static str, &'static What)> + 'static {
     command(name)
         .into_iter()
         .flat_map(Command::forms)
-        .filter_map(|(args, what)| match what {
-            What::Read(r) => Some((args, r)),
-            _ => None,
+        .filter(|(_, what)| match what {
+            What::Read(_) => true,
+            What::Defined(d) => d.xparse,
+            _ => false,
         })
 }
 
@@ -601,6 +616,7 @@ pub const fn definition(body: &'static str) -> Defined {
         layout: None,
         inline: false,
         typed: None,
+        xparse: false,
     }
 }
 
@@ -636,8 +652,33 @@ pub const fn definition_form(
             layout: None,
             inline: false,
             typed: None,
+            xparse: false,
         }),
     }
+}
+
+/// A package command's definition read by its signature (`Defined::xparse`), as a form of a command of several.
+pub const fn xparse_form(args: &'static str, body: &'static str) -> Form {
+    let mut d = definition(body);
+    d.xparse = true;
+    Form {
+        args,
+        what: What::Defined(d),
+    }
+}
+
+/// A package command defined by a body read by its signature (`Defined::xparse`).
+pub const fn xparse(
+    package: Package,
+    names: &'static [&'static str],
+    args: &'static str,
+    body: &'static str,
+) -> Command {
+    let mut d = definition(body);
+    d.xparse = true;
+    let mut c = entry(package, names, What::Defined(d));
+    c.args = args;
+    c
 }
 
 /// A package command read by its package's reading.
@@ -885,6 +926,17 @@ mod tests {
             for (signature, what) in c.forms() {
                 let What::Defined(d) = what else { continue };
                 let a = args::parse(signature).unwrap();
+                if d.xparse {
+                    // every `#n` is an argument of the signature
+                    let highest = (1..=9)
+                        .filter(|n| {
+                            d.body.contains(&format!("#{n}")) || d.body.contains(&format!("#+{n}"))
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    assert!(highest <= a.len(), "{}: {:?}", c.names[0], d.body);
+                    continue;
+                }
                 // macro arguments: `m`, and a last `g` when the body without it is given
                 for (i, arg) in a.iter().enumerate() {
                     let last_g = i + 1 == a.len() && d.without_last.is_some();

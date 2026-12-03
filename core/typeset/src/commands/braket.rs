@@ -1,4 +1,4 @@
-//! braket.sty: `\Braket`, `\Set`, `\set` split their argument at its bars (parse/kinds/kernel_packages_physics.rs),
+//! braket.sty: `\Braket`, `\Set`, `\set` split their argument at its bars (parse/kinds/kernel_braket.rs),
 //! and the plain definitions where that does not apply. Its `\bra`, `\ket` and `\braket` are forms of the physics
 //! entries.
 

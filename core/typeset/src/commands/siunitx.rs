@@ -2,7 +2,8 @@
 //! (parse/kinds/kernel_siunitx.rs).
 
 use super::kinds::Reading::{self, *};
-use super::{form, forms, read, Command, Package};
+use super::physics::{QUANTITY, QUANTITY_BODY};
+use super::{form, forms, read, xparse_form, Command, Package};
 
 const fn r(names: &'static [&'static str], args: &'static str, reading: Reading) -> Command {
     read(Package::Siunitx, names, args, reading)
@@ -16,7 +17,7 @@ pub const COMMANDS: &[Command] = &[
         &["qty"],
         &[
             form("o m:si-number o m:si-unit", NumberUnit { strict: true }),
-            form("t\\big t\\Big t\\bigg t\\Bigg g o d() d||", Quantity),
+            xparse_form(QUANTITY, QUANTITY_BODY),
         ],
     )
     .replaces(Package::Physics),

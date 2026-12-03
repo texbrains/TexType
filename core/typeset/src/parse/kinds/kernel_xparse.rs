@@ -1,4 +1,4 @@
-//! xparse-style argument reading for the package commands (physics, siunitx, braket): the arguments are read
+//! xparse-style argument reading for the package commands (physics, braket, bbm, siunitx): the arguments are read
 //! from the parser's tokens as text; the command's expansion is LaTeX in which each argument the user can edit
 //! is a slot (\kernelmacroarg), and the command's source is kept as a template (MacroAtom.argumentTemplate).
 //! Ported from ui/kernel/src/kernel/latex-commands/kernel-xparse.ts.
@@ -189,6 +189,12 @@ impl XArgs {
             return format!("{{{display}}}");
         }
         format!("{}{{{n}}}{{{display}}}", slot_command())
+    }
+
+    /// The slot drawn as its source, again where it was shown before (a second editable place).
+    pub fn slot_again(&mut self, n: usize) -> String {
+        self.shown.insert(n);
+        format!("{}{{{n}}}{{{}}}", slot_command(), self.source(n))
     }
 
     /// The slot drawn as its source.
