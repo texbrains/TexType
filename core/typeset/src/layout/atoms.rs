@@ -258,7 +258,7 @@ impl<'a> Adapter<'a> {
         let body = self.body(a);
         match self.symbol_of(a).map(|s| s.draw) {
             Some(Draw::Dots(dots)) => {
-                out.extend(self.smart_dots(a, dots));
+                out.extend(self.smart_dots(a, dots, true));
                 return true;
             }
             Some(Draw::Primes(n)) => {
@@ -322,7 +322,7 @@ impl<'a> Adapter<'a> {
                     self.box_noad(self.text_mode_box(body, ctx, tag), tag),
                 ));
             }
-            Structure::Dots(dots) => out.extend(self.smart_dots(a, dots)),
+            Structure::Dots(dots) => out.extend(self.smart_dots(a, dots, false)),
             _ => return self.package_command(a, kind, ctx, out),
         }
         true
@@ -394,9 +394,14 @@ impl<'a> Adapter<'a> {
 
     /// amsmath's dots, which look at the token after them (\dots chooses \dotsc before a comma, \dotsb before a
     /// binary operator or relation, \dotsi before \DOTSI, else \dotso@; \extrap@, \extra@ add \, before
-    /// punctuation or a closing delimiter).
-    pub fn smart_dots(&self, a: AtomId, dots: Dots) -> Vec<MItem> {
-        let next = self.next_token(a);
+    /// punctuation or a closing delimiter). `dollar_end`: the end of the formula is `$` (the symbol `\cdots`, as
+    /// its stored pictures are), else the token the LaTeX cases have there (`\showlists`, no `\,`: the `\dots`
+    /// commands, as the cases of `\dots` record).
+    pub fn smart_dots(&self, a: AtomId, dots: Dots, dollar_end: bool) -> Vec<MItem> {
+        let mut next = self.next_token(a);
+        if next == "$" && !dollar_end {
+            next = "\\showlists".into();
+        }
         let meaning = if next.starts_with('\\') {
             let m = self.meaning(&next).unwrap_or("");
             m.strip_prefix("\\long ").unwrap_or(m).to_string()
@@ -601,6 +606,11 @@ impl<'a> Adapter<'a> {
             Some(Structure::Sideset) => {
                 if let Some(items) = self.sideset(a, ctx) {
                     return items;
+                }
+            }
+            Some(Structure::Pmb) => {
+                if let Some(arg) = self.macro_arg(a) {
+                    return self.pmb(arg, ctx);
                 }
             }
             Some(Structure::CenteredColon) => {

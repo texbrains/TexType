@@ -469,6 +469,52 @@ draws newtxmath's); `\diagdown` 0 (amssymb's); `\sslash` 0 (same picture, one de
 change: `\thinspace` and kin (the recorded lists draw the same). A candidate that takes its LaTeX kind drops
 `.inline()`.
 
+Done: step 7 (2026-12-03). The owner took LaTeX's behaviour for every candidate; each entry dropped `.inline()`.
+
+- `\sideset` (Sideset), `\pod` (Modulo), `\substack` (the Substack structure again), the six `\dots...` (Dots).
+  Fixed first: the Dots kinds read the end of the formula as the LaTeX cases do (a case's source is followed by
+  `\showlists`, so amsmath's `\extra@` adds no `\,`); `\dots` alone draws `\ldots` as LaTeX does (wide/089). The
+  symbol `\cdots` still reads the end as `$` (with `\,`), as its stored pictures do, though amsmath has `\let\dotsb
+  \cdots`: open, for the owner (an inline formula in a document ends with `$`, which gives the `\,`).
+- `\bf \it \rm \sf \tt \cal` (now in `latex_text.rs`): latex.ltx's `\DeclareOldFontCommand` switches, to the end of
+  the group: in text `\normalfont` and the font, in math the alphabet (`\mathbf`, `\mathit` ...); `\cal` only in
+  math. `\bfseries` sets the text series in any mode (in math only a later `\text` shows it). The sheet's preview
+  drew `\bf` and `\it` in math as italic (the entries before step 6); LaTeX draws `\mathbf` and `\mathit`, which
+  is taken.
+- `\bold` is `\mathbf{#1}` (bold upright); `\nicefrac` is `^{#1}\!\!/\!_{#2}` (the editor's definition, now the only
+  one); `\boldmath` draws nothing (LaTeX: invalid in math mode); `\varparallel`, `\parallelslant` and `\diagdown`
+  draw the profile's recording where it has one (newtxmath's `\varparallel` in ntx, amssymb's `\diagdown`);
+  `\sslash` is stmaryrd's symbol only (the definition in `input.rs` is gone, the symbol is no longer `typed`).
+- `\pmb`: new kind `Pmb`, amsbsy's `\pmb@`: the argument boxed in the style, three copies at -.8mu, -.4mu (raised
+  .5mu) and 0, as `\binrel@` classes the argument.
+- `tests/pictures.rs`: `TYPESET_PICTURES_STORE=1` writes every stored file anew (case lines keep their `file`); run
+  at step 6's state it rewrote all five files byte for byte.
+
+Stored pictures changed (30, all of candidates): `\sideset` 6 (wide/129 display and text, `\sideset{_a}{_b}\sum`;
+both profiles), `\pod` 6 (wide/085, `\pod{x}`), `\substack` 14 (wide/128, ntx/014, `\substack{a\\b}`,
+`\substack{a\\b\\c}`, `\sum_{\substack{i<n\\j<m}} x`, `\substack x`), `\bold{x}` 2, `\nicefrac{1}{2}` 2. The sheet's
+other 14 stay: `\dots` (wide/089) after the fix, and the 8 of the switches, which LaTeX draws as they were.
+`latex_path` known differences: cm 18 -> 12, ntx 24 -> 16 (the cases of `\sideset`, `\pod`, `\substack` match
+LaTeX now; none added).
+
+Checked against LaTeX on the whole path (texoracle runs of the cm and ntx preambles, not stored as cases): `\pmb{x}+
+\pmb{\alpha}`, `a\pmb{+}b`, `x^{\pmb{y}}_{\pmb{A}}`, `\pmb{=}`, `{\bf x y}+z`, `\bf A^T B`, `{\rm d}x`, `{\rm
+Re}\,z`, `x_{\rm max}`, `\cal L = T - V`, `\cal ABC`, `{\it ab}\,{\tt x}\,{\sf y}`, `\it x\rm y`, `\text{\bf bold}
+x`, `\bfseries x\text{y}`, `\text{\rm x \sf y \tt z}`, `a\diagdown b`, `a\varparallel b` (ntx), `a\pod{m}`,
+`\sum_{\substack{i<n\\ j<m}} a_{ij}`, `a_1+\dots+a_n`, `(a,\dots)`, `\int\dots\int f`: identical in both profiles.
+
+Proof: `cargo test -p typeset --release` green after re-storing (pictures, `latex_path`, oracle, svg_cases, mhchem,
+table tests); `cargo test --workspace` (213 passed), `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings`, `node tools/check-structure.mjs` green. The step 6 dump before and after (82,670
+sources, both profiles, display and inline): 2,905 sources (11,204 pictures) differ, each holds a candidate name:
+`\sideset` 1,616, `\pod` 42, `\substack` 31, the `\dots` family 958 (amsmath's choice by the next token), the
+switches 108, `\bold` 19, `\pmb` 37, `\nicefrac` 37, `\boldmath` 20, `\sslash` 7, `\varparallel \parallelslant` 44,
+`\diagdown` 40 (56 sources hold two of them); none without one.
+
+Found, not changed: a switch with a rest argument inside `[...]` reads past the `]` (`\sqrt[\bf 3]{x}`, as
+`\sqrt[\rmfamily 3]{x}` and `\sqrt[\em 3]{x}` already do); text italics (`\text{a {\it b} c}`) draw no glyph without
+the app's measure hook, as before; the 17 `\sym...` (unicode_math) are still former rewrites marked as candidates.
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

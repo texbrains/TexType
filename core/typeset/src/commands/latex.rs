@@ -121,6 +121,12 @@ const fn math_alphabet(
     }
 }
 
+// the style keys of math alphabets
+const UP: &[(&str, &str)] = &[("variant", "normal"), ("variantStyle", "up")];
+const SF: &[(&str, &str)] = &[("variant", "sans-serif"), ("variantStyle", "up")];
+const TT: &[(&str, &str)] = &[("variant", "monospace"), ("variantStyle", "up")];
+pub(super) const CAL: &[(&str, &str)] = &[("variant", "calligraphic"), ("variantStyle", "up")];
+
 /// The space of a named skip of TeX's math skips.
 const MUSKIP: Structure = Structure::Space(Muskip);
 
@@ -691,14 +697,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["fontshape"], "m:string", font("fontShape", "auto")).mode(Text),
     f(&["fontfamily"], "m:string", font("fontFamily", "roman")).mode(Text),
     f(&["selectfont"], "", style(None, &[])).mode(Text),
-    // step-7 candidates: LaTeX 2.09's font switches as TexType's rewrite, one argument (LaTeX: to the group's end)
-    d(&["bf"], "m", "\\mathbf{#1}").mode(Both).inline(),
-    d(&["it"], "m", "\\mathit{#1}").mode(Both).inline(),
-    d(&["rm"], "m", "\\mathrm{#1}").mode(Both).inline(),
-    d(&["sf"], "m", "\\mathsf{#1}").mode(Both).inline(),
-    d(&["tt"], "m", "\\mathtt{#1}").mode(Both).inline(),
-    d(&["cal"], "m", "\\mathcal{#1}").mode(Both).inline(),
-    d(&["boldmath"], "m", "\\mathbfit{#1}").mode(Both).inline(),
+    // \boldmath selects the bold math version outside math; in math LaTeX ignores it
+    d(&["boldmath"], "", "").mode(Both),
     // \rmfamily, \sffamily and \ttfamily do nothing in math mode in LaTeX
     f(
         &["rmfamily"],
@@ -718,7 +718,13 @@ pub const COMMANDS: &[Command] = &[
         style(None, &[("fontFamily", "monospace")]),
     )
     .mode(Both),
-    d(&["bfseries"], "m", "\\mathbf{#1}").mode(Both).inline(),
+    // a text font switch; in math it changes only the font of a later \text
+    f(
+        &["bfseries"],
+        "m:rest*",
+        style(None, &[("fontSeries", "b")]),
+    )
+    .mode(Both),
     f(&["mdseries"], "m:rest*", text(&[("fontSeries", "m")])).mode(Both),
     f(&["upshape"], "m:rest*", text(&[("fontShape", "n")])).mode(Both),
     f(&["slshape"], "m:rest*", text(&[("fontShape", "sl")])).mode(Both),
@@ -778,43 +784,26 @@ pub const COMMANDS: &[Command] = &[
     f(
         &["mathrm"],
         "m:math*",
-        math_alphabet(
-            &[("variant", "normal"), ("variantStyle", "up")],
-            Family::Rm,
-            &["normal-up", "ams-up", "main-up"],
-        ),
+        math_alphabet(UP, Family::Rm, &["normal-up", "ams-up", "main-up"]),
     )
     .mode(Both),
     f(
         &["mathsf"],
         "m:math*",
-        math_alphabet(
-            &[("variant", "sans-serif"), ("variantStyle", "up")],
-            Family::Sf,
-            &["sans-serif", "sans-serif-uo"],
-        ),
+        math_alphabet(SF, Family::Sf, &["sans-serif", "sans-serif-uo"]),
     )
     .mode(Both),
     f(
         &["mathtt"],
         "m:math*",
-        math_alphabet(
-            &[("variant", "monospace"), ("variantStyle", "up")],
-            Family::Tt,
-            &["monospace", "monospace-uo"],
-        ),
+        math_alphabet(TT, Family::Tt, &["monospace", "monospace-uo"]),
     )
     .mode(Both),
     // \mathcal is upright in LaTeX (it does nothing in text mode); \bm makes it bold
     f(
         &["mathcal"],
         "m:math*",
-        super::kinds::alphabet(
-            None,
-            &[("variant", "calligraphic"), ("variantStyle", "up")],
-            Family::Cal,
-            &["calligraphic", "calligraphic-uo"],
-        ),
+        super::kinds::alphabet(None, CAL, Family::Cal, &["calligraphic", "calligraphic-uo"]),
     )
     .mode(Both),
     f(&["em"], "m:rest", Emphasis { switch: true }).mode(Both),

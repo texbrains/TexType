@@ -50,26 +50,6 @@
     "reason": "today: rule 1: (0,-638975,26214,842136) != TeX (0,-652082,26214,868350)"
   },
   {
-    "file": "ntx/014-display.json",
-    "source": "\\sum_{\\substack{i<n\\\\ j<m}} a_{ij}",
-    "reason": "the rewrite before the parser makes \\substack an array; today: box 10.23248+31.7625x48.66931 != TeX 10.23248+19.8257x29.32202"
-  },
-  {
-    "file": "ntx/014-text.json",
-    "source": "\\sum_{\\substack{i<n\\\\ j<m}} a_{ij}",
-    "reason": "the rewrite before the parser makes \\substack an array; today: box 6.99998+20.47202x57.2493 != TeX 6.99998+8.53522x37.90201"
-  },
-  {
-    "file": "wide/085-display.json",
-    "source": "a \\pod{m}",
-    "reason": "the rewrite before the parser makes \\pod{m} \\quad(m); today: box 7.07498+1.965x31.26994 != TeX 7.07498+1.965x31.2697"
-  },
-  {
-    "file": "wide/085-text.json",
-    "source": "a \\pod{m}",
-    "reason": "the rewrite before the parser makes \\pod{m} \\quad(m); today: box 7.07498+1.965x31.26994 != TeX 7.07498+1.965x25.71428"
-  },
-  {
     "file": "wide/127-display.json",
     "source": "\\begin{array}{c|c} 1 & 2 \\\\ \\hline 3 & 4 \\end{array}",
     "reason": "today: box 14.76999+9.63x30.4 != TeX 14.76999+9.63x30.0"
@@ -78,26 +58,6 @@
     "file": "wide/127-text.json",
     "source": "\\begin{array}{c|c} 1 & 2 \\\\ \\hline 3 & 4 \\end{array}",
     "reason": "today: box 14.76999+9.63x30.4 != TeX 14.76999+9.63x30.0"
-  },
-  {
-    "file": "wide/128-display.json",
-    "source": "\\sum_{\\substack{0<i<m \\\\ 0<j<n}} P(i,j)",
-    "reason": "the rewrite before the parser makes \\substack an array; today: box 10.23248+31.7625x78.1539 != TeX 10.23248+20.47905x51.65904"
-  },
-  {
-    "file": "wide/128-text.json",
-    "source": "\\sum_{\\substack{0<i<m \\\\ 0<j<n}} P(i,j)",
-    "reason": "the rewrite before the parser makes \\substack an array; today: box 7.07498+20.47202x86.73389 != TeX 7.07498+9.18857x60.23903"
-  },
-  {
-    "file": "wide/129-display.json",
-    "source": "\\sideset{_a^b}{_c^d}\\sum",
-    "reason": "the rewrite before the parser makes \\sideset {}_a^b\\sum; today: box 18.15996+12.14723x20.0321 != TeX 12.34218+5.51222x25.28073"
-  },
-  {
-    "file": "wide/129-text.json",
-    "source": "\\sideset{_a^b}{_c^d}\\sum",
-    "reason": "the rewrite before the parser makes \\sideset {}_a^b\\sum; today: box 9.10968+2.52472x20.13072 != TeX 12.34218+5.51222x25.28073"
   },
   {
     "file": "wide/134-display.json",

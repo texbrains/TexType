@@ -130,7 +130,7 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Option<Function> 
         | S::TableRule(_)
         | S::Cell(_) => return None,
         // the layouts of defined commands, never an entry's structure
-        S::Modulo { .. } | S::Sideset | S::Dots(_) | S::CenteredColon => return None,
+        S::Modulo { .. } | S::Sideset | S::Pmb | S::Dots(_) | S::CenteredColon => return None,
     })
 }
 

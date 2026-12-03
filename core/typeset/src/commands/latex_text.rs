@@ -1,6 +1,7 @@
-//! LaTeX's text accents (plain.tex's `\'`, `\^`, `\"` ...), part of the latex package.
+//! LaTeX's text accents (plain.tex's `\'`, `\^`, `\"` ...) and LaTeX 2.09's font switches, part of the latex
+//! package.
 
-use super::kinds::{AccentFallback, Structure, Structure::TextAccent};
+use super::kinds::{style, AccentFallback, Structure, Structure::TextAccent};
 use super::{structure, Command, Mode::Both, Package};
 
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
@@ -22,7 +23,51 @@ const fn accent(
     }
 }
 
+// LaTeX 2.09's font switches (latex.ltx \DeclareOldFontCommand), to the end of the group: in text \normalfont and
+// the font, in math the alphabet (\mathbf ...); \cal only in math
+const BF: &[(&str, &str)] = &[
+    ("fontSeries", "b"),
+    ("fontShape", "n"),
+    ("fontFamily", "roman"),
+    ("variant", "normal"),
+    ("variantStyle", "bold"),
+];
+const IT: &[(&str, &str)] = &[
+    ("fontSeries", "m"),
+    ("fontShape", "it"),
+    ("fontFamily", "roman"),
+    ("variant", "main"),
+    ("variantStyle", "italic"),
+];
+const RM: &[(&str, &str)] = &[
+    ("fontSeries", "m"),
+    ("fontShape", "n"),
+    ("fontFamily", "roman"),
+    ("variant", "normal"),
+    ("variantStyle", "up"),
+];
+const SF: &[(&str, &str)] = &[
+    ("fontSeries", "m"),
+    ("fontShape", "n"),
+    ("fontFamily", "sans-serif"),
+    ("variant", "sans-serif"),
+    ("variantStyle", "up"),
+];
+const TT: &[(&str, &str)] = &[
+    ("fontSeries", "m"),
+    ("fontShape", "n"),
+    ("fontFamily", "monospace"),
+    ("variant", "monospace"),
+    ("variantStyle", "up"),
+];
+
 pub const COMMANDS: &[Command] = &[
+    f(&["bf"], "m:rest*", style(None, BF)).mode(Both),
+    f(&["it"], "m:rest*", style(None, IT)).mode(Both),
+    f(&["rm"], "m:rest*", style(None, RM)).mode(Both),
+    f(&["sf"], "m:rest*", style(None, SF)).mode(Both),
+    f(&["tt"], "m:rest*", style(None, TT)).mode(Both),
+    f(&["cal"], "m:rest*", style(None, super::latex::CAL)).mode(Both),
     // the text accents of plain.tex
     f(
         &["^"],

@@ -1,7 +1,7 @@
 //! The pictures the app puts into documents, for every LaTeX comparison case, in both font profiles, and for the
 //! extra formulas: each must be exactly the stored SVG (testing/corpus/tex-layout/svg-*.jsonl), as
 //! ui/kernel/test/svg.test.mjs checks the TypeScript engine. Set TYPESET_PICTURES_SHOW=n to print the first n
-//! differences; TYPESET_PICTURES_STORE=1 writes the extra pictures (svg-extra-*.jsonl) anew from their sources.
+//! differences; TYPESET_PICTURES_STORE=1 writes the stored pictures anew from their sources (or cases).
 
 mod common;
 
@@ -86,7 +86,25 @@ fn compare(source: &str, display: bool, letter: LetterFont, want: &Value) -> Res
     }
 }
 
+/// The source and style of a stored line: its own, or its case file's.
+fn source_of(want: &Value, cases: Option<&str>) -> (String, String) {
+    let c = match cases {
+        Some(dir) => {
+            let file = corpus()
+                .join(dir)
+                .join(want["file"].as_str().expect("file"));
+            serde_json::from_str(&std::fs::read_to_string(file).expect("case")).expect("case json")
+        }
+        None => want.clone(),
+    };
+    let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+    (s("source"), s("style"))
+}
+
 fn check(name: &str, cases: Option<&str>, letter: LetterFont) {
+    if std::env::var("TYPESET_PICTURES_STORE").is_ok_and(|v| v == "1") {
+        store(name, cases, letter);
+    }
     let show: usize = std::env::var("TYPESET_PICTURES_SHOW")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -94,25 +112,10 @@ fn check(name: &str, cases: Option<&str>, letter: LetterFont) {
     let lines = stored(name);
     let mut changed = Vec::new();
     for want in &lines {
-        let (source, style, label) = match cases {
-            Some(dir) => {
-                let file = want["file"].as_str().expect("file");
-                let c: Value = serde_json::from_str(
-                    &std::fs::read_to_string(corpus().join(dir).join(file)).expect("case"),
-                )
-                .expect("case json");
-                (
-                    c["source"].as_str().unwrap_or("").to_string(),
-                    c["style"].as_str().unwrap_or("").to_string(),
-                    file.to_string(),
-                )
-            }
-            None => {
-                let s = want["source"].as_str().unwrap_or("").to_string();
-                let st = want["style"].as_str().unwrap_or("").to_string();
-                let label = format!("{st} {s}");
-                (s, st, label)
-            }
+        let (source, style) = source_of(want, cases);
+        let label = match cases {
+            Some(_) => want["file"].as_str().unwrap_or("").to_string(),
+            None => format!("{style} {source}"),
         };
         if let Err(d) = compare(&source, style == "display", letter, want) {
             if changed.len() < show {
@@ -162,10 +165,13 @@ fn js_number(v: f64) -> String {
     }
 }
 
-/// The stored line of one picture: source, style, then the drawing or the error.
-fn picture_line(source: &str, style: &str, letter: LetterFont) -> String {
+/// The stored line of one picture: its case file, or source and style; then the drawing or the error.
+fn picture_line(file: Option<&str>, source: &str, style: &str, letter: LetterFont) -> String {
     let q = |s: &str| serde_json::to_string(s).expect("string");
-    let head = format!("{{\"source\":{},\"style\":{}", q(source), q(style));
+    let head = match file {
+        Some(f) => format!("{{\"file\":{}", q(f)),
+        None => format!("{{\"source\":{},\"style\":{}", q(source), q(style)),
+    };
     match render_engine_svg(source, &options(style == "display", letter)) {
         Ok(r) => format!(
             "{head},\"body\":{},\"left\":{},\"right\":{},\"ascent\":{},\"descent\":{},\"missing\":{}}}",
@@ -181,37 +187,27 @@ fn picture_line(source: &str, style: &str, letter: LetterFont) -> String {
 }
 
 /// Write a stored picture file anew: each line's source and style drawn by this engine.
-fn store(name: &str, letter: LetterFont) {
+fn store(name: &str, cases: Option<&str>, letter: LetterFont) {
     let lines: Vec<String> = stored(name)
         .iter()
         .map(|l| {
-            picture_line(
-                l["source"].as_str().unwrap_or(""),
-                l["style"].as_str().unwrap_or(""),
-                letter,
-            )
+            let (source, style) = source_of(l, cases);
+            picture_line(l["file"].as_str(), &source, &style, letter)
         })
         .collect();
     std::fs::write(corpus().join(name), lines.join("\n") + "\n").expect("stored pictures");
-}
-
-fn check_extra(name: &str, letter: LetterFont) {
-    if std::env::var("TYPESET_PICTURES_STORE").is_ok_and(|v| v == "1") {
-        store(name, letter);
-    }
-    check(name, None, letter);
 }
 
 /// The formulas of the port's parser comparison and a few more, stored as this engine draws them (proven identical
 /// to the TypeScript engine's pictures before that comparison was retired, docs/COMMANDS.md step 5).
 #[test]
 fn every_extra_picture_is_drawn_unchanged_computer_modern() {
-    check_extra("svg-extra-cm.jsonl", LetterFont::Katex);
+    check("svg-extra-cm.jsonl", None, LetterFont::Katex);
 }
 
 #[test]
 fn every_extra_picture_is_drawn_unchanged_newtx() {
-    check_extra("svg-extra-ntx.jsonl", LetterFont::Times);
+    check("svg-extra-ntx.jsonl", None, LetterFont::Times);
 }
 
 /// What the caller gets for a formula the engine cannot draw: an mhchem argument with no TeX (the original's

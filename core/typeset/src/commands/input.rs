@@ -71,8 +71,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["artanh"], "", FUNCTION_NAME),
     f(&["arcsech"], "", FUNCTION_NAME),
     f(&["arccsch"], "", FUNCTION_NAME),
-    // step-7 candidate: TexType's rewrite (Word writes \bold as \mathbf)
-    d(&["bold"], "m", "\\mathbfit{#1}").mode(Both).inline(),
+    // bold upright, as Word and MathJax read it
+    d(&["bold"], "m", "\\mathbf{#1}").mode(Both).expand(),
     f(&["overunderset"], "m m m", Stack(Three)).mode(Both),
     // mhchem's and extarrows' arrows
     f(
@@ -221,16 +221,15 @@ pub const COMMANDS: &[Command] = &[
     )
     .expand()
     .capture(),
-    d(&["varparallel"], "", "\\mathrel{⫽}").inline(),
-    d(&["parallelslant"], "", "\\mathrel{⫽}").inline(),
-    d(&["sslash"], "", "\\mathbin{⫽}").inline(),
-    d(&["diagdown"], "", "\\backslash").inline(),
+    // newtxmath's \varparallel and amssymb's \diagdown where the profile records them
+    d(&["varparallel"], "", "\\mathrel{⫽}"),
+    d(&["parallelslant"], "", "\\mathrel{⫽}"),
+    d(&["diagdown"], "", "\\backslash"),
     d(&["qed"], "", "\\square").inline(),
     d(&["qedsymbol"], "", "\\square").inline(),
-    // step-7 candidate: TexType's rewrite (nicefrac.sty raises and lowers the numbers)
-    d(&["nicefrac"], "m m", "{}^{#1}\\!/\\!{}_{#2}")
-        .capture()
-        .inline(),
+    d(&["nicefrac"], "m m", "^{#1}\\!\\!/\\!_{#2}")
+        .expand()
+        .capture(),
     d(&["simbfit"], "m", "\\symbfit{#1}").inline(),
     d(&["phase"], "m", "\\enclose{phasorangle}{#1}").expand(),
     d(&["notni"], "", "\\mathrel{\\char`∌}").expand().capture(),
