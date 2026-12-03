@@ -1,7 +1,7 @@
 //! What each structure kind of the command table (crate::commands::Structure) reads and builds: the atom of the
 //! kind, from the entry's parameters. Ported from ui/kernel/src/kernel/latex-commands (one definition there per
-//! group of names, here per kind). Also the package readings (physics, braket.sty, bbm, siunitx: the entries'
-//! `Reading`s) and how an edited slot of one is written back.
+//! group of names, here per kind). Also the package commands (physics, braket.sty, bbm: definitions read by their
+//! signature; braket.sty's bars and siunitx: the entries' `Reading`s) and how an edited slot of one is written back.
 
 use crate::commands::kinds::{Fraction, Limits, Space};
 use crate::commands::{Command, Structure};
@@ -17,8 +17,9 @@ mod boxes;
 mod enclose;
 pub mod environments;
 mod fractions;
+pub mod kernel_body;
+pub mod kernel_braket;
 pub mod kernel_packages;
-pub mod kernel_packages_physics;
 pub mod kernel_siunitx;
 pub mod kernel_xparse;
 mod lines;
@@ -131,7 +132,9 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Option<Function> 
         | S::TableRule(_)
         | S::Cell(_) => return None,
         // the layouts of defined commands, never an entry's structure
-        S::Modulo { .. } | S::Sideset | S::Pmb | S::Dots(_) | S::CenteredColon => return None,
+        S::Modulo { .. } | S::Sideset | S::Pmb | S::Dots(_) | S::CenteredColon | S::Bbm => {
+            return None
+        }
     })
 }
 
@@ -139,8 +142,8 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Option<Function> 
 /// names (crate::commands::args); none: the slot's LaTeX.
 pub fn slot_writer(kind: &str) -> Option<ArgumentWriter> {
     Some(match kind {
-        "matrix" => kernel_packages::write_matrix,
-        "text" => kernel_packages::write_text,
+        "matrix" => kernel_body::write_matrix,
+        "text" => kernel_body::write_text,
         "si-number" => kernel_siunitx::write_number,
         "si-unit" => kernel_siunitx::write_unit,
         "si-angle" => kernel_siunitx::write_angle,

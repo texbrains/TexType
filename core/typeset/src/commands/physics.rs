@@ -1,14 +1,12 @@
-//! physics.sty (1.3): its commands as the package reads them (parse/kinds/kernel_packages_physics.rs), and the
-//! plain definitions they have where the package's reading does not apply (text mode, another form).
+//! physics.sty (1.3): its commands as the package defines them, each a signature and a body (read in math mode,
+//! parse/kinds/kernel_body.rs), and the plain definitions they have where the package's form does not apply
+//! (text mode, another form).
 
-use super::kinds::{
-    Reading::{self, *},
-    FUNCTION_NAME,
-};
-use super::{defined, definition_form, form, forms, Command, Form, Package, What};
+use super::kinds::FUNCTION_NAME;
+use super::{defined, definition_form, forms, xparse, xparse_form, Command, Form, Package, What};
 
-const fn read(names: &'static [&'static str], args: &'static str, r: Reading) -> Command {
-    super::read(Package::Physics, names, args, r)
+const fn x(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    xparse(Package::Physics, names, args, body)
 }
 
 const fn forms_of(names: &'static [&'static str], f: &'static [Form]) -> Command {
@@ -24,275 +22,480 @@ const fn plain(args: &'static str, body: &'static str) -> Form {
     definition_form(args, body, None, false, false)
 }
 
-const fn braces(open: &'static str, close: &'static str) -> Reading {
-    Braces {
-        open,
-        close,
-        function: None,
-    }
-}
-
-const fn matrix(environment: &'static str, open: &'static str, close: &'static str) -> Reading {
-    Matrix {
-        environment,
-        open,
-        close,
-        braces: false,
-    }
-}
-
-/// A small matrix in physics' `\pqty`, `\bqty` or `\vqty` (a group).
-const fn braced(open: &'static str, close: &'static str) -> Reading {
-    Matrix {
-        environment: "smallmatrix",
-        open,
-        close,
-        braces: true,
-    }
-}
-
-const fn style(plain: &'static str, starred: &'static str) -> Reading {
-    Style {
-        plain,
-        starred: Some(starred),
-        bbm: false,
-    }
-}
-
-const fn trig(op: &'static str) -> Reading {
-    Trig {
-        op,
-        latex_defines: false,
-    }
-}
-
-const fn latex_trig(op: &'static str) -> Form {
-    form(
-        "o d()",
-        Trig {
-            op,
-            latex_defines: true,
-        },
-    )
-}
-
 /// LaTeX's operator name, where the package's form does not apply.
 const FUNCTION: Form = Form {
     args: "",
     what: What::Structure(FUNCTION_NAME),
 };
 
-/// physics' `l`: a star (no resizing) or a size.
-const SIZE_M: &str = "s t\\big t\\Big t\\bigg t\\Bigg m";
-const SIZE_M_M: &str = "s t\\big t\\Big t\\bigg t\\Bigg m m";
-const QUANTITY: &str = "t\\big t\\Big t\\bigg t\\Bigg g o d() d||";
-const VNABLA: &str = "\\boldsymbol{\\nabla}";
-const CURL: &str = "\\boldsymbol{\\nabla}\\boldsymbol{\\times}";
+/// physics' `l`: a star (no resizing), else a size.
+const SIZE_M: &str = "s t\\big\\Big\\bigg\\Bigg?!1 m";
+const SIZE_M_M: &str = "s t\\big\\Big\\bigg\\Bigg?!1 m m";
+/// physics \quantity (and siunitx's `\qty` when it is no quantity).
+pub(super) const QUANTITY: &str = "t\\big\\Big\\bigg\\Bigg g o d() d||";
+const MATRIX_QUANTITY: &str = "s g o d() d||";
+
+/// physics' \braces after `l m` (#1 star, #2 size, #3 the argument): `\left..\right` in a group; starred, the
+/// argument smashed beside its phantom; with a size, `\bigl..\bigr`.
+#[rustfmt::skip]
+macro_rules! braces {
+    ($open:literal, $close:literal, $body:literal) => {
+        concat!(
+            "\\IfBooleanTF{#1}{{\\left", $open, "\\smash{", $body, "}\\right", $close, "\\vphantom{", $body, "}}}",
+            "{\\IfBooleanTF{#2}{{#2l", $open, "{", $body, "}#2r", $close, "}}",
+            "{{\\left", $open, "{", $body, "}\\right", $close, "}}}"
+        )
+    };
+}
+
+/// physics' \ltag and \rtag: `\left`, `\right`, or the size's `l` and `r` forms.
+macro_rules! left {
+    () => {
+        "\\IfBooleanTF{#1}{#1l}{\\left}"
+    };
+}
+macro_rules! right {
+    () => {
+        "\\IfBooleanTF{#1}{#1r}{\\right}"
+    };
+}
+
+/// physics \quantity: the first of `{..}`, `[..]`, `(..)`, `|..|` in delimiters, the later ones as written; none: `()`.
+#[rustfmt::skip]
+pub(super) const QUANTITY_BODY: &str = concat!(
+    "{\\IfValueTF{#2}{", left!(), "\\lbrace #2", right!(), "\\rbrace \\IfValueT{#3}{[#3]}\\IfValueT{#4}{(#4)}\\IfValueT{#5}{|#5|}}",
+    "{\\IfValueTF{#3}{", left!(), "[#3", right!(), "] \\IfValueT{#4}{(#4)}\\IfValueT{#5}{|#5|}}",
+    "{\\IfValueTF{#4}{", left!(), "(#4", right!(), ") \\IfValueT{#5}{|#5|}}",
+    "{\\IfValueTF{#5}{", left!(), "\\lvert{#5}", right!(), "\\rvert }{()}}}}}"
+);
+
+/// physics \evaluated after its star (#1): the argument `n` after `open`, the bar as tall as a \int at least.
+#[rustfmt::skip]
+macro_rules! evaluated {
+    ($open:literal, $n:literal) => {
+        concat!(
+            "\\IfBooleanTF{#1}{\\vphantom{", $n, "}\\left", $open, "\\smash{", $n, "}\\vphantom{\\int}\\right\\rvert }",
+            "{\\left", $open, $n, "\\vphantom{\\int}\\right\\rvert }"
+        )
+    };
+}
+
+#[rustfmt::skip]
+const EVALUATED: &str = concat!(
+    "\\IfValueTF{#2}{", evaluated!(".", "#2"), "}{\\IfValueTF{#3}{", evaluated!("[", "#3"), "}",
+    "{\\IfValueTF{#4}{", evaluated!("(", "#4"), "}{\\mathopen{}\\mathclose{\\left.\\vphantom{\\int}\\right\\rvert}}}}"
+);
+
+/// The later optional arguments of a matrix quantity, as written.
+macro_rules! after {
+    (3) => {
+        "\\IfValueT{#3}{[#3]}\\IfValueT{#4}{(#4)}\\IfValueT{#5}{|#5|}"
+    };
+    (4) => {
+        "\\IfValueT{#4}{(#4)}\\IfValueT{#5}{|#5|}"
+    };
+    (5) => {
+        "\\IfValueT{#5}{|#5|}"
+    };
+}
+
+/// physics \matrixquantity: `{..}` a matrix, `[..]` \bmqty, `(..)` \pmqty (starred \Pmqty), `|..|` \vmqty; an ord.
+#[rustfmt::skip]
+const MATRIX_QUANTITY_BODY: &str = concat!(
+    "\\mathord{\\IfValueTF{#2}{\\begin{matrix}#2\\end{matrix}", after!(3), "}",
+    "{\\IfValueTF{#3}{\\begin{bmatrix}#3\\end{bmatrix}", after!(4), "}",
+    "{\\IfValueTF{#4}{\\IfBooleanTF{#1}{\\left\\lgroup \\begin{matrix}#4\\end{matrix}\\right\\rgroup }",
+    "{\\begin{pmatrix}#4\\end{pmatrix}}", after!(5), "}",
+    "{\\IfValueTF{#5}{\\begin{vmatrix}#5\\end{vmatrix}}{()}}}}}"
+);
+
+/// physics \smallmatrixquantity: the same with small matrices in \pqty, \bqty, \vqty.
+#[rustfmt::skip]
+const SMALL_MATRIX_QUANTITY_BODY: &str = concat!(
+    "\\mathord{\\IfValueTF{#2}{\\begin{smallmatrix}#2\\end{smallmatrix}", after!(3), "}",
+    "{\\IfValueTF{#3}{{\\left[{\\begin{smallmatrix}#3\\end{smallmatrix}}\\right]}", after!(4), "}",
+    "{\\IfValueTF{#4}{\\IfBooleanTF{#1}{\\left\\lgroup \\begin{smallmatrix}#4\\end{smallmatrix}\\right\\rgroup }",
+    "{{\\left({\\begin{smallmatrix}#4\\end{smallmatrix}}\\right)}}", after!(5), "}",
+    "{\\IfValueTF{#5}{{\\left\\lvert{\\begin{smallmatrix}#5\\end{smallmatrix}}\\right\\rvert}}{()}}}}}"
+);
+
+/// physics \gradient and \laplacian (`g o d()`): the operator, then `{..}` as written, `[..]` or `(..)` in
+/// \fbraces.
+#[rustfmt::skip]
+macro_rules! fbraced_operator {
+    ($op:literal) => {
+        concat!(
+            "\\IfValueTF{#1}{", $op, " #1\\IfValueT{#2}{[#2]}\\IfValueT{#3}{(#3)}}",
+            "{\\IfValueTF{#2}{", $op, "\\mathopen{}\\mathclose{\\left[{#2}\\right]}\\IfValueT{#3}{(#3)}}",
+            "{\\IfValueTF{#3}{", $op, "\\mathopen{}\\mathclose{\\left({#3}\\right)}}{", $op, "}}}"
+        )
+    };
+}
+
+const GRADIENT: &str = fbraced_operator!("\\boldsymbol{\\nabla}");
+const LAPLACIAN: &str = fbraced_operator!("\\nabla^2");
+/// physics \curl: \vnabla\cross, then `{..}` as written, `[..]` or `(..)` in \quantity.
+#[rustfmt::skip]
+const CURL: &str = concat!(
+    "\\IfValueTF{#1}{\\boldsymbol{\\nabla}\\boldsymbol{\\times} #1\\IfValueT{#2}{[#2]}\\IfValueT{#3}{(#3)}}",
+    "{\\IfValueTF{#2}{\\boldsymbol{\\nabla}\\boldsymbol{\\times}{\\left[#2\\right]}\\IfValueT{#3}{(#3)}}",
+    "{\\IfValueTF{#3}{\\boldsymbol{\\nabla}\\boldsymbol{\\times}{\\left(#3\\right)}}",
+    "{\\boldsymbol{\\nabla}\\boldsymbol{\\times}}}}"
+);
+
+/// physics \opbraces (`g o d()`): the operator, then its argument in \fbraces: braces, brackets or parentheses.
+#[rustfmt::skip]
+macro_rules! op_braces {
+    ($op:literal) => {
+        concat!(
+            "\\IfValueTF{#1}{", $op, "\\mathopen{}\\mathclose{\\left\\lbrace{#1}\\right\\rbrace}\\IfValueT{#2}{[#2]}\\IfValueT{#3}{(#3)}}",
+            "{\\IfValueTF{#2}{", $op, "\\mathopen{}\\mathclose{\\left[{#2}\\right]}\\IfValueT{#3}{(#3)}}",
+            "{\\IfValueTF{#3}{", $op, "\\mathopen{}\\mathclose{\\left({#3}\\right)}}{", $op, "}}}"
+        )
+    };
+}
+
+/// physics \principalvalue: the sign, the argument as an ord.
+#[rustfmt::skip]
+macro_rules! principal_value {
+    ($sign:literal) => {
+        concat!("\\IfValueTF{#1}{", $sign, "\\mathord{#1}}{", $sign, "}")
+    };
+}
+
+/// physics \trigbraces (`o d()`): `#1^{power}\argopen(..\argclose)`, else the power in brackets as written.
+#[rustfmt::skip]
+macro_rules! trig {
+    ($op:literal) => {
+        concat!(
+            "\\IfValueTF{#2}{", $op, "\\IfValueT{#1}{^{#1}}\\mathopen{}\\mathclose{\\left(#2\\right)}}",
+            "{", $op, "\\IfValueT{#1}{[#1]}}"
+        )
+    };
+}
+
+/// physics trigonometry where LaTeX defines the name: only the form with a power and an argument
+/// (`\sin[2](x)`), else LaTeX's operator (`\sin(x)`).
+const LATEX_TRIG: &str = "o:given d():given";
+
+/// physics \differential (`o g d()`): the sign with its power, `{..}` and `(..)` after it in an inner atom.
+#[rustfmt::skip]
+macro_rules! differential {
+    ($d:literal) => {
+        concat!(
+            "\\IfValueTF{#2}{\\mathinner{", $d, "\\IfValueT{#1}{^{#1}}#2}\\IfValueT{#3}{(#3)}}",
+            "{\\IfValueTF{#3}{\\mathinner{", $d, "\\IfValueT{#1}{^{#1}}\\mathopen{}\\mathclose{\\left(#3\\right)}}}",
+            "{", $d, "\\IfValueT{#1}{^{#1}}}}"
+        )
+    };
+}
+
+/// The power of a derivative: in the numerator, and again (a slot too) in the denominator.
+macro_rules! power {
+    () => {
+        "\\IfValueT{#2}{^{#2}}"
+    };
+    (again) => {
+        "\\IfValueT{#2}{^{#+2}}"
+    };
+}
+
+/// physics' \fractype: `\frac`, starred `\flatfrac`.
+#[rustfmt::skip]
+macro_rules! fraction {
+    ($($num:expr),*; $($den:expr),*) => {
+        concat!(
+            "\\IfBooleanTF{#1}{\\left.", $($num,)* "\\middle/", $($den,)* "\\right.}",
+            "{\\frac{", $($num,)* "}{", $($den,)* "}}"
+        )
+    };
+}
+
+/// physics \derivative (`s o m g d()?!4`): with a function `d^n f / d x^n`, else `d^n / d x^n` and `(..)` after
+/// it.
+#[rustfmt::skip]
+macro_rules! derivative {
+    ($d:literal) => {
+        concat!(
+            "\\IfValueTF{#4}{", fraction!($d, power!(), " #3"; $d, "#4", power!(again)), "}",
+            "{", fraction!($d, power!(); $d, "#3", power!(again)),
+            "\\IfValueT{#5}{\\mathopen{}\\mathclose{\\left(#5\\right)}}}"
+        )
+    };
+}
+
+/// physics \partialderivative (`s o m g g d()?!4`): with two variables the mixed derivative.
+#[rustfmt::skip]
+const PARTIAL: &str = concat!(
+    "\\IfValueTF{#5}{", fraction!("\\partial^2 #3"; "\\partial #4 \\partial #5"), "}",
+    "{\\IfValueTF{#4}{", fraction!("\\partial", power!(), " #3"; "\\partial #4", power!(again)), "}",
+    "{", fraction!("\\partial", power!(); "\\partial #3", power!(again)),
+    "\\IfValueT{#6}{\\mathopen{}\\mathclose{\\left(#6\\right)}}}}"
+);
+
+/// physics' inner product of `x` and `y`; starred nothing resizes.
+#[rustfmt::skip]
+macro_rules! inner_starred {
+    ($x:literal, $y:literal) => {
+        concat!(
+            "\\vphantom{", $x, $y, "}\\left\\langle\\smash{", $x, "}\\middle\\vert\\smash{", $y, "}\\right\\rangle "
+        )
+    };
+}
+#[rustfmt::skip]
+macro_rules! inner {
+    ($x:literal, $y:literal) => {
+        concat!(
+            "\\IfBooleanTF{#1}{", inner_starred!($x, $y), "}",
+            "{\\left\\langle{", $x, "}\\middle\\vert{", $y, "}\\right\\rangle }"
+        )
+    };
+}
+
+/// physics \innerproduct (`s m g`): \braket{#2}{#3}, #3 = #2 when absent.
+#[rustfmt::skip]
+pub(super) const INNER_PRODUCT: &str = concat!(
+    "\\IfValueTF{#3}{", inner!("#2", "#3"), "}{", inner!("#2", "#2"), "}"
+);
+
+/// physics \bra (`s m t\ket s G{}`): followed by \ket their inner product (starred if either is).
+#[rustfmt::skip]
+const BRA: &str = concat!(
+    "\\IfBooleanTF{#3}{\\IfBooleanTF{#4}{", inner_starred!("#2", "#5"), "}{", inner!("#2", "#5"), "}}",
+    "{\\IfBooleanTF{#1}{\\vphantom{#2}\\left\\langle\\smash{#2}\\right\\rvert }{\\left\\langle{#2}\\right\\rvert }}"
+);
+
+/// physics \ket (`s m`).
+#[rustfmt::skip]
+const KET: &str =
+    "\\IfBooleanTF{#1}{\\vphantom{#2}\\left\\lvert\\smash{#2}\\right\\rangle }{\\left\\lvert{#2}\\right\\rangle }";
+
+/// physics' outer product of `x` and `y`.
+#[rustfmt::skip]
+macro_rules! outer {
+    ($x:literal, $y:literal) => {
+        concat!(
+            "\\IfBooleanTF{#1}{\\vphantom{", $x, $y, "}\\left\\lvert\\smash{", $x, "}\\middle\\rangle\\!\\middle\\langle\\smash{", $y, "}\\right\\rvert }",
+            "{\\left\\lvert{", $x, "}\\middle\\rangle\\!\\middle\\langle{", $y, "}\\right\\rvert }"
+        )
+    };
+}
+
+/// physics \outerproduct (`s m g`): #3 = #2 when absent.
+#[rustfmt::skip]
+const OUTER_PRODUCT: &str = concat!(
+    "\\IfValueTF{#3}{", outer!("#2", "#3"), "}{", outer!("#2", "#2"), "}"
+);
+
+/// physics \expectationvalue (`s s m g`): <#3>; with a state <#4|#3|#4>, the operator smashed beside its phantom
+/// (`*` nothing resizes, `**` everything does).
+#[rustfmt::skip]
+const EXPECTATION_VALUE: &str = concat!(
+    "\\IfValueTF{#4}{\\IfBooleanTF{#2}{\\left\\langle{#4}\\middle\\vert{#3}\\middle\\vert{#4}\\right\\rangle }",
+    "{\\IfBooleanTF{#1}{\\vphantom{#3#4}\\left\\langle\\smash{#4}\\middle\\vert\\smash{#3}\\middle\\vert\\smash{#4}\\right\\rangle }",
+    "{\\vphantom{#3}\\left\\langle{#4}\\middle\\vert\\smash{#3}\\middle\\vert{#4}\\right\\rangle }}}",
+    "{\\IfBooleanTF{#1}{\\vphantom{#3}\\left\\langle\\smash{#3}\\right\\rangle }{\\left\\langle{#3}\\right\\rangle }}"
+);
+
+/// physics \matrixelement (`s s m m m`).
+#[rustfmt::skip]
+const MATRIX_ELEMENT: &str = concat!(
+    "\\IfBooleanTF{#2}{\\left\\langle{#3}\\middle\\vert{#4}\\middle\\vert{#5}\\right\\rangle }",
+    "{\\IfBooleanTF{#1}{\\vphantom{#3#4#5}\\left\\langle\\smash{#3}\\middle\\vert\\smash{#4}\\middle\\vert\\smash{#5}\\right\\rangle }",
+    "{\\vphantom{#4}\\left\\langle{#3}\\middle\\vert\\smash{#4}\\middle\\vert{#5}\\right\\rangle }}"
+);
+
+/// physics \vev: \expectationvalue{#1}{0}.
+#[rustfmt::skip]
+const VEV: &str =
+    "\\vphantom{#1}\\left\\langle{0}\\middle\\vert\\smash{#1}\\middle\\vert{0}\\right\\rangle ";
+
+const VB: &str = "\\IfBooleanTF{#1}{\\boldsymbol{#2}}{\\mathbf{#2}}";
+const VA: &str = "\\IfBooleanTF{#1}{\\vec{\\boldsymbol{#2}}}{\\vec{\\mathbf{#2}}}";
+const VU: &str = "\\IfBooleanTF{#1}{\\boldsymbol{\\hat{#2}}}{\\mathbf{\\hat{#2}}}";
+const DIFFERENTIAL: &str = differential!("\\mathrm{d}");
+const VARIATION: &str = differential!("\\delta");
+const DERIVATIVE: &str = derivative!("\\mathrm{d}");
+const FUNCTIONAL_DERIVATIVE: &str = derivative!("\\delta");
+const QQ: &str = "\\quad\\text{#1}\\quad ";
 
 #[rustfmt::skip]
 pub const COMMANDS: &[Command] = &[
     // brackets and braces
-    forms_of(&["quantity"], &[form(QUANTITY, Quantity), plain("m", "\\left\\{#1\\right\\}")]),
-    forms_of(&["pqty"], &[form(SIZE_M, braces("(", ")")), plain("m", "\\left(#1\\right)")]),
-    forms_of(&["bqty"], &[form(SIZE_M, braces("[", "]")), plain("m", "\\left[#1\\right]")]),
-    forms_of(&["Bqty"], &[form(SIZE_M, braces("\\lbrace", "\\rbrace")), plain("m", "\\left\\{#1\\right\\}")]),
-    forms_of(&["vqty"], &[form(SIZE_M, braces("\\lvert", "\\rvert")), plain("m", "\\left\\lvert #1\\right\\rvert")]),
+    forms_of(&["quantity"], &[xparse_form(QUANTITY, QUANTITY_BODY), plain("m", "\\left\\{#1\\right\\}")]),
+    forms_of(&["pqty"], &[xparse_form(SIZE_M, braces!("(", ")", "#3")), plain("m", "\\left(#1\\right)")]),
+    forms_of(&["bqty"], &[xparse_form(SIZE_M, braces!("[", "]", "#3")), plain("m", "\\left[#1\\right]")]),
+    forms_of(&["Bqty"], &[xparse_form(SIZE_M, braces!("\\lbrace", "\\rbrace", "#3")), plain("m", "\\left\\{#1\\right\\}")]),
+    forms_of(&["vqty"], &[xparse_form(SIZE_M, braces!("\\lvert", "\\rvert", "#3")), plain("m", "\\left\\lvert #1\\right\\rvert")]),
     forms_of(
         &["absolutevalue"],
         &[
-            form(SIZE_M, braces("\\lvert", "\\rvert")),
+            xparse_form(SIZE_M, braces!("\\lvert", "\\rvert", "#3")),
             plain("m", "\\left\\lvert #1\\right\\rvert"),
         ],
     ),
-    read(&["abs"], SIZE_M, braces("\\lvert", "\\rvert")),
-    read(&["norm"], SIZE_M, braces("\\lVert", "\\rVert")),
+    x(&["abs"], SIZE_M, braces!("\\lvert", "\\rvert", "#3")),
+    x(&["norm"], SIZE_M, braces!("\\lVert", "\\rVert", "#3")),
     forms_of(
         &["order"],
         &[
-            form(SIZE_M, Braces { open: "(", close: ")", function: Some("\\mathcal{O}") }),
+            // \fbraces after \mathcal{O}
+            xparse_form(
+                SIZE_M,
+                concat!(
+                    "\\IfBooleanTF{#1}{\\mathcal{O}\\mathopen{}\\mathclose{\\left(\\smash{#3}\\right)}\\vphantom{#3}}",
+                    "{\\IfBooleanTF{#2}{\\mathcal{O}\\mathopen{}\\mathclose{#2l({#3}}#2r)}",
+                    "{\\mathcal{O}\\mathopen{}\\mathclose{\\left({#3}\\right)}}}"
+                ),
+            ),
             plain("m", "\\mathcal{O}\\left(#1\\right)"),
         ],
     ),
-    forms_of(&["evaluated"], &[form("s g d[| d(|", Evaluated), plain("m", "\\left.#1\\right\\rvert")]),
-    forms_of(&["eval"], &[form("s g d[| d(|", Evaluated), plain("m", "\\left.#1\\right\\rvert")]),
+    forms_of(&["evaluated"], &[xparse_form("s g d[|?!2 d(|?!2?!3", EVALUATED), plain("m", "\\left.#1\\right\\rvert")]),
+    forms_of(&["eval"], &[xparse_form("s g d[|?!2 d(|?!2?!3", EVALUATED), plain("m", "\\left.#1\\right\\rvert")]),
     forms_of(
         &["commutator"],
         &[
-            form(SIZE_M_M, Bracket { open: "[", close: "]" }),
+            xparse_form(SIZE_M_M, braces!("[", "]", "#3,#4")),
             plain("m m", "\\left[#1,#2\\right]"),
         ],
     ),
-    read(&["comm"], SIZE_M_M, Bracket { open: "[", close: "]" }),
+    x(&["comm"], SIZE_M_M, braces!("[", "]", "#3,#4")),
     forms_of(
         &["anticommutator"],
         &[
-            form(SIZE_M_M, Bracket { open: "\\lbrace", close: "\\rbrace" }),
+            xparse_form(SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
             plain("m m", "\\left\\{#1,#2\\right\\}"),
         ],
     ),
     forms_of(
         &["acommutator"],
         &[
-            form(SIZE_M_M, Bracket { open: "\\lbrace", close: "\\rbrace" }),
+            xparse_form(SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
             plain("m m", "\\left\\{#1,#2\\right\\}"),
         ],
     ),
-    read(&["acomm"], SIZE_M_M, Bracket { open: "\\lbrace", close: "\\rbrace" }),
+    x(&["acomm"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
     forms_of(
         &["poissonbracket"],
         &[
-            form(SIZE_M_M, Bracket { open: "\\lbrace", close: "\\rbrace" }),
+            xparse_form(SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
             plain("m m", "\\left\\{#1,#2\\right\\}"),
         ],
     ),
-    read(&["pb"], SIZE_M_M, Bracket { open: "\\lbrace", close: "\\rbrace" }),
+    x(&["pb"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
     // matrices (\imat, \pmat, \xmat, \zmat in the content written out)
-    read(&["matrixquantity"], "s g o d() d||", MatrixQuantity { small: false }),
-    read(&["mqty"], "s g o d() d||", MatrixQuantity { small: false }),
-    read(&["smallmatrixquantity"], "s g o d() d||", MatrixQuantity { small: true }),
-    read(&["smqty"], "s g o d() d||", MatrixQuantity { small: true }),
-    read(&["pmqty"], "m:matrix(pmatrix)", matrix("pmatrix", "", "")),
-    read(&["Pmqty"], "m:matrix(matrix)", matrix("matrix", "\\lgroup", "\\rgroup")),
-    read(&["bmqty"], "m:matrix(bmatrix)", matrix("bmatrix", "", "")),
-    read(&["vmqty"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
-    read(&["matrixdeterminant"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
-    read(&["mdet"], "m:matrix(vmatrix)", matrix("vmatrix", "", "")),
-    read(&["spmqty"], "m:matrix(smallmatrix)", braced("(", ")")),
-    read(&["sPmqty"], "m:matrix(smallmatrix)", matrix("smallmatrix", "\\lgroup", "\\rgroup")),
-    read(&["sbmqty"], "m:matrix(smallmatrix)", braced("[", "]")),
-    read(&["svmqty"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
-    read(&["smallmatrixdeterminant"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
-    read(&["smdet"], "m:matrix(smallmatrix)", braced("\\lvert", "\\rvert")),
+    x(&["matrixquantity"], MATRIX_QUANTITY, MATRIX_QUANTITY_BODY),
+    x(&["mqty"], MATRIX_QUANTITY, MATRIX_QUANTITY_BODY),
+    x(&["smallmatrixquantity"], MATRIX_QUANTITY, SMALL_MATRIX_QUANTITY_BODY),
+    x(&["smqty"], MATRIX_QUANTITY, SMALL_MATRIX_QUANTITY_BODY),
+    // the matrix's own \left..\right (an inner atom); the small ones in \pqty, \bqty, \vqty (a group)
+    x(&["pmqty"], "m", "\\begin{pmatrix}#1\\end{pmatrix}"),
+    x(&["Pmqty"], "m", "\\left\\lgroup{\\begin{matrix}#1\\end{matrix}}\\right\\rgroup"),
+    x(&["bmqty"], "m", "\\begin{bmatrix}#1\\end{bmatrix}"),
+    x(&["vmqty"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
+    x(&["matrixdeterminant"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
+    x(&["mdet"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
+    x(&["spmqty"], "m", "{\\left({\\begin{smallmatrix}#1\\end{smallmatrix}}\\right)}"),
+    x(&["sPmqty"], "m", "\\left\\lgroup{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rgroup"),
+    x(&["sbmqty"], "m", "{\\left[{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right]}"),
+    x(&["svmqty"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
+    x(&["smallmatrixdeterminant"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
+    x(&["smdet"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
     // a text between quads
-    read(&["qq"], "m:text", QuadText),
-    read(&["qqtext"], "m:text", QuadText),
+    x(&["qq"], "m", QQ),
+    x(&["qqtext"], "m", QQ),
     // vectors
-    forms_of(&["vectorbold"], &[form("s m", style("\\mathbf{#}", "\\boldsymbol{#}")), plain("m", "\\mathbf{#1}")]),
-    read(&["vb"], "s m", style("\\mathbf{#}", "\\boldsymbol{#}")),
-    forms_of(
-        &["vectorarrow"],
-        &[
-            form("s m", style("\\vec{\\mathbf{#}}", "\\vec{\\boldsymbol{#}}")),
-            plain("m", "\\vec{\\mathbf{#1}}"),
-        ],
-    ),
-    read(&["va"], "s m", style("\\vec{\\mathbf{#}}", "\\vec{\\boldsymbol{#}}")),
-    forms_of(
-        &["vectorunit"],
-        &[
-            form("s m", style("\\mathbf{\\hat{#}}", "\\boldsymbol{\\hat{#}}")),
-            plain("m", "\\mathbf{\\hat{#1}}"),
-        ],
-    ),
-    read(&["vu"], "s m", style("\\mathbf{\\hat{#}}", "\\boldsymbol{\\hat{#}}")),
-    forms_of(
-        &["gradient"],
-        &[
-            form("g o d()", VectorOperator { op: VNABLA, fbraced: true }),
-            plain("", "\\boldsymbol{\\nabla}"),
-        ],
-    ),
-    forms_of(
-        &["grad"],
-        &[
-            form("g o d()", VectorOperator { op: VNABLA, fbraced: true }),
-            plain("", "\\boldsymbol{\\nabla}"),
-        ],
-    ),
-    forms_of(
-        &["curl"],
-        &[
-            form("g o d()", VectorOperator { op: CURL, fbraced: false }),
-            plain("", "\\boldsymbol{\\nabla}\\boldsymbol{\\times}"),
-        ],
-    ),
-    forms_of(
-        &["laplacian"],
-        &[
-            form("g o d()", VectorOperator { op: "\\nabla^2", fbraced: true }),
-            plain("", "\\nabla^{2}"),
-        ],
-    ),
+    forms_of(&["vectorbold"], &[xparse_form("s m", VB), plain("m", "\\mathbf{#1}")]),
+    x(&["vb"], "s m", VB),
+    forms_of(&["vectorarrow"], &[xparse_form("s m", VA), plain("m", "\\vec{\\mathbf{#1}}")]),
+    x(&["va"], "s m", VA),
+    forms_of(&["vectorunit"], &[xparse_form("s m", VU), plain("m", "\\mathbf{\\hat{#1}}")]),
+    x(&["vu"], "s m", VU),
+    forms_of(&["gradient"], &[xparse_form("g o d()", GRADIENT), plain("", "\\boldsymbol{\\nabla}")]),
+    forms_of(&["grad"], &[xparse_form("g o d()", GRADIENT), plain("", "\\boldsymbol{\\nabla}")]),
+    forms_of(&["curl"], &[xparse_form("g o d()", CURL), plain("", "\\boldsymbol{\\nabla}\\boldsymbol{\\times}")]),
+    forms_of(&["laplacian"], &[xparse_form("g o d()", LAPLACIAN), plain("", "\\nabla^{2}")]),
     // operators and functions
-    forms_of(&["tr"], &[form("g o d()", OpBraces { op: "\\operatorname{tr}" }), plain("", "\\operatorname{tr}")]),
-    forms_of(&["Tr"], &[form("g o d()", OpBraces { op: "\\operatorname{Tr}" }), plain("", "\\operatorname{Tr}")]),
-    forms_of(&["Res"], &[form("g o d()", OpBraces { op: "\\operatorname{Res}" }), plain("", "\\operatorname{Res}")]),
-    forms_of(&["principalvalue"], &[form("g", PrincipalValue { sign: "\\mathcal{P}" }), plain("", "\\mathcal{P}")]),
-    forms_of(&["pv"], &[form("g", PrincipalValue { sign: "\\mathcal{P}" }), plain("", "\\mathcal{P}")]),
-    forms_of(&["PV"], &[form("g", PrincipalValue { sign: "\\mathrm{P.V.}" }), plain("", "\\mathrm{P.V.}")]),
-    read(&["arccsc"], "o d()", trig("\\operatorname{arccsc}")),
-    read(&["arcsec"], "o d()", trig("\\operatorname{arcsec}")),
-    forms_of(&["arccot"], &[form("o d()", trig("\\operatorname{arccot}")), plain("", "\\operatorname{arccot}")]),
-    forms_of(&["asin"], &[form("o d()", trig("\\operatorname{asin}")), plain("", "\\operatorname{asin}")]),
-    forms_of(&["acos"], &[form("o d()", trig("\\operatorname{acos}")), plain("", "\\operatorname{acos}")]),
-    forms_of(&["atan"], &[form("o d()", trig("\\operatorname{atan}")), plain("", "\\operatorname{atan}")]),
-    forms_of(&["acsc"], &[form("o d()", trig("\\operatorname{acsc}")), plain("", "\\operatorname{acsc}")]),
-    forms_of(&["asec"], &[form("o d()", trig("\\operatorname{asec}")), plain("", "\\operatorname{asec}")]),
-    forms_of(&["acot"], &[form("o d()", trig("\\operatorname{acot}")), plain("", "\\operatorname{acot}")]),
-    forms_of(&["csch"], &[form("o d()", trig("\\operatorname{csch}")), plain("", "\\operatorname{csch}")]),
-    forms_of(&["sech"], &[form("o d()", trig("\\operatorname{sech}")), plain("", "\\operatorname{sech}")]),
-    // LaTeX defines these: physics reads only the form with a power and an argument (\sin[2](x))
-    forms_of(&["sin"], &[latex_trig("\\sin"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["cos"], &[latex_trig("\\cos"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["tan"], &[latex_trig("\\tan"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["csc"], &[latex_trig("\\csc"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["sec"], &[latex_trig("\\sec"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["cot"], &[latex_trig("\\cot"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arcsin"], &[latex_trig("\\arcsin"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arccos"], &[latex_trig("\\arccos"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arctan"], &[latex_trig("\\arctan"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["sinh"], &[latex_trig("\\sinh"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["cosh"], &[latex_trig("\\cosh"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["tanh"], &[latex_trig("\\tanh"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["coth"], &[latex_trig("\\coth"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["log"], &[latex_trig("\\log"), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["ln"], &[latex_trig("\\ln"), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["tr"], &[xparse_form("g o d()", op_braces!("\\operatorname{tr}")), plain("", "\\operatorname{tr}")]),
+    forms_of(&["Tr"], &[xparse_form("g o d()", op_braces!("\\operatorname{Tr}")), plain("", "\\operatorname{Tr}")]),
+    forms_of(&["Res"], &[xparse_form("g o d()", op_braces!("\\operatorname{Res}")), plain("", "\\operatorname{Res}")]),
+    forms_of(&["principalvalue"], &[xparse_form("g", principal_value!("\\mathcal{P}")), plain("", "\\mathcal{P}")]),
+    forms_of(&["pv"], &[xparse_form("g", principal_value!("\\mathcal{P}")), plain("", "\\mathcal{P}")]),
+    forms_of(&["PV"], &[xparse_form("g", principal_value!("\\mathrm{P.V.}")), plain("", "\\mathrm{P.V.}")]),
+    x(&["arccsc"], "o d()", trig!("\\operatorname{arccsc}")),
+    x(&["arcsec"], "o d()", trig!("\\operatorname{arcsec}")),
+    forms_of(&["arccot"], &[xparse_form("o d()", trig!("\\operatorname{arccot}")), plain("", "\\operatorname{arccot}")]),
+    forms_of(&["asin"], &[xparse_form("o d()", trig!("\\operatorname{asin}")), plain("", "\\operatorname{asin}")]),
+    forms_of(&["acos"], &[xparse_form("o d()", trig!("\\operatorname{acos}")), plain("", "\\operatorname{acos}")]),
+    forms_of(&["atan"], &[xparse_form("o d()", trig!("\\operatorname{atan}")), plain("", "\\operatorname{atan}")]),
+    forms_of(&["acsc"], &[xparse_form("o d()", trig!("\\operatorname{acsc}")), plain("", "\\operatorname{acsc}")]),
+    forms_of(&["asec"], &[xparse_form("o d()", trig!("\\operatorname{asec}")), plain("", "\\operatorname{asec}")]),
+    forms_of(&["acot"], &[xparse_form("o d()", trig!("\\operatorname{acot}")), plain("", "\\operatorname{acot}")]),
+    forms_of(&["csch"], &[xparse_form("o d()", trig!("\\operatorname{csch}")), plain("", "\\operatorname{csch}")]),
+    forms_of(&["sech"], &[xparse_form("o d()", trig!("\\operatorname{sech}")), plain("", "\\operatorname{sech}")]),
+    // LaTeX defines these: physics' form only with a power and an argument (\sin[2](x))
+    forms_of(&["sin"], &[xparse_form(LATEX_TRIG, trig!("\\sin")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["cos"], &[xparse_form(LATEX_TRIG, trig!("\\cos")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["tan"], &[xparse_form(LATEX_TRIG, trig!("\\tan")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["csc"], &[xparse_form(LATEX_TRIG, trig!("\\csc")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["sec"], &[xparse_form(LATEX_TRIG, trig!("\\sec")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["cot"], &[xparse_form(LATEX_TRIG, trig!("\\cot")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["arcsin"], &[xparse_form(LATEX_TRIG, trig!("\\arcsin")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["arccos"], &[xparse_form(LATEX_TRIG, trig!("\\arccos")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["arctan"], &[xparse_form(LATEX_TRIG, trig!("\\arctan")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["sinh"], &[xparse_form(LATEX_TRIG, trig!("\\sinh")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["cosh"], &[xparse_form(LATEX_TRIG, trig!("\\cosh")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["tanh"], &[xparse_form(LATEX_TRIG, trig!("\\tanh")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["coth"], &[xparse_form(LATEX_TRIG, trig!("\\coth")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["log"], &[xparse_form(LATEX_TRIG, trig!("\\log")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["ln"], &[xparse_form(LATEX_TRIG, trig!("\\ln")), FUNCTION]).replaces(Package::Latex),
     // derivatives
-    forms_of(&["differential"], &[form("o g d()", Differential { d: "\\mathrm{d}" }), plain("", "\\mathrm{d}")]),
-    read(&["dd"], "o g d()", Differential { d: "\\mathrm{d}" }),
-    forms_of(&["variation"], &[form("o g d()", Differential { d: "\\delta" }), plain("", "\\delta")]),
-    forms_of(&["var"], &[form("o g d()", Differential { d: "\\delta" }), plain("", "\\delta")]),
+    forms_of(&["differential"], &[xparse_form("o g d()", DIFFERENTIAL), plain("", "\\mathrm{d}")]),
+    x(&["dd"], "o g d()", DIFFERENTIAL),
+    forms_of(&["variation"], &[xparse_form("o g d()", VARIATION), plain("", "\\delta")]),
+    forms_of(&["var"], &[xparse_form("o g d()", VARIATION), plain("", "\\delta")]),
     forms_of(
         &["derivative"],
         &[
-            form("s o m g d()", Derivative { d: "\\mathrm{d}" }),
+            xparse_form("s o m g d()?!4", DERIVATIVE),
             plain("m m", "\\frac{\\mathrm{d}#1}{\\mathrm{d}#2}"),
         ],
     ),
-    read(&["dv"], "s o m g d()", Derivative { d: "\\mathrm{d}" }),
+    x(&["dv"], "s o m g d()?!4", DERIVATIVE),
     forms_of(
         &["partialderivative"],
         &[
-            form("s o m g g d()", PartialDerivative),
+            xparse_form("s o m g g d()?!4", PARTIAL),
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
     ),
     forms_of(
         &["pderivative"],
         &[
-            form("s o m g g d()", PartialDerivative),
+            xparse_form("s o m g g d()?!4", PARTIAL),
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
     ),
-    read(&["pdv"], "s o m g g d()", PartialDerivative),
+    x(&["pdv"], "s o m g g d()?!4", PARTIAL),
     forms_of(
         &["functionalderivative"],
         &[
-            form("s o m g d()", Derivative { d: "\\delta" }),
+            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
     forms_of(
         &["fderivative"],
         &[
-            form("s o m g d()", Derivative { d: "\\delta" }),
+            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
     forms_of(
         &["fdv"],
         &[
-            form("s o m g d()", Derivative { d: "\\delta" }),
+            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
@@ -300,22 +503,22 @@ pub const COMMANDS: &[Command] = &[
     forms_of(
         &["bra"],
         &[
-            form("s m t\\ket s g", Bra),
+            xparse_form("s m t\\ket s?3 G{}?3", BRA),
             definition_form("m", "\\mathinner{\\langle{#1}|}", None, true, false),
         ],
     ),
-    forms_of(&["ket"], &[form("s m", Ket), definition_form("m", "\\mathinner{|{#1}\\rangle}", None, true, false)]),
+    forms_of(&["ket"], &[xparse_form("s m", KET), definition_form("m", "\\mathinner{|{#1}\\rangle}", None, true, false)]),
     forms_of(
         &["innerproduct"],
         &[
-            form("s m g", InnerProduct),
+            xparse_form("s m g", INNER_PRODUCT),
             plain("m m", "\\left\\langle #1\\middle\\vert #2\\right\\rangle"),
         ],
     ),
     forms_of(
         &["ip"],
         &[
-            form("s m g", InnerProduct),
+            xparse_form("s m g", INNER_PRODUCT),
             plain("m m", "\\left\\langle #1\\middle\\vert #2\\right\\rangle"),
         ],
     ),
@@ -323,8 +526,8 @@ pub const COMMANDS: &[Command] = &[
     forms_of(
         &["braket"],
         &[
-            form("m", BraketBar),
-            form("s m g", InnerProduct),
+            xparse_form("s:none m:bar g:none", "\\mathinner{\\langle{#2}\\rangle}"),
+            xparse_form("s m g", INNER_PRODUCT),
             definition_form(
                 "m g",
                 "\\left\\langle #1\\middle\\vert #2\\right\\rangle",
@@ -337,56 +540,56 @@ pub const COMMANDS: &[Command] = &[
     forms_of(
         &["outerproduct"],
         &[
-            form("s m g", OuterProduct),
+            xparse_form("s m g", OUTER_PRODUCT),
             plain("m m", "\\left\\lvert #1\\right\\rangle\\!\\left\\langle #2\\right\\rvert"),
         ],
     ),
     forms_of(
         &["dyad"],
         &[
-            form("s m g", OuterProduct),
+            xparse_form("s m g", OUTER_PRODUCT),
             plain("m m", "\\left\\lvert #1\\right\\rangle\\!\\left\\langle #2\\right\\rvert"),
         ],
     ),
-    read(&["ketbra"], "s m g", OuterProduct),
+    x(&["ketbra"], "s m g", OUTER_PRODUCT),
     forms_of(
         &["op"],
         &[
-            form("s m g", OuterProduct),
+            xparse_form("s m g", OUTER_PRODUCT),
             plain("m m", "\\left\\lvert #1\\right\\rangle\\!\\left\\langle #2\\right\\rvert"),
         ],
     ),
     forms_of(
         &["expectationvalue"],
         &[
-            form("s s m g", ExpectationValue),
+            xparse_form("s s m g", EXPECTATION_VALUE),
             plain("m m", "\\left\\langle #2\\middle\\vert #1\\middle\\vert #2\\right\\rangle"),
         ],
     ),
-    read(&["expval"], "s s m g", ExpectationValue),
-    forms_of(&["ev"], &[form("s s m g", ExpectationValue), plain("m", "\\left\\langle #1\\right\\rangle")]),
+    x(&["expval"], "s s m g", EXPECTATION_VALUE),
+    forms_of(&["ev"], &[xparse_form("s s m g", EXPECTATION_VALUE), plain("m", "\\left\\langle #1\\right\\rangle")]),
     forms_of(
         &["vev"],
         &[
-            form("m", VacuumExpectationValue),
+            xparse_form("m", VEV),
             plain("m", "\\left\\langle 0\\middle\\vert #1\\middle\\vert 0\\right\\rangle"),
         ],
     ),
     forms_of(
         &["matrixelement"],
         &[
-            form("s s m m m", MatrixElement),
+            xparse_form("s s m m m", MATRIX_ELEMENT),
             plain("m m m", "\\left\\langle #1\\middle\\vert #2\\middle\\vert #3\\right\\rangle"),
         ],
     ),
     forms_of(
         &["matrixel"],
         &[
-            form("s s m m m", MatrixElement),
+            xparse_form("s s m m m", MATRIX_ELEMENT),
             plain("m m m", "\\left\\langle #1\\middle\\vert #2\\middle\\vert #3\\right\\rangle"),
         ],
     ),
-    read(&["mel"], "s s m m m", MatrixElement),
+    x(&["mel"], "s s m m m", MATRIX_ELEMENT),
     // defined in terms of other commands
     d(&["dotproduct"], "", "\\boldsymbol{\\cdot}").inline(),
     d(&["vdot"], "", "\\boldsymbol{\\cdot}").inline(),

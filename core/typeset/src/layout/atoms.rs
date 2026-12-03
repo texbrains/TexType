@@ -5,7 +5,7 @@ use super::tables::{self, Ctx, PT};
 use super::{noad_item, style_item, tg, Adapter};
 use crate::commands::kinds::{Dots, MathStyle};
 use crate::commands::newtx::NOT_CHARACTERS;
-use crate::commands::{Class, Draw, Reading, Structure, What};
+use crate::commands::{Class, Draw, Structure, What};
 use crate::noads::{
     mlist_field, new_noad, Field, MItem, Noad, ACCENT_NOAD, BIN_NOAD, CLOSE_NOAD, DISPLAY_STYLE,
     EMPTY, INNER_NOAD, LEFT_NOAD, LIMITS, MATH_CHAR, NO_LIMITS, OPEN_NOAD, OP_NOAD, ORD_NOAD,
@@ -634,10 +634,7 @@ impl<'a> Adapter<'a> {
             _ => {}
         }
         // bbm.sty's \mathbbm (its expansion is \mathbb{#1}): letters and digits in the outline alphabet
-        let bbm = matches!(
-            self.entry(a).map(|e| &e.what),
-            Some(What::Read(Reading::Style { bbm: true, .. }))
-        );
+        let bbm = self.kind_of(a) == Some(Structure::Bbm);
         if bbm && self.eng.fams.contains_key(&tables::fam::BBM) {
             return self.list(self.body(a), Ctx { bbm: true, ..ctx });
         }

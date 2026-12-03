@@ -1,6 +1,6 @@
-//! Macros: the package commands (physics, braket, siunitx: their entries' readings, kinds/kernel_packages.rs) and
-//! the defined commands (the table's, or the user's), expanded into a MacroAtom. Ported from
-//! ui/kernel/src/kernel/core/parser.ts (scanMacro).
+//! Macros: the package commands (physics, braket, bbm, siunitx: their entries' package forms,
+//! kinds/kernel_packages.rs) and the defined commands (the table's, or the user's), expanded into a MacroAtom.
+//! Ported from ui/kernel/src/kernel/core/parser.ts (scanMacro).
 
 use std::collections::HashMap;
 use std::rc::Rc;
