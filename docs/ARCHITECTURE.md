@@ -16,16 +16,18 @@ core/                 Rust. What both platforms need. No windows, no Office call
   settings              the one settings store; three scopes; presets
   protocol              messages between app and add-ins; product identifiers
   mathcraft             OCR engine and model downloads (the partner's engine, unchanged)
+  typeset               the formula engine: LaTeX -> atoms -> TeX's math typesetting -> SVG (moving here from ui/kernel)
 legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier products for the one-click
                       conversion. Used only by app/src/legacy.rs, behind the optional feature `legacy-import`.
 ui/                   TypeScript. The interface inside the app's windows, and how a formula is drawn. Not a web version.
-  kernel                formula model and editing, the layout engine, LaTeX -> MathML, the hidden render page
+  kernel                formula model and editing, the layout engine the editor still uses, LaTeX -> MathML, the hidden
+                        render page (MathML only)
   editor                the formula editor (in the main window and for one formula of an add-in)
   app-ui                main window, recognition screens, settings and status screens
 app/                  Rust (+ Tauri for the windows). One program: main application and service.
   src/shell             window, tray, shortcuts
   src/editor_window     opens the editor for the user or for one formula of an add-in
-  src/render            headless drawing for the add-ins
+  src/render            headless drawing for the add-ins (core/typeset), MathML through the render page
   src/recognition       recognition jobs, engines, models
   src/sessions          one add-in request from start to finish
   src/automation        the door for AI agents (MCP)
@@ -70,7 +72,7 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
 
 | What is being drawn | Engine | Where |
 |---|---|---|
-| The formula in the editor, and every picture in our own look (OLE object preview, Word and presentation picture formulas, exported images) | Our own layout engine: TeX's algorithm, checked against real LaTeX | `ui/kernel` |
+| The formula in the editor, and every picture in our own look (OLE object preview, Word and presentation picture formulas, exported images) | Our own layout engine: TeX's algorithm, checked against real LaTeX | `core/typeset` for pictures; `ui/kernel` in the editor until it moves to the core |
 | A native Word equation (OMML) | Word itself | — (we write OMML in `core/convert`) |
 | The picture of a MathType equation | Our own lightweight engine that follows MathType's rules, with MathType's fonts; checked against genuine MathType pictures | `core/convert` |
 
@@ -78,7 +80,12 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
 - MathJax converts LaTeX to MathML, which feeds `core/convert`. It draws nothing. A command our engine does not know
   is shown as its text in the editor; a picture for a document is refused with an error that names the command, as
   in VisualTeX.
-- For the add-ins, the app runs the engine in a hidden web view (the render page), as VisualTeX does.
+- For the add-ins, the app draws pictures with `core/typeset`, which measures text in installed fonts (Chinese in
+  `\text`) with `core/convert`'s fonts. The hidden web view (the render page) is left only for LaTeX to MathML, until
+  that moves to the core too; then the page goes.
+- `core/typeset` is a port of the kernel's parser and layout engine, proven by identical output: every stored picture
+  (testing/corpus/tex-layout/svg-*.jsonl) and every case of the comparison with LaTeX; while both exist,
+  `tools/typeset-compare` dumps the TypeScript engine's results for the Rust tests.
 - A MathType equation opened in our editor is shown in our own look while it is edited; in the document its picture
   is drawn by MathType's rules.
 
