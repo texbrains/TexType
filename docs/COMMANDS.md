@@ -606,6 +606,30 @@ sizes, `\ket` after `\bra`, matrix generators, nested, missing and unclosed argu
 commands; 30,438 sources): the pictures in both profiles, display and inline, and the trees with the LaTeX written
 back (as written, expanded, and both for an edited formula) in math, inline and text mode: identical.
 
+Done: step 9 (first new commands, 2026-12-03).
+
+- `\nequiv`, `\notequiv` (`newtx.rs`): one `Symbol` entry, a relation, U+2262 (typing ≢ gives `\nequiv`), written
+  back as typed. In ntx its recorded meaning draws newtxmath's glyph (`\mathchar"362E`, for both names). In cm no
+  font has it: `Symbol.fallback` (`\not\equiv`, now drawn: its commands in a row, each from the profile's
+  recording, `layout/math.rs` `fallback_row`) gives what LaTeX draws for `\not\equiv`. Before, `\nequiv` drew only
+  in ntx and `\notequiv` nowhere.
+- Physics derivatives compared with physics.sty 1.3 (`\derivative \partialderivative \functionalderivative
+  \differential \variation` and their short names): one difference. physics reads `d()` always; after the
+  two-group form (`\dv{f}{x}(y)`, `\pdv{f}{x}{y}(z)`) the `(..)` is read and dropped. The signatures were
+  `d()?!4` (not read, drawn after the fraction); now `d()`, the bodies already leave it out. The written LaTeX
+  keeps it. The order, the one-group operator form, the mixed partial (order not used), the star (`\flatfrac`),
+  `(..)` after the variable, spaces before optional arguments and `\dd`/`\var` with and without order, group and
+  parentheses already matched LaTeX.
+- Guarded by LaTeX comparison cases: `cases/physics`, `profiles/ntx/cases/physics` (65 forms recorded with
+  `\usepackage{physics}`), `cases/nequiv`, `profiles/ntx/cases/nequiv` (5 forms; cm with `\newcommand\nequiv{\not\equiv}`
+  and `\notequiv` alike, ntx with `\notequiv` as `\nequiv`), display and text, made by the texoracle recorder (the
+  Python tooling outside the repository, as the other cases; `tools/latex-record` is still to come). All match on the
+  whole path and in `oracle.rs`; their pictures are stored (`svg-cm.jsonl`, `svg-ntx.jsonl`, 140 lines each).
+  `latex_path` known differences unchanged (13 cm, 17 ntx).
+- Dump before and after (15 names in 68 forms, 24 `\not`/`\nequiv` sources, 1,042 in all; both profiles, display and inline,
+  trees and LaTeX written back): 161 sources differ, each a derivative with `(..)` after the two-group form, a
+  `\nequiv` (cm pictures; ntx unchanged), a `\notequiv` or a typed ≢.
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

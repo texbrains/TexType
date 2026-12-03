@@ -136,7 +136,8 @@ pub struct Form {
 pub struct Symbol {
     pub class: Class,
     pub char: Option<char>,
-    /// LaTeX drawn when the profile has no recording of the name
+    /// when the profile has no recording of the name: these commands in a row (`\not\equiv`), each drawn from the
+    /// profile's recording, as LaTeX draws them
     pub fallback: Option<&'static str>,
     /// drawn from the AMS symbol fonts in the editor
     pub ams: bool,
@@ -754,6 +755,14 @@ impl Command {
     pub const fn draw(mut self, draw: Draw) -> Command {
         if let What::Symbol(s) | What::Character(s) = &mut self.what {
             s.draw = draw;
+        }
+        self
+    }
+
+    /// The same symbol, drawn as these commands in a row when the profile has no recording of it.
+    pub const fn fallback(mut self, latex: &'static str) -> Command {
+        if let What::Symbol(s) = &mut self.what {
+            s.fallback = Some(latex);
         }
         self
     }

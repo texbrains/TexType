@@ -211,8 +211,8 @@ macro_rules! fraction {
     };
 }
 
-/// physics \derivative (`s o m g d()?!4`): with a function `d^n f / d x^n`, else `d^n / d x^n` and `(..)` after
-/// it.
+/// physics \derivative (`s o m g d()`): with a function `d^n f / d x^n` (a `(..)` after it is read and dropped),
+/// else `d^n / d x^n` and `(..)` after it.
 #[rustfmt::skip]
 macro_rules! derivative {
     ($d:literal) => {
@@ -224,7 +224,8 @@ macro_rules! derivative {
     };
 }
 
-/// physics \partialderivative (`s o m g g d()?!4`): with two variables the mixed derivative.
+/// physics \partialderivative (`s o m g g d()`): with two variables the mixed derivative (the order is not used);
+/// with a function a `(..)` after it is read and dropped.
 #[rustfmt::skip]
 const PARTIAL: &str = concat!(
     "\\IfValueTF{#5}{", fraction!("\\partial^2 #3"; "\\partial #4 \\partial #5"), "}",
@@ -458,44 +459,44 @@ pub const COMMANDS: &[Command] = &[
     forms_of(
         &["derivative"],
         &[
-            xparse_form("s o m g d()?!4", DERIVATIVE),
+            xparse_form("s o m g d()", DERIVATIVE),
             plain("m m", "\\frac{\\mathrm{d}#1}{\\mathrm{d}#2}"),
         ],
     ),
-    x(&["dv"], "s o m g d()?!4", DERIVATIVE),
+    x(&["dv"], "s o m g d()", DERIVATIVE),
     forms_of(
         &["partialderivative"],
         &[
-            xparse_form("s o m g g d()?!4", PARTIAL),
+            xparse_form("s o m g g d()", PARTIAL),
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
     ),
     forms_of(
         &["pderivative"],
         &[
-            xparse_form("s o m g g d()?!4", PARTIAL),
+            xparse_form("s o m g g d()", PARTIAL),
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
     ),
-    x(&["pdv"], "s o m g g d()?!4", PARTIAL),
+    x(&["pdv"], "s o m g g d()", PARTIAL),
     forms_of(
         &["functionalderivative"],
         &[
-            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
+            xparse_form("s o m g d()", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
     forms_of(
         &["fderivative"],
         &[
-            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
+            xparse_form("s o m g d()", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
     forms_of(
         &["fdv"],
         &[
-            xparse_form("s o m g d()?!4", FUNCTIONAL_DERIVATIVE),
+            xparse_form("s o m g d()", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
     ),
