@@ -6,13 +6,8 @@ mod common;
 
 use serde_json::Value;
 use std::path::Path;
-use typeset::arith::{js_round, print_scaled};
 use typeset::latex::FontCache;
 use typeset::shipout::ship_out;
-
-fn sp(pt: &Value) -> i64 {
-    js_round(pt.as_f64().unwrap_or(0.0) * 65536.0)
-}
 
 /// The problems of one case (empty: matches LaTeX).
 fn compare_case(cache: &FontCache, file: &Path) -> Vec<String> {
@@ -21,75 +16,7 @@ fn compare_case(cache: &FontCache, file: &Path) -> Vec<String> {
         Err(e) => return vec![format!("error: {e}")],
     };
     let res = ship_out(&b);
-    let mut problems = Vec::new();
-    let got = format!(
-        "{}+{}x{}",
-        print_scaled(b.height),
-        print_scaled(b.depth),
-        print_scaled(b.width)
-    );
-    let raw = &c["box"]["raw"];
-    let want = format!(
-        "{}+{}x{}",
-        raw[0].as_str().unwrap_or(""),
-        raw[1].as_str().unwrap_or(""),
-        raw[2].as_str().unwrap_or("")
-    );
-    if want != got {
-        problems.push(format!("box {got} != TeX {want}"));
-    }
-    let glyphs = c["glyphs"].as_array().cloned().unwrap_or_default();
-    if res.glyphs.len() != glyphs.len() {
-        problems.push(format!(
-            "glyph count {} != {}",
-            res.glyphs.len(),
-            glyphs.len()
-        ));
-    }
-    for (i, (g, e)) in res.glyphs.iter().zip(&glyphs).enumerate() {
-        let ok = g.font.name == e["font"].as_str().unwrap_or("")
-            && g.font.size == sp(&e["size"])
-            && g.ch == e["code"].as_i64().unwrap_or(-1)
-            && g.x == sp(&e["x"])
-            && g.y == sp(&e["y"]);
-        if !ok {
-            problems.push(format!(
-                "glyph {i}: {:?} {} ({},{}) != TeX {} {} ({},{})",
-                g.font,
-                g.ch,
-                g.x,
-                g.y,
-                e["font"],
-                e["code"],
-                sp(&e["x"]),
-                sp(&e["y"])
-            ));
-        }
-    }
-    let rules = c["rules"].as_array().cloned().unwrap_or_default();
-    if res.rules.len() != rules.len() {
-        problems.push(format!("rule count {} != {}", res.rules.len(), rules.len()));
-    }
-    for (i, (r, e)) in res.rules.iter().zip(&rules).enumerate() {
-        if r.x != sp(&e["x"])
-            || r.y != sp(&e["y"])
-            || r.width != sp(&e["w"])
-            || r.height != sp(&e["h"])
-        {
-            problems.push(format!(
-                "rule {i}: ({},{},{},{}) != TeX ({},{},{},{})",
-                r.x,
-                r.y,
-                r.width,
-                r.height,
-                sp(&e["x"]),
-                sp(&e["y"]),
-                sp(&e["w"]),
-                sp(&e["h"])
-            ));
-        }
-    }
-    problems
+    common::compare_with_latex(&c, (b.height, b.depth, b.width), &res.glyphs, &res.rules)
 }
 
 #[test]

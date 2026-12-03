@@ -1,9 +1,9 @@
 //! The command registry: symbols, functions and environments, and their lookup (getDefinition, charToLatex).
 //! Ported from ui/kernel/src/kernel/latex-commands/definitions-utils.ts and latex-commands/types.ts.
 //!
-//! The definitions files (commands/*.rs) register into one Registry, built once in the order the TypeScript
-//! modules registered (a later definition of a name replaces an earlier one; the first symbol of a code point
-//! is its LaTeX).
+//! Symbols and environments are read from the command table (crate::commands). The functions' definitions files
+//! (commands/*.rs) register into the same Registry, built once in the order the TypeScript modules registered (a
+//! later definition of a name replaces an earlier one).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -16,6 +16,7 @@ use super::parser::Parser;
 use super::serialize::ToLatexOptions;
 use super::types::{Args, Argument, AtomType, Dimension, Param, ParseMode, Style};
 use super::unicode::UNICODE_TO_LATEX;
+use crate::commands::{self, args, Class, Command, Environment, Mode, Rows, What};
 
 /// What createAtom receives (core/types.ts CreateAtomOptions).
 #[derive(Clone, Debug)]
@@ -50,8 +51,6 @@ pub struct EnvironmentInput {
     pub args: Args,
     pub max_matrix_cols: usize,
 }
-
-pub type EnvironmentFn = Arc<dyn Fn(&mut Parser, EnvironmentInput) -> Option<AtomId> + Send + Sync>;
 
 /// A package command reader (kernel-packages.ts scanKernelPackageCommand): at the parser's index (just after
 /// `command`), the command's MacroAtom and the index after its arguments, or None (the index unchanged).
@@ -147,13 +146,14 @@ impl Function {
     }
 }
 
-/// An environment (EnvironmentDefinition).
-#[derive(Clone)]
+/// An environment (EnvironmentDefinition): its table entry and the parameters read after `\begin{name}`.
+#[derive(Clone, Debug)]
 pub struct EnvironmentDef {
+    /// `&` and `\\` separate its cells
     pub tabular: bool,
     pub root_only: bool,
     pub params: Vec<Param>,
-    pub create_atom: EnvironmentFn,
+    pub env: &'static Environment,
 }
 
 /// What getDefinition finds.
@@ -187,77 +187,18 @@ impl Definition {
 #[derive(Default)]
 pub struct Registry {
     pub functions: HashMap<String, Arc<FunctionDef>>,
+    /// math mode: `\name` of a symbol command, the character itself of a character
     pub symbols: HashMap<String, SymbolDef>,
+    /// the LaTeX of a typed character in math mode
     reverse_symbols: HashMap<u32, String>,
+    /// text mode: the symbols and their code points
+    text_symbols: HashMap<String, u32>,
+    /// the LaTeX of a character in text mode
+    text_reverse: HashMap<u32, String>,
     pub environments: HashMap<String, Arc<EnvironmentDef>>,
     /// set by the package commands (kernel-packages.ts)
     pub package_scanner: Option<PackageScanner>,
     pub argument_writers: HashMap<String, ArgumentWriter>,
-}
-
-/// The characters text mode knows, in the order charToLatex searches them.
-pub const TEXT_SYMBOLS: &[(&str, u32)] = &[
-    (" ", 0x0020),
-    ("\\!", 0x0021),
-    ("\\#", 0x0023),
-    ("\\$", 0x0024),
-    ("\\%", 0x0025),
-    ("\\&", 0x0026),
-    ("\\_", 0x005f),
-    ("-", 0x002d),
-    ("\\textunderscore", 0x005f),
-    ("\\euro", 0x20ac),
-    ("\\maltese", 0x2720),
-    ("\\{", 0x007b),
-    ("\\}", 0x007d),
-    ("\\textbraceleft", 0x007b),
-    ("\\textbraceright", 0x007d),
-    ("\\lbrace", 0x007b),
-    ("\\rbrace", 0x007d),
-    ("\\lbrack", 0x005b),
-    ("\\rbrack", 0x005d),
-    ("\\nobreakspace", 0x00a0),
-    ("\\ldots", 0x2026),
-    ("\\textellipsis", 0x2026),
-    ("\\backslash", 0x005c),
-    ("`", 0x2018),
-    ("'", 0x2019),
-    ("``", 0x201c),
-    ("''", 0x201d),
-    ("\\degree", 0x00b0),
-    ("\\textasciicircum", 0x005e),
-    ("\\textasciitilde", 0x007e),
-    ("\\textasteriskcentered", 0x002a),
-    ("\\textbackslash", 0x005c),
-    ("\\textbullet", 0x2022),
-    ("\\textdollar", 0x0024),
-    ("\\textsterling", 0x00a3),
-    ("\\textdagger", 0x2020),
-    ("\\textdaggerdbl", 0x2021),
-    ("\u{2013}", 0x2013),
-    ("\u{2014}", 0x2014),
-    ("\u{2018}", 0x2018),
-    ("\u{2019}", 0x2019),
-    ("\u{201c}", 0x201c),
-    ("\u{201d}", 0x201d),
-    ("\"", 0x201d),
-    ("\\ss", 0x00df),
-    ("\\ae", 0x00e6),
-    ("\\oe", 0x0153),
-    ("\\AE", 0x00c6),
-    ("\\OE", 0x0152),
-    ("\\O", 0x00d8),
-    ("\\i", 0x0131),
-    ("\\j", 0x0237),
-    ("\\aa", 0x00e5),
-    ("\\AA", 0x00c5),
-];
-
-fn text_symbol(token: &str) -> Option<u32> {
-    TEXT_SYMBOLS
-        .iter()
-        .find(|(k, _)| *k == token)
-        .map(|(_, c)| *c)
 }
 
 /// The parameters of a template: `[...]` optional, `{...}` required; `:type` after an optional name.
@@ -304,94 +245,100 @@ pub fn parse_parameter_template(template: &str) -> Vec<Param> {
     result
 }
 
-fn atom_type(name: &str) -> AtomType {
-    AtomType::parse(name).unwrap_or_else(|| panic!("unknown atom type {name}"))
-}
-
-fn variant_name(name: &str) -> &'static str {
-    match name {
-        "ams" => "ams",
-        "double-struck" => "double-struck",
-        "calligraphic" => "calligraphic",
-        "script" => "script",
-        "fraktur" => "fraktur",
-        "sans-serif" => "sans-serif",
-        "monospace" => "monospace",
-        "normal" => "normal",
-        "main" => "main",
-        "math" => "math",
-        other => panic!("unknown variant {other}"),
+fn atom_type(class: Class) -> AtomType {
+    match class {
+        Class::Ord => AtomType::Mord,
+        Class::Op => AtomType::Mop,
+        Class::Bin => AtomType::Mbin,
+        Class::Rel => AtomType::Mrel,
+        Class::Open => AtomType::Mopen,
+        Class::Close => AtomType::Mclose,
+        Class::Punct => AtomType::Mpunct,
+        Class::Inner => AtomType::Minner,
+        Class::Space => AtomType::Space,
     }
 }
 
+/// How a symbol is written: `\name` for a command, the character itself for a character.
+fn symbol_key(c: &Command, name: &str) -> String {
+    match c.what {
+        What::Character(_) => name.to_string(),
+        _ => format!("\\{name}"),
+    }
+}
+
+/// The parameters of a signature (crate::commands::args): `o` optional, `m` required, the slot kind or "auto".
+pub fn signature_params(signature: &str) -> Vec<Param> {
+    args::parse(signature)
+        .unwrap_or_else(|e| panic!("signature {signature:?}: {e}"))
+        .into_iter()
+        .map(|a| Param {
+            is_optional: a.optional,
+            kind: a.kind.unwrap_or("auto").to_string(),
+        })
+        .collect()
+}
+
 impl Registry {
+    /// The registry of the command table's symbols and environments (the functions are added by their files).
     pub fn new() -> Registry {
         let mut r = Registry::default();
+        // the characters the parser expands keep their LaTeX (a later one for a character wins)
         for &(cp, latex) in UNICODE_TO_LATEX {
             r.reverse_symbols.insert(cp, latex.to_string());
+        }
+        // a typed character is read as the preferred entry of its character, else as the first
+        for c in commands::all() {
+            if let What::Symbol(s) | What::Character(s) = &c.what {
+                if s.preferred && c.mode != Mode::Text {
+                    let codepoint = s.char.map_or(0, u32::from);
+                    let key = symbol_key(c, c.names[0]);
+                    r.reverse_symbols.entry(codepoint).or_insert(key);
+                }
+            }
+        }
+        for c in commands::all() {
+            r.add(c);
         }
         r
     }
 
-    /// defineSymbol: a symbol with its type ('mord' if empty) and variant (none if empty).
-    pub fn define_symbol(&mut self, symbol: &str, codepoint: u32, type_: &str, variant: &str) {
-        let type_ = if type_.is_empty() {
-            AtomType::Mord
-        } else {
-            atom_type(type_)
-        };
-        let variant = if variant.is_empty() {
-            None
-        } else {
-            Some(variant_name(variant))
-        };
-        self.symbols.insert(
-            symbol.to_string(),
-            SymbolDef {
-                type_,
-                codepoint,
-                variant,
-            },
-        );
-        let reverse = self
-            .reverse_symbols
-            .get(&codepoint)
-            .is_some_and(|s| !s.is_empty());
-        if !reverse {
-            self.reverse_symbols.insert(codepoint, symbol.to_string());
-        }
-    }
-
-    /// defineSymbols with a list: (symbol, code point, type, variant), an empty type or variant taking the
-    /// list's own.
-    pub fn define_symbols(
-        &mut self,
-        symbols: &[(&str, u32, &str, &str)],
-        in_type: &str,
-        in_variant: &str,
-    ) {
-        for &(symbol, cp, t, v) in symbols {
-            self.define_symbol(
-                symbol,
-                cp,
-                if t.is_empty() { in_type } else { t },
-                if v.is_empty() { in_variant } else { v },
-            );
-        }
-    }
-
-    /// defineSymbols with a string: each character its own symbol.
-    pub fn define_symbol_chars(&mut self, chars: &str) {
-        for c in chars.chars() {
-            self.define_symbol(&c.to_string(), c as u32, "", "");
-        }
-    }
-
-    /// defineSymbolRange
-    pub fn define_symbol_range(&mut self, from: u32, to: u32) {
-        for cp in from..=to {
-            if let Some(c) = char::from_u32(cp) {
-                self.define_symbol(&c.to_string(), cp, "", "");
+    /// Index one entry of the command table.
+    fn add(&mut self, c: &'static Command) {
+        match &c.what {
+            What::Symbol(s) | What::Character(s) => {
+                let codepoint = s.char.map_or(0, u32::from);
+                for name in c.names {
+                    let key = symbol_key(c, name);
+                    if c.mode != Mode::Text {
+                        self.symbols.insert(
+                            key.clone(),
+                            SymbolDef {
+                                type_: atom_type(s.class),
+                                codepoint,
+                                variant: s.ams.then_some("ams"),
+                            },
+                        );
+                        self.reverse_symbols
+                            .entry(codepoint)
+                            .or_insert_with(|| key.clone());
+                    }
+                    if c.mode != Mode::Math {
+                        self.text_symbols.entry(key.clone()).or_insert(codepoint);
+                        self.text_reverse.entry(codepoint).or_insert(key);
+                    }
+                }
+            }
+            What::Environment(env) => {
+                let def = Arc::new(EnvironmentDef {
+                    tabular: !matches!(env.rows, Rows::One { .. }),
+                    root_only: env.root_only,
+                    params: signature_params(c.args),
+                    env,
+                });
+                for name in c.names {
+                    self.environments.insert(name.to_string(), def.clone());
+                }
             }
         }
     }
@@ -403,43 +350,6 @@ impl Registry {
         let def = Arc::new(def);
         for name in names {
             self.functions.insert(format!("\\{name}"), def.clone());
-        }
-    }
-
-    /// defineTabularEnvironment
-    pub fn define_tabular_environment(
-        &mut self,
-        names: &[&str],
-        parameters: &str,
-        create_atom: impl Fn(&mut Parser, EnvironmentInput) -> Option<AtomId> + Send + Sync + 'static,
-    ) {
-        let def = Arc::new(EnvironmentDef {
-            tabular: true,
-            root_only: false,
-            params: parse_parameter_template(parameters),
-            create_atom: Arc::new(create_atom),
-        });
-        for name in names {
-            self.environments.insert(name.to_string(), def.clone());
-        }
-    }
-
-    /// defineRootEnvironment
-    pub fn define_root_environment(
-        &mut self,
-        names: &[&str],
-        create_atom: impl Fn(&mut Parser, EnvironmentInput) -> Option<AtomId> + Send + Sync + 'static,
-        tabular: bool,
-        parameters: &str,
-    ) {
-        let def = Arc::new(EnvironmentDef {
-            tabular,
-            root_only: true,
-            params: parse_parameter_template(parameters),
-            create_atom: Arc::new(create_atom),
-        });
-        for name in names {
-            self.environments.insert(name.to_string(), def.clone());
         }
     }
 
@@ -477,7 +387,7 @@ impl Registry {
                     command: None,
                 });
             }
-            return text_symbol(token).map(|cp| Definition::Symbol {
+            return self.text_symbols.get(token).map(|&cp| Definition::Symbol {
                 def: SymbolDef {
                     type_: AtomType::Mord,
                     codepoint: cp,
@@ -512,7 +422,7 @@ impl Registry {
             }
             return None;
         }
-        if let Some(cp) = text_symbol(token) {
+        if let Some(&cp) = self.text_symbols.get(token) {
             return Some(Definition::Symbol {
                 def: SymbolDef {
                     type_: AtomType::Mord,
@@ -551,8 +461,8 @@ impl Registry {
             if cp == 0x5b || cp == 0x5d {
                 return ch();
             }
-            if let Some((k, _)) = TEXT_SYMBOLS.iter().find(|(_, c)| *c == cp) {
-                return k.to_string();
+            if let Some(k) = self.text_reverse.get(&cp) {
+                return k.clone();
             }
             return ch();
         }
@@ -560,7 +470,7 @@ impl Registry {
     }
 }
 
-/// The registry, built on first use from every definitions file (commands::register_all).
+/// The registry, built on first use from the command table and every definitions file (commands::register_all).
 pub fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
     REGISTRY.get_or_init(|| {

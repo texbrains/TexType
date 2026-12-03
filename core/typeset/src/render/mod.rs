@@ -18,7 +18,7 @@ use crate::parse::atoms::array::array_data;
 use crate::parse::{
     parse_for_layout_with_errors, AtomId, AtomType, BranchName, DefaultMode, ParseOptions, Tree,
 };
-use crate::shipout::ship_out;
+use crate::shipout::{ship_out, PlacedGlyph, PlacedRule};
 use crate::spacing::Spacing;
 use crate::svg::{formula_svg_body, Oval, SvgOptions};
 use crate::tfm::{NativeMeasure, NativeMetrics};
@@ -146,10 +146,51 @@ fn each_atom(tree: &Tree, roots: &[AtomId], visit: &mut dyn FnMut(AtomId)) {
     }
 }
 
+/// What the layout gives the drawing: the formula's atoms, the adapter that laid them out, the packed box and
+/// its shipped glyphs and rules.
+struct Laid<'a> {
+    tree: &'a Tree,
+    adapter: &'a Adapter<'a>,
+    b: &'a crate::nodes::BoxNode,
+    ship: &'a crate::shipout::ShipResult<'a>,
+}
+
+/// The formula's box and its glyphs and rules placed as TeX ships them out (sp), for comparison with LaTeX.
+#[derive(Clone, Debug)]
+pub struct Shipped {
+    pub height: i64,
+    pub depth: i64,
+    pub width: i64,
+    pub glyphs: Vec<PlacedGlyph>,
+    pub rules: Vec<PlacedRule>,
+}
+
+/// Lay out `latex` as `render_engine_svg` does and return what TeX ships out, without drawing it. The same
+/// errors, except those of the drawing (missing outlines).
+pub fn layout_formula(latex: &str, opts: &EngineSvgOptions) -> Result<Shipped, String> {
+    with_layout(latex, opts, |l| {
+        Ok(Shipped {
+            height: l.b.height,
+            depth: l.b.depth,
+            width: l.b.width,
+            glyphs: l.ship.glyphs.clone(),
+            rules: l.ship.rules.clone(),
+        })
+    })
+}
+
 /// Lay out `latex` (one formula, or rows already joined into one environment) and draw it. Errors as the
 /// original's: "Unsupported LaTeX: ..." for commands the engine cannot typeset, missing outlines, mhchem errors.
 pub fn render_engine_svg(latex: &str, opts: &EngineSvgOptions) -> Result<SvgFormula, String> {
-    let ntx = opts.letter == LetterFont::Times;
+    with_layout(latex, opts, |l| draw(l, opts))
+}
+
+/// Lay out `latex` and hand the result to `then`; the layout's errors come first.
+fn with_layout<R>(
+    latex: &str,
+    opts: &EngineSvgOptions,
+    then: impl FnOnce(&Laid) -> Result<R, String>,
+) -> Result<R, String> {
     let expanded = crate::expand::for_layout(latex);
     let expanded = match EXPAND.with(|e| e.borrow().clone()) {
         Some(f) => f(&expanded),
@@ -219,6 +260,18 @@ pub fn render_engine_svg(latex: &str, opts: &EngineSvgOptions) -> Result<SvgForm
         let first: Vec<&str> = unknown.iter().take(5).map(String::as_str).collect();
         return Err(format!("Unsupported LaTeX: {}", first.join(", ")));
     }
+    then(&Laid {
+        tree: &tree,
+        adapter: &adapter,
+        b: &b,
+        ship: &ship,
+    })
+}
+
+/// Draw a laid-out formula as SVG.
+fn draw(l: &Laid, opts: &EngineSvgOptions) -> Result<SvgFormula, String> {
+    let (tree, adapter, b, ship) = (l.tree, l.adapter, l.b, l.ship);
+    let ntx = opts.letter == LetterFont::Times;
     let atom_of = |tag: Tag| Adapter::tag_atom(tag).filter(|a| (a.0 as usize) < tree.atoms.len());
     let atom_color =
         |tag: Tag| atom_of(tag).and_then(|a| tree.atom(a).style.str("color").map(str::to_string));
@@ -251,8 +304,8 @@ pub fn render_engine_svg(latex: &str, opts: &EngineSvgOptions) -> Result<SvgForm
     }
     let glyphs = |tfm: &str| data::glyph_table(ntx, tfm);
     let svg = formula_svg_body(
-        &b,
-        &ship,
+        b,
+        ship,
         &SvgOptions {
             px_per_em: opts.font_size_px,
             glyphs: &glyphs,

@@ -4,6 +4,7 @@
 //!   (arith, tfm, nodes, noads, pack, math_subroutines, mlist, shipout);
 //! - LaTeX's math setup: families, parameters, the font cache (latex); spacing adjustments (spacing);
 //! - math lists in the JSON form of TeX's \showlists (mlist_json), for LaTeX templates and the comparison with LaTeX;
+//! - the command table, one entry per command (commands; so far the symbols and environments);
 //! - the formula's atoms -> noads with LaTeX's semantics (layout), and the whole picture path LaTeX -> SVG
 //!   (render::render_engine_svg), with the engine's data built in (render::data).
 //!
@@ -12,6 +13,7 @@
 //! Where the first version of this code comes from: docs/SOURCES.md (ported from ui/kernel/src/layout).
 
 pub mod arith;
+pub mod commands;
 pub mod expand;
 pub mod latex;
 pub mod layout;

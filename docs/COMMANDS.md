@@ -1,0 +1,359 @@
+# Commands
+
+How TexType knows LaTeX commands: one table, one entry per command (decided 2026-12-02, `DECISIONS.md`, "One
+command, one definition"). This is the plan; steps 0 and 1 are done (section 4). Counts were measured on
+`gpui-migration` at 851b700, from the built registry where possible.
+
+## 1. Where command knowledge lives today
+
+| Place (`core/typeset/src/...`) | What it holds | Count |
+|---|---|---|
+| `expand/table.rs` `MACROS` | text rewrites run before the parser (`expand::for_layout`) | 192; 104 applied on the picture path, 88 skipped because the name is also a package command |
+| `expand/braket.rs` | `\braket` rewritten by its form (physics or braket.sty) | 1 |
+| `expand/table.rs` `PACKAGE_COMMANDS` | names the package reader takes | 122 |
+| `parse/macros.rs` `DEFAULT_MACROS` | macros every parse knows (texvc, amsmath, mathtools, braket, physics, own) | 317 |
+| `parse/commands/*.rs` -> `Registry.functions` | commands with arguments, switches | 401 names, 153 distinct definitions |
+| `Registry.symbols`, `registry.rs` `TEXT_SYMBOLS` | symbols: code point, class, variant | 664 (578 commands, 86 characters); 54 text |
+| `Registry.environments` | environments | 47 |
+| `parse/commands/kernel_packages*.rs`, `kernel_siunitx.rs`, `kernel_xparse.rs` | package reader (physics, braket.sty, bbm, siunitx): `read()` matches the name | about 1,850 lines; 5 argument writers |
+| `parse/unicode.rs`, `parse/delimiters.rs` | character -> command; delimiter names | 45, 26 |
+| `parse/parser/*`, `parse/atoms/*` | name checks, listed below | 12 sites |
+| `layout/*.rs` | dispatch by command name | 437 distinct command literals in 13 files; about 58 `==` tests and 19 `match`es on the name |
+| `layout/symbols.rs`, `layout/tables.rs`, `layout/math.rs` | stmaryrd 103 (+ delimiters, 6 composites), upgreek 40; extensible arrows 21, over arrows 6, harpoon pairs 2, dots 6, amsmath `\rightdelim@` tokens 15, alphabets 10; exam-zh signs 2 (+2 negated) | |
+| `ui/kernel/data` (recorded from real LaTeX, per profile) | `latex-meanings.json` (`\meaning`, mathcode, delcode), `latex-templates.json` (math list of `$\cmd$`), `latex-onearg.json` (of `$\cmd{x}$`) | cm 1,157 meanings (438 undefined), 679 templates, 92 one-argument; ntx 1,192 / 702 / 91 |
+
+1,315 distinct names in all; 201 are defined in two or more places, 18 in four (the 16 physics matrix shorthands,
+`\qq`, `\qqtext`). The layout also draws 32 (cm) and 62 (ntx) commands that no definition names, only because the
+recorded data knows them (`knows_command`), for example `\idotsint`, and in ntx `\nequiv`.
+
+Name checks in the parser: `\placeholder`; `\setlength`/`\def` with 5 array lengths and `\arraystretch`;
+`\newcommand` and kin; no stored source for `\llap \rlap \class \cssId \htmlData`; `scan_macro` skips the 16 physics
+matrix shorthands, `\substack`, `\qq`, `\qqtext`; the optional `[t|b|c]` of `aligned gathered alignedat`; text cells
+in `tabular`; the text column of `cases* dcases* rcases* drcases*` (twice: parser and `atoms/array.rs`); 11 table
+rules (`\hline` ...) and 3 cell wrappers (`\multicolumn \multirow \hdotsfor`); the `MULTILINE` list (15
+environments); `\kernelmacroarg` written by the macro expansion; `defined_serialize` for wrapped macros.
+
+How the layout uses the recorded data: a symbol is drawn from its recorded `\mathchar` (or `\delimiter`) meaning,
+else from its recorded math list; an accent from the one-argument list; amsmath's dots, `\not` in newtxmath and the
+wide accents read the recorded macro meanings. The data was made with tools that are not in the repository
+(`texoracle.py`, `texprofile.py`, `docs/SOURCES.md`); the reference preambles are written down nowhere. TeX Live
+2025 is installed on the PC (`pdflatex` 1.40.28; `physics`, `derivative`, `stmaryrd`, `upgreek`, `newtxmath`,
+`braket`, `siunitx`, `mathtools`, `esint` found by `kpsewhich`).
+
+Outside `core/typeset`:
+
+| Place | Knows commands as | Count |
+|---|---|---|
+| `ui/kernel/src/mathml` + `src/latex/compatibility.ts` (MathJax, Word and MathType go through it) | MathJax macros: generated parity list (its generator is not in the repository) + handwritten; six rewrite passes (derivatives, matrix quantities, `\qty`, siunitx, braket, delimiters), extended integrals, tensor indices, 5 upright constants | 177 + 148 macros |
+| `resources/symbols/command-catalogue.json` (toolbar, completion, source colours) | rows: tab, template, preview, names, words, priority | 494 rows, 439 commands; 447 frequencies, 360 previews |
+| `ui/kernel/src/kernel/latex-commands/completion.ts` | the catalogue + the TypeScript registry + own name sets | 12 delimiters, 9 operators, `\partial` |
+| `ui/kernel` (TypeScript registry, `data/kernel/default-macros.json`) | the live editor's own copy (MathLive-derived) | as the Rust port |
+| `core/convert/src/omml/read` | MathML -> LaTeX when a Word equation is read back | about 150 command literals |
+
+MathType conversion works from MathML and knows no LaTeX command.
+
+What the spread costs today (each found while measuring):
+
+- `\bold` is `\mathbfit` in pictures and `\mathbf` in Word. `\nicefrac` has two different definitions in the Rust
+  engine (rewrite table and default macros). `\pmqty` has four.
+- The rewrite runs only for pictures, not in the live editor. `\sideset`, `\pod`, `\substack` and `\dots` are
+  rewritten (`{}_a\sum^b`, `\quad(n)`, `array{c}`, `\ldots`), so the layout's amsmath code for them never runs in
+  a picture. In the editor it does, so the editor and the picture differ.
+- Drawn through the whole path (source -> parser -> layout), the LaTeX comparison cases match LaTeX in 428 of 446
+  (cm) and 468 of 492 (ntx). Among the differences are `\sideset`, `\pod` and `\substack`, all caused by the rewrite.
+
+## 2. The table
+
+`core/typeset/src/commands/`: one file per package, plus `mod.rs` (lookup), `args.rs` (signatures) and `kinds.rs`
+(the structure kinds). The code that reads and lays out a kind stays in `parse/` and `layout/` (`parse/commands/`
+becomes `parse/kinds/`). Every reader asks the table; no reader compares a command name.
+
+```rust
+pub struct Command {
+    /// without the backslash; [0] is the name TexType writes and looks recorded data up by, the rest are aliases
+    pub names: &'static [&'static str],
+    pub package: Package,
+    pub mode: Mode,                      // Math | Text | Both
+    /// xparse letters: s, o, m, g, t<token>, d<open><close>, e{chars}; a slot kind after `:` (m:text, m:si-number,
+    /// o:position, m:matrix(pmatrix)); a kind checks its argument and writes an edited slot back
+    pub args: &'static str,
+    pub what: What,
+    pub replaces: Option<Package>,       // the one other package that also defines a name of this entry
+    pub latex: Latex,                    // what TexType writes back: AsWritten | Canonical
+    pub mathml: Option<MathMl>,          // phase 2 (LaTeX -> MathML in Rust)
+    pub word: Option<Word>,              // phase 3 (only where MathML -> OMML is not enough)
+    pub editor: &'static [Editor],       // catalogue rows: tab, template, preview, names, words, priority
+    pub samples: &'static [&'static str],
+}
+
+pub enum What {
+    /// One character: laid out from the profile's recorded meaning of names[0], else from `fallback` (LaTeX).
+    Symbol { class: Class, char: Option<char>, fallback: Option<&'static str> },
+    /// Defined by other LaTeX: `#1`..`#9`, `\IfValueTF`, `\IfNoValueTF`, `\IfBooleanTF` (and their T, F forms);
+    /// laid out as its expansion.
+    Defined(&'static str),
+    /// Readings of one name, the first whose arguments match the input (`\qty`, `\braket`).
+    Forms(&'static [Form]),              // Form { args, body }
+    /// One of the closed set of structure kinds, its parameters here.
+    Structure(Structure),
+    Environment(Environment),
+    /// Laid out from LaTeX's recorded math list for names[0]; TexType models nothing more.
+    Recorded,
+}
+```
+
+How an entry is laid out, never by its name: `Symbol` and `Recorded` from the recorded data; `Defined` and `Forms`
+from the expansion (the recorded data of the name is not used, so a definition decides); `Structure` and
+`Environment` by their kind.
+
+Structure kinds (from today's 153 definitions and the layout's name branches): fraction (style, bar, delimiters,
+continued), radical, accent, over/under line, brace, bracket, over arrow (fill, under), extensible arrow (kerns,
+fill, label spaces), stack (over, under, both, `\stackrel`), fence, sized delimiter, operator (limits, name), math
+class, math style, alphabet (family role, bbm), bold, size, colour, colour box, text box (`\mbox \fbox \framebox
+\boxed \hbox`), phantom, smash, lap, space, rule, negation, dots, primes, modulo (`\pmod \pod \mod`), sideset,
+substack, text, annotation, invisible (`\label \notag`), tag, intertext, cancel, cancel-to, tensor, indices,
+mhchem, placeholder, slot (`\kernelmacroarg`), table rule, cell wrapper, length setting, macro definition, siunitx
+number / unit / angle / list / range, physics matrix generator, derivative. A new kind is a design change; a new
+command is an entry.
+
+`Environment` holds the rows kind (matrix with delimiters, small, starred; cases with side, display, text column;
+align family; gather; multline; split; array; subarray; tabular; lines), the cell mode, the optional position
+argument and whether rows are display lines.
+
+TeX syntax stays in the parser, in one list: `{ } ^ _ & \\ \cr`, `\left \middle \right` (and `\mleft \mright`),
+`\begin \end`, `\limits \nolimits \displaylimits`, `\relax \bgroup \egroup \csname \noexpand \string`. These are
+not commands of the table.
+
+Files, aliases, conflicts:
+
+- One file per package: `latex`, `amsmath`, `amssymb`, `mathtools`, `bm`, `xcolor`, `mathrsfs`, `stmaryrd`,
+  `upgreek`, `esint`, `cancel`, `physics`, `braket`, `bbm`, `siunitx`, `derivative`, `mhchem`, `tensor`, `newtx`,
+  `exam_zh`, `unicode_math` (`\symbf` ...), `texvc` (`\R \Alpha \lang` ...), `input` (spellings no package defines,
+  e.g. `\bold`), `own` (`\placeholder \kernelmacroarg \imaginaryI` ...).
+- Aliases are further names of one entry (`\dv` = `\derivative`). Recorded data is looked up by names[0], so an
+  alias draws as its first name in every profile.
+- The table is built in a fixed package order, as a preamble loads packages. A name in two packages is an error
+  unless the later entry says `replaces: Some(that package)`; so every conflict is one visible line in one entry.
+  Readings that TexType tells apart by their arguments (`\qty`: siunitx or physics; `\braket`: physics or
+  braket.sty) are one entry with `Forms`.
+- User macros (`\newcommand` in a formula, `ParseOptions.macros`) are entries made at run time, looked up first.
+
+Testing one entry:
+
+- Table tests: names unique after `replaces`; every signature and body parses; every sample parses with no unknown
+  command and draws in both profiles.
+- LaTeX check: `tools/latex-record` (new, Node, runs TeX Live) records each sample as a LaTeX comparison case
+  (`testing/corpus/tex-layout/cases/<package>/`, both profiles) and records the meaning, `$\cmd$` list and
+  `$\cmd{x}$` list of new names into the profile data. `tests/latex_path.rs` draws each case's source through the
+  whole path and compares glyphs and rules with LaTeX's, minus a listed known-differences file.
+- Pictures: once a sample matches LaTeX, its two pictures are stored (`svg-cm.jsonl`, `svg-ntx.jsonl`) and
+  `tests/pictures.rs` keeps them.
+
+TeX is only needed to record; the tests read the stored files.
+
+## 3. Where each special case goes
+
+| Today | Goes to |
+|---|---|
+| `expand` `MACROS` (core aliases, physics, braced forms, `\nicefrac`, unicode-math, input aliases) | `Defined` entries in their package file |
+| `expand/braket.rs` | the `\braket` entry's `Forms` (physics two-group, braket.sty bar form, physics one-group) |
+| `PACKAGE_COMMANDS` | gone: an entry with a signature is read with it |
+| package reader `read()` (physics, braket.sty, bbm) | signature + `Defined`/`Forms` body per entry |
+| siunitx reader, number and unit formatting | siunitx structure kinds; the unit table stays data in `kinds` |
+| physics matrix generators | one structure kind |
+| argument writers (matrix, text, number, unit, angle) | slot kinds in signatures |
+| `\qty` siunitx/physics test | `Forms`, siunitx first (its number slot rejects a non-number) |
+| `Registry.functions` | `Structure` entries |
+| `Registry.symbols`, `TEXT_SYMBOLS` | `Symbol` entries (mode Text for text symbols) |
+| `unicode.rs`, `delimiters.rs`, first-symbol-of-a-code-point rule | index built from `Symbol.char`; delimiter = class Open/Close/Delimiter |
+| `Registry.environments` | `Environment` entries |
+| `DEFAULT_MACROS` | `Defined` entries (texvc, mathtools colons, braket, amsmath, own) |
+| physics matrix wrappers (parser const, environments.rs, two macro tables, reader) | the 16 physics entries |
+| no stored source for `\llap \rlap \class \cssId \htmlData` | property of the lap and annotation kinds |
+| `scan_macro` skip list | gone (one entry per name) |
+| `[t|b|c]` of `aligned gathered alignedat` | slot kind `o:position` |
+| `tabular` text cells; `cases*` text column; `MULTILINE` | `Environment` fields |
+| table rules, cell wrappers | table-rule and cell-wrapper kinds with their signatures |
+| `\placeholder`, `\setlength`/`\def` array lengths, `\newcommand` kin | own and latex entries of the placeholder, length-setting and macro-definition kinds |
+| `\kernelmacroarg` | own entry, slot kind |
+| `defined_serialize` | `latex` of the physics matrix entries and `\substack` |
+| serializer: alphabets, sizes, `\textcolor`, `\bm` (and the layout's copy in `alphabet_command`) | index from the alphabet, size and colour entries |
+| layout `command_atom`: math styles, `\overline \underline`, 8 class commands, `\not`, `\operatorname`, 8 annotations, `\rule`, `\label \notag \nonumber`, `\tag`, `\intertext`, dots, `\mbox`, primes | their kinds |
+| layout `macro_`: `\pmod \pod \mod`, `\sideset`, `\vcentcolon`, `\substack`, `\mathbbm` | modulo, sideset, math class, substack, alphabet kinds |
+| `layout/packages.rs` (`\overbracket` ... `\tensor`, mhchem arrows) | their kinds |
+| `over_arrow`, `ext_arrow`, `ext_harpoons`, `smart_dots`, `Roles::alphabet`, matrix delimiters | parameters in the entries |
+| `RIGHT_DELIM_TOKENS` | a flag on those entries (amsmath's list) |
+| stmaryrd, upgreek tables | `Symbol` entries; recorded once the preamble loads these packages |
+| exam-zh signs, rare integrals, bbm letters (outline data) | `Symbol` entries whose recording is the outline set; negation via the negation kind |
+| newtxmath `\not=` -> `\ne`, `<`, `>` | recorded with the ntx profile |
+| `\|` = `\Vert` in `meaning()` | alias |
+| `knows_command` (32 cm / 62 ntx recorded-only names) | explicit `Recorded` or `Symbol` entries |
+| MathJax macros and rewrite passes | `mathml` (phase 2); until then generated from the table |
+| catalogue rows | `editor`; until the editor reads the table, the catalogue file is generated from it |
+| command frequencies | stay measured data keyed by name |
+
+## 4. Migration
+
+Each step keeps `tests/oracle.rs` and `tests/pictures.rs` green; a step may be split by package file.
+
+| Step | Change | Tests |
+|---|---|---|
+| 0 | Baselines, no engine change: add `tests/latex_path.rs` (known differences today: 18 cm, 24 ntx). Store the 2,264 extra pictures (now compared with the TypeScript from `target/`) as `svg-extra-cm.jsonl` and `svg-extra-ntx.jsonl`, written by the Rust engine, which the TypeScript comparison proves identical. | new product truth |
+| 1 | `commands/` with the schema; symbols and environments become entries; the registry reads them. | `parse.rs` proves no tree changed |
+| 2 | Functions become `Structure` entries; the 153 definitions become kinds. | same |
+| 3 | Default macros and package commands become entries; `PACKAGE_COMMANDS`, the reader's `read()`, the writers and the parser's name checks read entries. | same |
+| 4 | Layout dispatch by kind; layout tables move into entries; recorded-only names get entries; `knows_command` goes. | pictures, `latex_path` |
+| 5 | Retire the port proofs that cannot follow deliberate change: `parse.rs`, the TypeScript extra-pictures test, `tools/typeset-compare/parse*` and `pictures-extra.ts`. | stored extra pictures take over |
+| 6 | Remove `expand/`: its rewrites become `Defined` entries laid out from their body. `expand.rs` and `tools/typeset-compare/expand.ts` go with it (replaced functionality). Trees change here on purpose (a macro atom instead of rewritten text). | pictures unchanged; any change is shown to the owner first |
+| 7 | Entries that follow LaTeX instead of the old rewrite, one owner decision each (section 6). | changed pictures shown as differences, re-stored only when approved; `latex_path` known differences shrink |
+| 8 | Physics, braket.sty and bbm readers become signatures and bodies. | stored extra pictures |
+| 9 | `tools/latex-record`; first it must reproduce existing cases and data exactly. Then the new commands; the MathJax macros and the catalogue file are generated from the table until phase 2 and the editor read it. | per-entry checks |
+
+Done: step 0. `tests/latex_path.rs` draws every case's source through `render::layout_formula` (new: the picture
+path up to shipout, split out of `render_engine_svg` without change) and compares box, glyphs and rules as
+`oracle.rs` does: 428 of 446 (cm) and 468 of 492 (ntx) match, as measured above. The 18 and 24 differences are listed
+in `testing/corpus/tex-layout/latex-path-known-differences-cm.json` and `-ntx.json` (`file`, `source`, `reason`;
+reason "today: <first problem>", the rewrite named for `\sideset`, `\pod`, `\substack`);
+`TYPESET_LATEX_PATH_WRITE=1` writes them anew. The extra pictures are stored as `svg-extra-cm.jsonl` and
+`svg-extra-ntx.jsonl` (1,132 lines each, 2,264 in all; 20 formula/style pairs occur twice, as in the TypeScript dump):
+`source`, `style`, then the picture or `error`, the options fixed as for the other stored pictures (16 px, black, id
+prefix `f`, system Chinese font). They were written by the Rust engine (`TYPESET_PICTURES_STORE=1 cargo test
+--test pictures`) and are byte for byte the TypeScript dump without its `letter` field; `pictures.rs` checks them.
+
+Done: step 1. `src/commands/`: `mod.rs` (schema, table order, table tests), `args.rs` (signatures, so far `m` and
+`o` with a slot kind), `kinds.rs` (`Environment`, `Rows`), and `latex`, `amsmath`, `amssymb`, `mathtools`,
+`stmaryrd`, `upgreek`, `unicode_math`, `texvc`, `input`. 700 symbol entries (646 math, 36 text, 18 both) and 47
+environments; the registry builds its symbol, text-symbol and environment maps and the index of typed characters
+from them. `parse/commands/symbols.rs` is now `spacing.rs` (only the spacing functions); `TEXT_SYMBOLS`, the
+symbol and environment registrations and the stmaryrd and upgreek lists of `kernel_commands.rs` are gone. Proof:
+`parse.rs` 1,604 of 1,604 (strict), all other tests unchanged, and a one-off dump of the registry before and after
+(664 symbols, the LaTeX of every code point below U+30000 in math and text, 55,770 parse trees with their LaTeX of
+every symbol, character and environment in several forms): identical. Deviations from section 2:
+
+- `What::Character(Symbol)` beside `What::Symbol(Symbol)`: characters (`+`, `(`, `A`, text `''`) are their own
+  namespace, as `\/` and `/`, `\|` and `|`, `\~` and `~` differ. A name is unique per kind and mode; `'` and `-`
+  are a math and a text character with different code points.
+- `Symbol` has two more fields: `ams` (drawn from the AMS fonts in the editor; part of the parse tree) and
+  `preferred`. Built in package order, the first-symbol-of-a-code-point rule would read typed U+2248, U+223C,
+  U+2322, U+2323, U+22A8, U+221D and U+2907 as `\approx`, `\sim`, ... instead of `\thickapprox`, `\thicksim`,
+  ... (the editor registered amssymb first), so those entries (and `\lparen`, `\rparen`) say `preferred`.
+- No aliases yet: `\le`/`\leq`, `\to`/`\rightarrow` ... are separate entries. Names[0] decides the recorded data,
+  so grouping them can change pictures; it belongs to step 4.
+- `What` has only the variants implemented (`Symbol`, `Character`, `Environment`); `Defined`, `Forms`,
+  `Structure`, `Recorded` come with their steps. `mathml`, `word`, `editor` are empty placeholder types.
+- The package of a symbol is a first attribution (the editor's "ams" variant, then lists); spellings no package
+  defines are in `input`. `unicode.rs` `UNICODE_TO_LATEX` still comes first in the typed-character index (it also
+  maps characters to non-symbols such as `\frac{1}{4}`).
+- `Environment`: `rows` (`One`, `Equation`, `Multline`, `Split`, `Gather`, `Align`, `Eqnarray`, `Matrix`, `Cases`,
+  `Subarray`, `Array`), `cells` (text for `tabular`), `root_only`, `display_lines`. The written-back arguments come
+  from the signature (`string` and `position` slots), the position argument is the slot kind `o:position`. The
+  parser and `atoms/array.rs` read cell mode, text column, display lines and column specification from the entry;
+  the only environment name left in `parse/` is `lines` (the rows of `\displaylines`, a function). The layout still
+  dispatches on environment names (`layout/arrays.rs`, step 4).
+
+`svg_cases.rs` (SVG writer against the TypeScript) and `mhchem.rs` (mhchem text against the TypeScript) know no
+command; they stay until `ui/kernel` is removed.
+
+Why parse trees and expansions are retired, not re-baselined: their reference is the TypeScript engine, which will
+not follow. The stored pictures and the LaTeX cases are TexType's truth.
+
+## 5. Sketches
+
+`\nequiv`, `\notequiv`:
+
+```rust
+Command { names: &["nequiv", "notequiv"], package: Newtx, mode: Math, args: "",
+    what: Symbol { class: Rel, char: Some('≢'), fallback: Some(r"\not\equiv") },
+    replaces: None, latex: AsWritten, mathml: None, word: None,
+    editor: &[Editor::relation("不恒等于", "Not equivalent", r"a\nequiv b")],
+    samples: &[r"a\nequiv b", r"a\notequiv b"] }
+```
+
+In ntx the recorded meaning of `\nequiv` (`\mathchar"362E`) draws newtxmath's glyph, for both names. In cm no
+package of the preamble defines it, so it is `\not\equiv` as LaTeX draws that. Today `\nequiv` draws only in ntx
+(recorded-only) and `\notequiv` nowhere.
+
+Physics derivatives (a sketch; bodies follow `physics.sty`):
+
+```rust
+// \derivative{s o m g d()}: \fractype is \frac, or \flatfrac when starred
+defined(&["derivative", "dv"], Physics, "s o m g d()", r"\IfBooleanTF{#1}{\flatfrac}{\frac}
+    {\mathrm{d}\IfValueT{#2}{^{#2}}\IfValueT{#4}{ #3}}
+    {\mathrm{d}\IfNoValueTF{#4}{#3}{#4}\IfValueT{#2}{^{#2}}}\IfNoValueT{#4}{\IfValueT{#5}{\left(#5\right)}}"),
+// \partialderivative{s o m g g d()}: two variables give \partial^2 #3 over \partial #4 \partial #5
+defined(&["partialderivative", "pderivative", "pdv"], Physics, "s o m g g d()", r"..."),
+defined(&["functionalderivative", "fderivative", "fdv"], Physics, "s o m g d()", r"..."),
+defined(&["differential", "dd"], Physics, "o g d()", r"..."),
+defined(&["variation", "var"], Physics, "o g d()", r"..."),
+```
+
+The optional order, the one-argument operator form (`\dv{x}`), the mixed partial (`\pdv{f}{x}{y}`) and the
+argument in parentheses are signature letters, not code. The reader already follows these rules; step 8 moves them
+into the bodies. One difference to settle: `physics.sty` also reads `(...)` after the two-group form and drops it;
+the port does not read it.
+
+Derivative package (`derivative.sty` 1.4: `\DeclareDerivative{\odv}{\mathrm{d}}`, signature `s o m t/ t! m
+e{_^}`):
+
+```rust
+structure(&["odv"], Derivative, "s o m t/ t! m e{_^}", Structure::Derivative { d: r"\mathrm{d}", rules: Ordinary }),
+structure(&["mdv"], Derivative, "s o m t/ t! m e{_^}", Structure::Derivative { d: r"\mathrm{D}", rules: Ordinary }),
+structure(&["adv"], Derivative, "s o m t/ t! m e{_^}", Structure::Derivative { d: r"\Delta", rules: Ordinary }),
+structure(&["jdv"], Derivative, "s o m t/ t! m e{_^}", Structure::Derivative { d: r"\partial", rules: Jacobian }),
+structure(&["pdv"], Derivative, ..., Structure::Derivative { d: r"\partial", rules: Partial }) // see 6.1
+structure(&["odif"], Derivative, "o m", Structure::Differential { d: r"\mathrm{d}" }), // \mdif \pdif \fdif \adif \jdif alike
+```
+
+The derivative kind does the argument work `derivative.sty` does: the variable list split at commas, the order in
+`[..]` per variable, the total order summed, `*` (function after the fraction), `/` (slash), `!` (compact), `_`/`^`
+(evaluation). Its result is LaTeX, laid out as an expansion. `\derivset` options are not read; the package defaults
+apply.
+
+## 6. Decisions for the owner
+
+Decided 2026-12-02 (docs/DECISIONS.md): 1 and 2: physics only, the derivative package is not followed (no
+conflicts; `\odif` unchanged; the derivative sketches in section 5 are dropped); 3 as written (`latex: AsWritten`); 4 LaTeX for
+every name, each changed picture shown first; 6 yes; 7 Rust source. 5 stays as proposed: the preamble of the
+packages TexType already follows (physics included), and a package is added when its commands are asked for and it
+conflicts with none.
+
+1. `\pdv` (and `\fdv`): physics reads `s o m g g d()` (third group = mixed partial, one group = operator, `*` =
+   slash fraction); derivative reads `s o m t/ t! m e{_^}` (comma list of variables, two groups always, `*` =
+   function after the fraction). Options: (a) physics, as today, and derivative's other commands added; (b)
+   derivative, existing physics formulas change; (c) tell them apart by form like `\qty`, where `*` must take one
+   meaning. A document cannot load both packages, so this also decides what TexType's LaTeX assumes.
+2. `\odif`: today an own macro for upright d without argument; derivative's `\odif{x}` takes the variable.
+3. `\nequiv` in Computer Modern drawn as `\not\equiv`? And does copied LaTeX keep `\nequiv`/`\notequiv` as typed
+   (a document needs newtxmath or a definition) or write `\not\equiv`? The same question for every package command
+   (`latex: AsWritten | Canonical`).
+4. Old rewrite or LaTeX, name by name (step 7): `\sideset`, `\pod`, `\substack` (14 stored pictures, both profiles,
+   differ from LaTeX today because of the rewrite; how close they come to LaTeX without it is still to measure); `\dots \dotsb \dotsc \dotsi \dotsm \dotso` (always `\ldots` / `\cdots` today, amsmath chooses by the next
+   token); `\bf \rm \it \sf \tt \cal` (one argument today, `\bf x y` bolds only x; in LaTeX a switch to the group's
+   end); `\bold` (pictures bold italic, Word bold); `\pmb`; `\nicefrac` (pick one definition); `\sslash`
+   (`\mathbin{⫽}` or stmaryrd's glyph).
+5. The reference preambles for recording: confirm the packages (today implied: amsmath, amssymb, mathtools,
+   mathrsfs, bm, xcolor, stmaryrd, upgreek, esint, cancel; newtxmath for ntx). Physics and derivative clash, so
+   their samples need separate preambles.
+6. Retire `parse.rs` and `expand.rs` and store the 2,264 extra pictures as new expected results (step 0, step 5).
+7. Entries as Rust source (no new dependency, checked by the compiler) or as data files read at build time (TOML
+   needs a new dependency).
+
+## 7. Open questions and risks
+
+- Step 6 can change pictures at the edges: arguments are read by the parser instead of the rewrite's scanner, a
+  macro atom keeps its own boundaries, and a recorded list must not take over from the body. The stored pictures
+  (998 + 2,264) catch it; every change goes to the owner.
+- Step 2 is the largest: 153 definitions merged into about 50 kinds. It must finish while `parse.rs` still proves
+  that no tree changed.
+- The live editor keeps the TypeScript registry until the GPUI editor reads the table. Names changed in step 7, and
+  new commands, look different there (new commands show as text) until then. For the rewritten names the editor and
+  the picture already differ today.
+- Until phase 2 a new command reaches Word and MathType only through the generated MathJax macros (step 9); the
+  generator of today's parity list is not in the repository and is replaced, not run.
+- `tools/latex-record` must be written from scratch (the recording tools were Python and stayed outside). TeX Live
+  2025 may record different numbers than the data was made with, so it records only new names, after it has
+  reproduced existing cases exactly.
+- The app's custom symbols are still a text rewrite in front of the parser (`render::set_custom_symbols`). They are
+  user data; they could become run-time entries like user macros. Not part of this plan.
+- `\boxed`, `\colorbox`, `\fcolorbox`, `\hline` in `array` and `\hat{\hat{x}}` differ from LaTeX on the whole path
+  for reasons other than commands; they stay known differences of `latex_path.rs`.

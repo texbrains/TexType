@@ -3,8 +3,10 @@
 //! scanTableMark, scanPositionArgument, scanEnvironment).
 
 use super::Parser;
+use crate::commands::Mode;
 use crate::parse::atom::{AtomId, AtomKind};
 use crate::parse::atoms::{new_table_mark, CellWrapper};
+use crate::parse::commands::environments::create;
 use crate::parse::js::{parse_int, trim};
 use crate::parse::registry::{registry, EnvironmentInput};
 use crate::parse::tokenizer::tokens_to_string;
@@ -285,7 +287,7 @@ impl Parser {
         };
         let mut args = Vec::new();
         for p in &def.params {
-            if p.is_optional && matches!(env_name.as_str(), "aligned" | "gathered" | "alignedat") {
+            if p.is_optional && p.kind == "position" {
                 // amsmath's position [t] / [b] / [c] only; another bracket is the formula's
                 args.push(self.scan_position_argument().map(Argument::String));
             } else if p.is_optional {
@@ -305,11 +307,7 @@ impl Parser {
             }
         }
         // a tabular's cells are text
-        let mode = if env_name == "tabular" {
-            Some(ParseMode::Text)
-        } else {
-            None
-        };
+        let mode = (def.env.cells == Mode::Text).then_some(ParseMode::Text);
         self.begin_context(mode, None, def.tabular, def.root_only);
         let mut array: Vec<Vec<Vec<AtomId>>> = Vec::new();
         let mut row_gaps: Vec<Dimension> = Vec::new();
@@ -348,11 +346,7 @@ impl Parser {
                     // a rule or a cell wrapper
                 } else {
                     // mathtools' cases* family: the second column is text
-                    let text = row.len() == 1
-                        && matches!(
-                            env_name.as_str(),
-                            "cases*" | "dcases*" | "rcases*" | "drcases*"
-                        );
+                    let text = row.len() == 1 && def.env.text_column();
                     if text {
                         self.begin_context(Some(ParseMode::Text), None, false, false);
                     }
@@ -383,6 +377,6 @@ impl Parser {
             args,
             max_matrix_cols,
         };
-        (def.create_atom)(self, input)
+        create(self, &def, input)
     }
 }

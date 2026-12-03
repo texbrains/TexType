@@ -1,6 +1,6 @@
-//! The command definitions, one file per definitions file of ui/kernel/src/kernel/latex-commands, registered in
+//! The function definitions, one file per definitions file of ui/kernel/src/kernel/latex-commands, registered in
 //! the order the TypeScript modules registered (latex-commands/definitions.ts): a later definition of a name
-//! replaces an earlier one, and the first symbol of a code point is its LaTeX.
+//! replaces an earlier one. Symbols and environments are entries of crate::commands.
 
 use super::registry::Registry;
 
@@ -15,9 +15,9 @@ pub mod kernel_packages_physics;
 pub mod kernel_siunitx;
 pub mod kernel_xparse;
 pub mod mhchem;
+pub mod spacing;
 pub mod styling;
 pub mod styling_layout;
-pub mod symbols;
 
 /// Register every definition.
 pub fn register_all(r: &mut Registry) {
@@ -28,7 +28,7 @@ pub fn register_all(r: &mut Registry) {
     functions::register(r);
     mhchem::register(r);
     styling::register(r);
-    symbols::register(r);
+    spacing::register(r);
     kernel_commands::register(r);
     kernel_packages::register(r);
 }
