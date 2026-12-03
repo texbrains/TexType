@@ -68,6 +68,8 @@ interface Props {
   draftError?: string;
   /** An image pasted into a row, with the target its recognized LaTeX goes to (see insertLatexAt). */
   onPasteImage?: (file: File, target: MathEditorInsertionTarget) => void;
+  /** A right-click on a row's formula, at a window point. */
+  onContextMenu?: (clientX: number, clientY: number) => void;
 }
 
 /** The formula rows editor: one FormulaField per row, edits and selections across rows, undo/redo steps. */
@@ -83,6 +85,7 @@ export const MathEditor = forwardRef<MathEditorHandle, Props>(
       onPreviewActivate,
       draftError,
       onPasteImage,
+      onContextMenu,
     },
     ref,
   ) {
@@ -430,6 +433,7 @@ export const MathEditor = forwardRef<MathEditorHandle, Props>(
                       }
                       onVerticalExit={structure.moveToAdjacentLine}
                       onPasteImage={onPasteImage}
+                      onContextMenu={previewOnly ? undefined : onContextMenu}
                       onPasteLatexLines={edits.pasteLatexLines}
                       selectionDrag={drag.rowSelectionDrag}
                     />

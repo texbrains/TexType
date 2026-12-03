@@ -51,6 +51,12 @@ the background service the add-ins talk to.
 | D2 | A change is made in the part that owns the behaviour. Changes must not pile up as patches on top of other parts. |
 | D3 | Simple and easy to use comes first. Nothing is added merely so that both earlier projects are represented. |
 
+## E. Windows
+
+| No. | Requirement |
+|---|---|
+| E1 | Every module of a window (the editor window now, the main window later) can be moved to any edge of the window, removed and brought back. Editing the layout takes one button. (Owner, 2026-11-29 and 2026-12-02.) |
+
 ## How the structure answers each requirement
 
 | Requirement | Answer in this repository |
@@ -71,4 +77,5 @@ the background service the add-ins talk to.
 | A10 | `ui/` is the interface inside the desktop app's windows; nothing is built for a browser or a server. |
 | A11, A12 | `docs/FORMULA-FORMAT.md`: the record, the OLE object, picture formulas, and the single `convert` request served by `core/convert`. |
 | D1, D2 | The rules in `docs/ARCHITECTURE.md`, enforced by `tools/check-structure.mjs`. |
+| E1 | `ui/editor/src/layout` is the one module layer: every control of a window is a module in it, and its rules are tested in `ui/editor/test`. The layout is kept in `core/settings` (`layouts`). |
 | D3 | Rule S11 and the short part list: 5 core parts, 3 interface packages, one path between add-ins and app, the Windows add-in in the shape of the existing mature one. Features only one earlier project had are open questions in `DECISIONS.md`, not parts. |

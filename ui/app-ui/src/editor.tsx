@@ -20,6 +20,10 @@ const bridge: EditorBridge = {
   },
   onOpen: (handler) => void tauri.event.listen("editor-open", handler),
   onCloseRequested: (handler) => void tauri.event.listen("editor-close-requested", handler),
+  readLayout: () => tauri.core.invoke("layout_read", { window: "editor" }),
+  writeLayout: async (layout) => {
+    await tauri.core.invoke("layout_write", { window: "editor", layout });
+  },
 };
 
 const root = document.getElementById("editor");

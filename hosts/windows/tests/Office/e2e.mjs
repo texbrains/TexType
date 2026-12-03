@@ -207,7 +207,10 @@ async function edge() {
 async function source() {
   log(await word("caret", { Where: "end" }));
   await openEditor("行内公式");
-  check(await page.button("/LaTeX/"), "opened the LaTeX source");
+  check(
+    await page.eval("(() => { const b = document.querySelector('[data-source-toggle]'); b?.click(); return Boolean(b); })()"),
+    "opened the LaTeX source",
+  );
   await sleep(600);
   await page.eval("document.querySelector('[data-source-editor] .cm-content').focus()");
   await page.type("\\alpha+\\fr");

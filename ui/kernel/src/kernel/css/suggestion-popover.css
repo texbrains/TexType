@@ -1,17 +1,19 @@
-/* The command candidates (TexType): one row per candidate, its number and command on a band at the left and a
-   drawing of what it inserts at the right. The colours are the page's tokens (the editor's styles/tokens.css); the
-   fallbacks are the light theme. The kernel sets the list's height (--kernel-suggestion-max-height) and position. */
+/* The command candidates (TexType): a box (the editor's box roles: paper, an ink frame with a heavier top rule,
+   square, a hard grey offset shadow) holding the candidates side by side in cells of one size: the number in the
+   corner, the drawing in a fixed area, the command under it on up to two lines. Hairlines between the cells; the
+   current one stands between brackets (the editor's chosen mark) with its number and command in ink; ← and → move
+   along them. The roles come from the editor's styles/tokens.css; the fallbacks are its light palette. The kernel
+   sets the position. */
 #mathlive-suggestion-popover {
   position: fixed;
   z-index: 1200;
   display: none;
-  min-width: 250px;
-  max-width: min(380px, calc(100vw - 24px));
-  border: 1px solid var(--border-strong, #b9c1cb);
-  border-radius: 10px;
-  color: var(--text, #1d232b);
+  max-width: min(780px, calc(100vw - 24px));
+  border: 1px solid var(--box-frame, #37352f);
+  border-top-width: var(--box-rule, 2px);
+  color: var(--text, #37352f);
   background: var(--surface, #ffffff);
-  box-shadow: var(--shadow-menu, 0 7px 20px rgba(24, 31, 40, 0.13), 0 1px 3px rgba(24, 31, 40, 0.08));
+  box-shadow: var(--box-shadow, 3px 3px 0 rgba(55, 53, 47, 0.13));
   font: 13px / 1.45 var(--font-ui, system-ui, sans-serif);
 }
 
@@ -19,94 +21,105 @@
   display: flex;
 }
 
-/* the tip pointing at the caret, below or above the list */
-#mathlive-suggestion-popover.top-tip::after,
-#mathlive-suggestion-popover.bottom-tip::after {
-  content: '';
-  position: absolute;
-  left: calc(50% - 15px);
-  border: 15px solid transparent;
-}
-
-#mathlive-suggestion-popover.top-tip::after {
-  top: -30px;
-  border-bottom-color: var(--surface, #ffffff);
-}
-
-#mathlive-suggestion-popover.bottom-tip::after {
-  bottom: -30px;
-  border-top-color: var(--surface, #ffffff);
-}
-
 #mathlive-suggestion-popover ul {
   display: flex;
   flex: 1;
-  flex-direction: column;
-  row-gap: 1px;
-  max-height: var(--kernel-suggestion-max-height, 320px);
+  flex-direction: row;
   margin: 0;
   padding: 0;
-  border-radius: inherit;
   list-style: none;
-  overflow-y: auto;
+  overflow: auto hidden;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 #mathlive-suggestion-popover li {
+  position: relative;
   display: grid;
-  grid-template-columns: 28px 168px minmax(120px, 1fr);
+  flex: none;
+  grid-template-rows: 50px 28px;
+  justify-items: center;
   align-items: center;
-  background: linear-gradient(
-    to right,
-    var(--candidate-band, #e2edf5) 0 196px,
-    var(--candidate-picture, #ffffff) 196px
-  );
+  width: 92px;
+  padding: 12px 6px 6px;
+  border-right: 1px solid var(--line, #e9e9e7);
   cursor: pointer;
 }
 
-#mathlive-suggestion-popover li:hover {
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--candidate-band, #e2edf5) 55%, var(--candidate-band-current, #c9dfef)) 0 196px,
-    var(--candidate-picture, #ffffff) 196px
-  );
+#mathlive-suggestion-popover li:last-child {
+  border-right: 0;
 }
 
-#mathlive-suggestion-popover li.ML__popover__current {
-  background: linear-gradient(
-    to right,
-    var(--candidate-band-current, #c9dfef) 0 196px,
-    var(--candidate-picture-current, #eef4f8) 196px
-  );
+#mathlive-suggestion-popover li:hover {
+  background-image: var(--state-hover);
+  background-size: var(--state-hover-size, 4px 4px);
+}
+
+/* the current candidate: between brackets, as the chosen tab is */
+#mathlive-suggestion-popover li.ML__popover__current::before,
+#mathlive-suggestion-popover li.ML__popover__current::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 5px;
+  border: var(--mark-width, 1.5px) solid var(--mark, #9f9e9a);
+}
+
+#mathlive-suggestion-popover li.ML__popover__current::before {
+  left: 3px;
+  border-right: 0;
+}
+
+#mathlive-suggestion-popover li.ML__popover__current::after {
+  right: 3px;
+  border-left: 0;
 }
 
 .ML__popover__index {
-  justify-self: center;
-  color: var(--accent, #1f638e);
-  font-weight: 600;
-  font-size: 12px;
+  position: absolute;
+  top: 4px;
+  left: 10px;
+  color: var(--text-muted, #787774);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
-.ML__popover__latex {
-  padding-right: 10px;
-  overflow: hidden;
-  font: 12px / 1.45 'IBM Plex Mono', 'Source Code Pro', Consolas, 'Roboto Mono', Menlo, 'DejaVu Sans Mono', monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/* the drawing: centred in a fixed area, cut off rather than stretching the cell */
 .ML__popover__command {
   display: flex;
+  grid-row: 1;
   align-items: center;
   justify-content: center;
-  min-height: 46px;
-  padding: 4px 10px;
-  font-size: 1.3rem;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-size: 1.15rem;
+}
+
+/* the command: on up to two lines, broken anywhere */
+.ML__popover__latex {
+  display: -webkit-box;
+  grid-row: 2;
+  width: 100%;
+  overflow: hidden;
+  color: var(--text-muted, #787774);
+  font: 10.5px / 1.3 var(--font-code, Consolas, Menlo, monospace);
+  text-align: center;
+  word-break: break-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+li.ML__popover__current .ML__popover__index,
+li.ML__popover__current .ML__popover__latex {
+  color: var(--text, #37352f);
+  font-weight: 600;
 }
 
 /* in place of a drawing for a command that draws nothing by itself */
 .ML__popover__none {
-  color: var(--text-faint, #687483);
+  color: var(--text-muted, #787774);
   font-size: 12px;
 }

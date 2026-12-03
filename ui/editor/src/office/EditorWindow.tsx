@@ -1,9 +1,10 @@
 // The editor window an add-in opens for one formula: the editor inside Office's frame (size, undo and redo, cancel,
 // insert). It talks to the app only through its bridge: it reads the formula when the app opens one and answers
 // with the inserted LaTeX or a cancel.
-import { useEffect, useRef, useState } from "react";
-import { Redo2, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorWorkspace } from "../workspace/EditorWorkspace";
+import type { LayoutModule, LayoutStore, Orientation } from "../layout/ModuleLayout";
+import type { ModuleSpec } from "../layout/layoutRules";
 import type { MathEditorHandle } from "../editor/MathEditor";
 import { useDocumentSession, useHistoryManager, useHistorySnapshot } from "../history/EditorSession";
 import { useEditorStore } from "../stores/editorStore";
@@ -13,9 +14,19 @@ import { onApplyShortcut } from "./applyShortcut";
 import { insertFailure } from "./messages";
 import type { EditorBridge, EditorInput } from "./bridge";
 import { Button } from "../controls/Button";
+import { Box } from "../controls/Box";
+import { CaretDownIcon, CheckIcon, CloseIcon, RedoIcon, UndoIcon } from "../controls/icons";
 import styles from "./EditorWindow.module.css";
 
 const TOAST_MS = 4000;
+
+// The window's own modules and their default places: the size first on the bottom edge (after the layout button), undo
+// / redo then Cancel and Insert at its end. Insert cannot be removed.
+const SPECS = {
+  size: { id: "size", kind: "tool", removable: true, place: { edge: "bottom", half: "start", order: 10 } },
+  history: { id: "history", kind: "tool", removable: true, place: { edge: "bottom", half: "end", order: 10 } },
+  actions: { id: "actions", kind: "tool", removable: false, place: { edge: "bottom", half: "end", order: 20 } },
+} satisfies Record<string, ModuleSpec>;
 
 /** The rows as the LaTeX the app converts: one non-empty row per line. */
 function latexOf(lines: readonly FormulaLine[]): string {
@@ -35,6 +46,8 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
   const [formulaNumber, setFormulaNumber] = useState(0);
   const [fontSizePt, setFontSizePt] = useState(12);
   const [toast, setToast] = useState("");
+  // an insert the app is converting (the insert button's bar fills meanwhile)
+  const [inserting, setInserting] = useState(false);
   // what the formula was when opened, to tell whether the user changed it
   const opened = useRef("");
   const finishing = useRef(false);
@@ -55,6 +68,7 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
     const size = wordFontSize(next.fontSizePt);
     opened.current = `${size}\n${latexOf(lines)}`;
     finishing.current = false;
+    setInserting(false);
     setFontSizePt(size);
     setInput(next);
     setFormulaNumber((number) => number + 1);
@@ -69,6 +83,7 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
       return;
     }
     finishing.current = true;
+    setInserting(true);
     try {
       await bridge.done({ kind: "inserted", latex, fontSizePt });
     } catch (reason) {
@@ -76,6 +91,7 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
       finishing.current = false;
       setToast(insertFailure(String(reason), isEn));
     }
+    setInserting(false);
   };
 
   const cancel = async () => {
@@ -111,9 +127,30 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const sizeControl = (
-    <label className={styles.size} title={isEn ? "Formula font size" : "公式字号"}>
-      <span>{isEn ? "Size" : "字号"}</span>
+  const layoutStore = useMemo<LayoutStore>(
+    () => ({ read: () => bridge.readLayout(), write: (layout) => bridge.writeLayout(layout) }),
+    [bridge],
+  );
+
+  // a word and the size over a hairline, with a pointer; in a column only the size's short name (小二, 10.5). The
+  // list itself is the system's, invisible over it.
+  const sizeName = CHINESE_FONT_SIZES.find((size) => size.pt === fontSizePt)?.name;
+  const points = `${fontSizePt} ${isEn ? "pt" : "磅"}`;
+  const sizeControl = (orientation: Orientation) => (
+    <label className={styles.size} data-orientation={orientation} title={isEn ? "Formula font size" : "公式字号"}>
+      {orientation === "horizontal" ? (
+        <>
+          <span className={styles.sizeWord}>{isEn ? "Size" : "字号"}</span>
+          <span className={styles.sizeValue} aria-hidden="true">
+            {sizeName ? `${sizeName}（${points}）` : points}
+          </span>
+          <CaretDownIcon small />
+        </>
+      ) : (
+        <span className={styles.sizeValue} aria-hidden="true">
+          {sizeName ?? fontSizePt}
+        </span>
+      )}
       <select
         className={styles.sizeSelect}
         value={fontSizePt}
@@ -138,54 +175,79 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
     </label>
   );
 
-  const actions = (
+  const undoRedo = (
     <>
       <Button
-        kind="framed"
+        kind="icon"
         aria-label={isEn ? "Undo" : "撤销"}
         title={isEn ? "Undo (Ctrl+Z)" : "撤销（Ctrl+Z）"}
         onClick={() => history.requestUndo()}
         disabled={!historyState.canUndo || historyState.isReplaying}
       >
-        <Undo2 size={16} strokeWidth={2} />
+        <UndoIcon />
       </Button>
       <Button
-        kind="framed"
+        kind="icon"
         aria-label={isEn ? "Redo" : "重做"}
         title={isEn ? "Redo (Ctrl+Y)" : "重做（Ctrl+Y）"}
         onClick={() => history.requestRedo()}
         disabled={!historyState.canRedo || historyState.isReplaying}
       >
-        <Redo2 size={16} strokeWidth={2} />
-      </Button>
-      <span className={styles.divider} aria-hidden="true" />
-      <Button kind="secondary" onClick={() => void cancel()}>
-        {isEn ? "Cancel" : "取消"}
-      </Button>
-      <Button
-        kind="primary"
-        onClick={() => void insert()}
-        aria-keyshortcuts="Control+S"
-        title={isEn ? "Insert and close (Ctrl+S)" : "插入并关闭（Ctrl+S）"}
-      >
-        {input?.latex ? (isEn ? "Update" : "更新公式") : isEn ? "Insert" : "完成并插入"}
+        <RedoIcon />
       </Button>
     </>
   );
 
+  // in a column: icons, named by their tooltips
+  const insertName = input?.latex ? (isEn ? "Update" : "更新公式") : isEn ? "Insert" : "完成并插入";
+  const actions = (orientation: Orientation) => {
+    const compact = orientation === "vertical";
+    const cancelName = isEn ? "Cancel" : "取消";
+    return (
+      <>
+        <Button
+          kind="secondary"
+          compact={compact}
+          aria-label={compact ? cancelName : undefined}
+          title={compact ? cancelName : undefined}
+          onClick={() => void cancel()}
+        >
+          {compact ? <CloseIcon /> : cancelName}
+        </Button>
+        <Button
+          kind="primary"
+          compact={compact}
+          busy={inserting}
+          aria-label={compact ? insertName : undefined}
+          onClick={() => void insert()}
+          aria-keyshortcuts="Control+S"
+          title={compact ? `${insertName}${isEn ? " (Ctrl+S)" : "（Ctrl+S）"}` : isEn ? "Insert and close (Ctrl+S)" : "插入并关闭（Ctrl+S）"}
+        >
+          {compact ? <CheckIcon /> : insertName}
+        </Button>
+      </>
+    );
+  };
+
+  const windowModules: LayoutModule[] = [
+    { spec: SPECS.size, label: isEn ? "Size" : "字号", render: sizeControl },
+    { spec: SPECS.history, label: isEn ? "Undo and redo" : "撤销与重做", render: () => undoRedo },
+    { spec: SPECS.actions, label: isEn ? "Cancel and insert" : "取消与插入", render: actions },
+  ];
+
   return (
     <>
       <EditorWorkspace
-        officeHeaderLeadingControls={sizeControl}
-        officeHeaderTrailingActions={actions}
+        windowModules={windowModules}
+        layoutStore={layoutStore}
         editorRef={editorRef}
         editorInstanceKey={String(formulaNumber)}
         onReplaceDocument={replaceDocumentWithHistory}
       />
       {toast && (
-        <div className={styles.toast} role="status">
-          {toast}
-        </div>
+        <Box role="status" style={{ left: "50%", bottom: 42, transform: "translateX(-50%)" }}>
+          <span className={styles.toast}>{toast}</span>
+        </Box>
       )}
     </>
   );

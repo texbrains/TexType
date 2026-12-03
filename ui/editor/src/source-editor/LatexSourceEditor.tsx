@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Annotation, EditorState, Transaction } from "@codemirror/state";
 import {
-  foldGutter,
   foldKeymap,
   HighlightStyle,
   syntaxHighlighting,
@@ -23,7 +22,8 @@ import {
   indentWithTab,
 } from "@codemirror/commands";
 import { latex as latexLanguageSupport } from "codemirror-lang-latex";
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { Button } from "../controls/Button";
+import { ResetIcon } from "../controls/icons";
 import { useEditorStore } from "../stores/editorStore";
 import type { LatexSourceDraftResult } from "../clipboard/latexSourceParse";
 import { toPortableBoldLatex } from "../clipboard/portableBoldLatex";
@@ -35,6 +35,8 @@ import {
 } from "./latexSourceCompletion";
 import styles from "./LatexSourceEditor.module.css";
 
+// The code in shades of the ink only, as everything else in the window: commands strongest, then names and numbers,
+// then operators and brackets, comments faintest, told apart by lightness and weight instead of hues.
 const kernelLatexHighlightStyle = HighlightStyle.define([
   {
     tag: [
@@ -49,7 +51,7 @@ const kernelLatexHighlightStyle = HighlightStyle.define([
   {
     tag: [tags.className, tags.typeName, tags.namespace],
     color: "var(--syntax-function)",
-    fontWeight: "650",
+    fontWeight: "600",
   },
   {
     tag: [tags.strong, tags.emphasis, tags.monospace],
@@ -65,8 +67,14 @@ const kernelLatexHighlightStyle = HighlightStyle.define([
   { tag: [tags.string, tags.quote, tags.meta], color: "var(--syntax-string)" },
   { tag: tags.comment, color: "var(--syntax-comment)", fontStyle: "italic" },
   { tag: [tags.variableName, tags.content], color: "var(--syntax-variable)" },
-  { tag: tags.invalid, color: "var(--syntax-error)", textDecoration: "underline" },
+  {
+    tag: tags.invalid,
+    color: "var(--syntax-error)",
+    textDecoration: "underline wavy var(--error-mark)",
+    textUnderlineOffset: "3px",
+  },
 ]);
+
 
 const externalSourceSync = Annotation.define<boolean>();
 interface SourceDraftStatus {
@@ -156,70 +164,86 @@ export function LatexSourceEditor({
         scrollbarGutter: "stable",
       },
       ".cm-content": {
-        caretColor: "var(--accent)",
+        caretColor: "var(--text)",
         fontFamily: "var(--font-code)",
         fontSize: "var(--source-editor-font-size)",
-        lineHeight: "1.62",
-        padding: "10px 0 18px",
+        lineHeight: "var(--source-line-height)",
+        padding: "0 0 18px",
       },
+      // the code is ruled as the formula rows and the symbol grid are: a hairline under every line (a wrapped line
+      // is one row), drawn without taking room so CodeMirror's line heights stay its own
       ".cm-line": {
-        paddingInline: "4px 10px",
+        paddingInline: "8px 10px",
+        boxShadow: "var(--rule-below)",
       },
+      // the margin, a ruled column like the grid's cells: the line numbers in an icon-wide cell, small and faint in the
+      // code's figures (the caret's in ink); a hairline closes it off from the code
       ".cm-gutters": {
         backgroundColor: "transparent",
-        color: "var(--text-faint)",
+        color: "var(--syntax-faint)",
         border: "none",
+        borderRight: "1px solid var(--line)",
+        fontFamily: "var(--font-code)",
+        fontSize: "var(--text-size-small)",
+        fontVariantNumeric: "tabular-nums",
+        lineHeight: "var(--source-line-height)",
+      },
+      ".cm-gutterElement": {
+        boxShadow: "var(--rule-below)",
       },
       ".cm-lineNumbers .cm-gutterElement": {
-        minWidth: "32px",
-        paddingInline: "6px 7px",
+        boxSizing: "border-box",
+        width: "var(--icon-button-size)",
+        minWidth: "var(--icon-button-size)",
+        padding: "0 6px 0 0",
+        textAlign: "right",
       },
-      ".cm-foldGutter .cm-gutterElement": {
-        width: "18px",
-        paddingInline: "1px",
-        color: "var(--text-faint)",
-        cursor: "pointer",
-      },
-      ".cm-activeLineGutter": {
-        backgroundColor: "color-mix(in srgb, var(--accent-soft) 45%, transparent)",
+      // a folded stretch (the fold keys): a hairline frame around the dots, as a cell of the window
+      ".cm-foldPlaceholder": {
+        margin: "0 2px",
+        padding: "0 4px",
+        border: "1px solid var(--line)",
+        borderRadius: "0",
+        background: "transparent",
         color: "var(--text-muted)",
       },
+      ".cm-activeLineGutter": {
+        backgroundColor: "transparent",
+      },
+      ".cm-lineNumbers .cm-activeLineGutter": {
+        color: "var(--text)",
+        fontWeight: "600",
+      },
       ".cm-activeLine": {
-        backgroundColor: "color-mix(in srgb, var(--accent-soft) 32%, transparent)",
+        backgroundColor: "transparent",
       },
       ".cm-focused": { outline: "none" },
       ".cm-selectionBackground, ::selection": {
         backgroundColor:
-          "color-mix(in srgb, var(--accent) 22%, transparent) !important",
+          "var(--selection-background-color) !important",
       },
-      ".cm-matchingBracket": {
-        backgroundColor: "color-mix(in srgb, var(--syntax-bracket) 18%, transparent)",
-        outline: "1px solid color-mix(in srgb, var(--syntax-bracket) 55%, transparent)",
-        borderRadius: "2px",
+      // the bracket pair at the caret: both in ink, bold, in a hairline frame (no shade: CodeMirror's own tint is
+      // replaced where it applies, on the focused editor); a bracket without its pair: the error mark's wavy line
+      ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
+        backgroundColor: "transparent",
+        color: "var(--text)",
+        fontWeight: "700",
+        outline: "1px solid var(--line-strong)",
+        outlineOffset: "-1px",
+      },
+      ".cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket": {
+        backgroundColor: "transparent",
+        textDecoration: "underline wavy var(--error-mark)",
+        textUnderlineOffset: "3px",
       },
       ".cm-latex-indent-guide": {
-        backgroundImage:
-          "linear-gradient(to right, transparent calc(2ch - 1px), color-mix(in srgb, var(--border-strong) 58%, transparent) calc(2ch - 1px), color-mix(in srgb, var(--border-strong) 58%, transparent) 2ch)",
+        backgroundImage: "var(--source-indent-guide)",
         backgroundSize: "2ch 100%",
       },
       ".cm-latex-command-default, .cm-latex-command-structure, .cm-latex-command-calculus, .cm-latex-command-matrix, .cm-latex-command-greek, .cm-latex-command-relation, .cm-latex-command-set, .cm-latex-command-arrow, .cm-latex-command-physics": {
-        fontWeight: "600",
-      },
-      ".cm-latex-command-default, .cm-latex-command-structure": {
+        // every kind of command alike: kinds were told apart by hue, which the window has none of
         color: "var(--syntax-command)",
-      },
-      ".cm-latex-command-calculus": { color: "var(--syntax-number)" },
-      ".cm-latex-command-matrix": { color: "var(--syntax-function)" },
-      ".cm-latex-command-greek": { color: "var(--syntax-string)" },
-      ".cm-latex-command-relation": { color: "var(--syntax-error)" },
-      ".cm-latex-command-set": { color: "var(--syntax-bracket)" },
-      ".cm-latex-command-arrow": {
-        color:
-          "color-mix(in srgb, var(--syntax-command) 45%, var(--syntax-function))",
-      },
-      ".cm-latex-command-physics": {
-        color:
-          "color-mix(in srgb, var(--syntax-bracket) 55%, var(--syntax-string))",
+        fontWeight: "600",
       },
     });
 
@@ -227,7 +251,6 @@ export function LatexSourceEditor({
       doc: canonicalSourceRef.current,
       extensions: [
         lineNumbers(),
-        foldGutter({ openText: "⌄", closedText: "›" }),
         highlightActiveLineGutter(),
         highlightActiveLine(),
         highlightSpecialChars(),
@@ -340,7 +363,6 @@ export function LatexSourceEditor({
         <div className={styles.header}>
           {syncError && (
             <span className={styles.error}>
-              <AlertTriangle size={12} />
               {syncError === "incomplete-format-wrapper"
                 ? isEn
                   ? "Incomplete wrapper"
@@ -352,14 +374,9 @@ export function LatexSourceEditor({
           )}
           <div className={styles.actions}>
             {(dirty || (syncError && !hasLivePreview)) && (
-              <button
-                type="button"
-                className={styles.reset}
-                data-source-reset
-                onClick={() => replaceDraft(latex)}
-              >
-                <RotateCcw size={14} /> {isEn ? "Reset" : "还原"}
-              </button>
+              <Button kind="secondary" data-source-reset onClick={() => replaceDraft(latex)}>
+                <ResetIcon small /> {isEn ? "Reset" : "还原"}
+              </Button>
             )}
           </div>
         </div>

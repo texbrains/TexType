@@ -303,6 +303,41 @@ for (const [target, importers] of cssImports) {
   }
 }
 
+// ---- Rule 10: one look, defined once. ---------------------------------------------
+// Literal colours, gradients and colour mixes live in the palette and roles (tokens.css) only; corners are square
+// (or a circle) and shadows come from the roles; every floating box is controls/Box; every icon comes from
+// controls/icons.tsx, and no icon set from outside is used. Colours a formula is given (data written into it, not the
+// window's look) are the only literal colours in code, in the files named here.
+const FORMULA_COLOUR_FILES = new Set([
+  'ui/editor/src/workspace/FormulaColorPopover.tsx',
+  'ui/editor/src/workspace/FormulaFormattingControls.tsx',
+]);
+const ICONS = 'ui/editor/src/controls/icons.tsx';
+const BOX_CSS = 'ui/editor/src/controls/Box.module.css';
+const literalColour = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/;
+const paint = /\b(?:repeating-)?(?:linear|radial|conic)-gradient\(|color-mix\(/;
+for (const path of styleFiles.filter((p) => p !== TOKENS && /\.(css|ts|tsx)$/.test(p))) {
+  const source = read(join(root, path));
+  const text = path.endsWith('.css') ? withoutComments(source) : source.replace(/^\s*\/\/.*$/gm, '');
+  if (literalColour.test(text) && !FORMULA_COLOUR_FILES.has(path)) {
+    fail('look', `${path} writes a literal colour: colours live in ${TOKENS}`);
+  }
+  if (paint.test(text)) fail('look', `${path} paints a gradient or mixes colours: patterns and shades are roles in ${TOKENS}`);
+  if (/from\s+["']lucide-react["']/.test(text)) fail('look', `${path} uses an outside icon set: icons come from ${ICONS}`);
+  if (path !== ICONS && /<svg[\s>]/.test(text)) fail('look', `${path} draws an icon of its own: icons come from ${ICONS}`);
+  if (path.endsWith('.css')) {
+    for (const [, value] of text.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
+      if (!/^(?:0|50%)$/.test(value.trim())) fail('look', `${path} rounds a corner (${value.trim()}): corners are square`);
+    }
+    for (const [, value] of text.matchAll(/box-shadow\s*:\s*([^;}]+)/g)) {
+      if (!/^(?:none|var\(--[\w-]+\))$/.test(value.trim())) fail('look', `${path} draws its own shadow: shadows are roles`);
+    }
+    if (path !== BOX_CSS && /position\s*:\s*fixed/.test(text)) {
+      fail('look', `${path} floats something of its own: every floating box is controls/Box`);
+    }
+  }
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} structure problem(s).`);

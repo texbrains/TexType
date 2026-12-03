@@ -11,7 +11,7 @@ import styles from "./TemplateButton.module.css";
 
 // How far a preview may grow inside its button: less with more padding, more with bigger buttons.
 const previewInsetRatio = Math.max(0.58, Math.min(0.94, 0.94 - TOOLBAR_BUTTON_PADDING * 0.03));
-const previewMaximumScale = Math.min(1.55, Math.max(1, TOOLBAR_BUTTON_SIZE / 42));
+const previewMaximumScale = Math.min(1.55, Math.max(1, TOOLBAR_BUTTON_SIZE / 28));
 // cases previews are drawn larger so their brace stays legible
 const casesPreviewMaximumScale = Math.max(1.85, previewMaximumScale);
 const casesPreviewInsetRatio = 0.98;

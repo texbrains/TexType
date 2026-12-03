@@ -69,10 +69,12 @@
 [data-href] {
   cursor: pointer;
 }
+/* TexType: an unknown command is dotted underneath and shaded, in the editor's ink (--error-mark and
+   --error-shade, styles/tokens.css); the fallbacks are its light palette */
 .ML__error {
   display: inline-block;
-  background-image: radial-gradient(ellipse at center, hsl(341, 100%, 40%), rgba(0, 0, 0, 0) 70%);
-  background-color: hsla(341, 100%, 40%, 0.1);
+  background-image: radial-gradient(ellipse at center, var(--error-mark, #787774), transparent 70%);
+  background-color: var(--error-shade, rgba(55, 53, 47, 0.06));
   background-repeat: repeat-x;
   background-size: 3px 3px;
   padding-bottom: 3px;

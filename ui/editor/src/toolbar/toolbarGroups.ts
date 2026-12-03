@@ -1,12 +1,10 @@
-// The toolbar's fixed groups (one tab each) and what each shows: the catalogue's commands of that category, plus the
-// matrix builder in the matrix group (the common and calculus tabs list theirs here, in their order). Also the
-// button metrics and the preview formulas the buttons draw where they differ from the command's own preview.
+// The toolbar's fixed groups (one tab each) and what each shows: the catalogue's commands of that category (the common
+// and calculus tabs list theirs here, in their order; a matrix of any size is in the formula's right-click menu). Also
+// the button metrics and the preview formulas the buttons draw where they differ from the command's own preview.
 import { kernelCompletionCatalogData } from "@app/kernel/kernel/host.ts";
 import type { Command, CommandCategory } from "../types/command";
 
-export type ToolbarItem =
-  | { kind: "command"; command: Command }
-  | { kind: "matrix" };
+export type ToolbarItem = { kind: "command"; command: Command };
 
 export interface ToolbarGroup {
   id: CommandCategory;
@@ -83,7 +81,7 @@ function groupItems(id: CommandCategory, catalogue: readonly Command[]): Toolbar
     const command = byId.get(commandId);
     return command ? [{ kind: "command", command }] : [];
   });
-  return id === "matrix" ? [{ kind: "matrix" }, ...commands] : commands;
+  return commands;
 }
 
 let groups: readonly ToolbarGroup[] | null = null;
@@ -99,8 +97,8 @@ export function toolbarGroups(): readonly ToolbarGroup[] {
   return groups;
 }
 
-/** The template buttons' size and padding (px). */
-export const TOOLBAR_BUTTON_SIZE = 52;
+/** The template buttons' size and padding (px): two thirds of the earlier product's 52 px. */
+export const TOOLBAR_BUTTON_SIZE = 35;
 export const TOOLBAR_BUTTON_PADDING = 2;
 
 /** Commands whose button spans two grid columns. */

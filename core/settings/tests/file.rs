@@ -1,6 +1,6 @@
 //! The settings file: first start, writing and reading back, damaged and newer files, the sizes of a new formula.
 
-use settings::{read, write, Error, UserSettings};
+use settings::{read, write, EdgeModules, Error, UserSettings, WindowLayout};
 use std::fs;
 use std::path::PathBuf;
 
@@ -127,6 +127,37 @@ fn an_invalid_setting_is_not_written() {
         })
     ));
     assert!(!path.exists());
+}
+
+#[test]
+fn a_window_layout_reads_back_and_a_partial_one_fills_in_empty_edges() {
+    let dir = folder("layout");
+    let path = dir.join("settings.json");
+    let mut settings = UserSettings::default();
+    let layout = WindowLayout {
+        left: EdgeModules {
+            start: vec!["format".into(), "alignment".into()],
+            end: vec!["actions".into()],
+        },
+        removed: vec!["source".into()],
+        ..WindowLayout::default()
+    };
+    settings.layouts.insert("editor".into(), layout.clone());
+    write(&path, &settings).expect("writes");
+    assert_eq!(read(&path).expect("reads").layouts["editor"], layout);
+
+    let partial = read_text(
+        "layout-partial",
+        br#"{"schemaVersion":1,"layouts":{"editor":{"top":{"start":["size"]}}}}"#,
+    )
+    .expect("reads");
+    let editor = &partial.layouts["editor"];
+    assert_eq!(editor.top.start, vec!["size".to_owned()]);
+    assert!(
+        editor.top.end.is_empty()
+            && editor.bottom == EdgeModules::default()
+            && editor.removed.is_empty()
+    );
 }
 
 #[test]

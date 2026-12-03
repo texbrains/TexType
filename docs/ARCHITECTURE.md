@@ -112,7 +112,8 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 | S9 | A file holds one responsibility. A source file over 1,000 lines is split along a real seam, or named in the check with the reason it stays whole (code taken over from MathLive or mhchem keeps its shape). | ✔ |
 | S10 | No Python in the product. | ✔ |
 | S11 | Nothing is added for symmetry. A new part needs a feature that requires it. | review |
-| S12 | Window styles in layers. `ui/editor/src/styles/tokens.css` defines every custom property (`@layer tokens`); `styles/base.css` styles elements only (`@layer base`); every other stylesheet is a `*.module.css` beside the one component that imports it (`@layer components`). A component sets only its own `--local-*` properties inline. No `!important`, no `:global`. A change to one component's look is a change to its module only. | ✔ |
+| S12 | Window styles in layers, each with one job. (1) The palette, in `ui/editor/src/styles/tokens.css`: the only place a literal colour, gradient or colour mix is written; a colour scheme is a palette. (2) The roles, in the same file: what each colour, pattern, line and size is for (surface, text, line, the hover dot screen, the on hatch, the chosen-mark, the box frame, rule and shadow); components read roles only. (3) `styles/base.css`: elements only (`@layer base`). (4) The shared pieces in `ui/editor/src/controls`: `Button` (every button and its states), `Box` (every floating box), `MenuItem` (rows in a box), `icons.tsx` (the one icon family). (5) Every other stylesheet is a `*.module.css` beside the one component that imports it (`@layer components`), for arrangement and spacing; looks come from the roles and the shared pieces. A component sets only its own `--local-*` properties inline. No `!important`, no `:global`. | ✔ |
+| S13 | One look. Corners are square (or a circle), shadows are roles, nothing floats except through `Box`, every icon comes from `controls/icons.tsx` (no outside icon set), and only the colours a formula is given (data, in two named files) are written in code. No style layer from outside the components. | ✔ |
 
 ### Where does a change go?
 
@@ -120,7 +121,8 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 |---|---|
 | What is stored with a formula | `core/formula-format` |
 | How a formula looks | `ui/kernel` |
-| A control or panel in the editor | `ui/editor` |
+| A control or panel in the editor | `ui/editor` (a new control is a module of `ui/editor/src/layout`) |
+| Where a window's modules may go, editing the layout | `ui/editor/src/layout` (`layoutRules.ts`: defaults, checks, moves) |
 | A setting | defined in `core/settings`, shown in `ui/app-ui` |
 | How Word or WPS Writer is told to do something, numbering and references included | `hosts/windows/Word` (and `hosts/macos`) |
 | The same for PowerPoint or WPS Presentation | `hosts/windows/PowerPoint` (and `hosts/macos`) |
@@ -143,6 +145,10 @@ One file, defined in `core/settings`, edited in the app, read by the add-ins thr
    the document.
 
 A narrower scope wins over a wider one.
+
+The file also keeps each window's layout (`layouts`, by window name): where the user put its modules. The module
+ids and the default layout belong to the window (`ui/editor/src/layout`); a stored id the window no longer has is
+dropped there, and a new module goes to its default place.
 
 ## MathType
 

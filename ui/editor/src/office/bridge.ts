@@ -23,4 +23,8 @@ export interface EditorBridge {
   onOpen(handler: () => void): void;
   /** The user closed the window with its title bar. */
   onCloseRequested(handler: () => void): void;
+  /** Where the user put the window's modules (kept in the settings file), or null for the default layout. */
+  readLayout(): Promise<unknown>;
+  /** Keeps the window's layout; null returns it to the default. */
+  writeLayout(layout: unknown): Promise<void>;
 }

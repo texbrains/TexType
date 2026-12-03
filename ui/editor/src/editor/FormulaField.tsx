@@ -110,6 +110,8 @@ export interface FormulaFieldProps {
     field: MathfieldElement,
   ) => boolean;
   onPasteImage?: (file: File, target: MathEditorInsertionTarget) => void;
+  /** A right-click on the formula, at a window point (the editor's own menu opens there). */
+  onContextMenu?: (clientX: number, clientY: number) => void;
   onPasteLatexLines: (
     lineId: string,
     field: MathfieldElement,
@@ -576,10 +578,15 @@ export function FormulaField(props: FormulaFieldProps) {
 
       propsRef.current.onKeyDown(propsRef.current.index, event, field);
     };
-    // MathLive's own context menu stays closed.
+    // MathLive's own context menu stays closed; the editor's opens instead (once, though two listeners see the event).
+    const answered = new WeakSet<Event>();
     const suppressMathLiveContextMenu = (event: Event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (answered.has(event) || !(event instanceof MouseEvent)) return;
+      answered.add(event);
+      propsRef.current.onFocus(propsRef.current.index, field);
+      propsRef.current.onContextMenu?.(event.clientX, event.clientY);
     };
     const handlePaste = (event: ClipboardEvent) => {
       const clipboard = event.clipboardData;

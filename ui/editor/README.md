@@ -3,10 +3,12 @@
 **Owns**
 
 - the editor as the user sees it: toolbar, symbol and template panels, source view, style controls
-- languages, themes and common controls
-- its styles, in three layers (rule S12): `src/styles/tokens.css` (every colour, size and font, both themes),
-  `src/styles/base.css` (elements), and one `*.module.css` beside each component
+- languages and the shared controls (`src/controls`: Button, Box, MenuItem and the one icon family)
+- its look, in layers (rules S12, S13): `src/styles/tokens.css` (the palette, then the roles components read),
+  `src/styles/base.css` (elements), the shared controls, and one `*.module.css` beside each component
 - one editor for both uses: inside the main window and opened for one formula of an add-in
+- the module layer every window is built on (`src/layout`): each control a module the user can move to any edge,
+  remove and bring back; the layout is kept through the app in the settings file
 
 **Limits**
 

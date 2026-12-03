@@ -1,0 +1,6 @@
+@layer components {
+  /* inside the menu's box: its rows */
+  .menu {
+    min-width: 170px;
+  }
+}

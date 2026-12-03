@@ -1,76 +1,98 @@
 import { forwardRef, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { Box } from "../controls/Box";
+import { MenuItem } from "../controls/MenuItem";
+import { PlusIcon, SampleIcon } from "../controls/icons";
 import styles from "./FormulaColorPopover.module.css";
 
-export type FormulaColorMenu = "color" | "backgroundColor";
+/** Which colour the menu sets: the glyphs' own, or the background behind them. */
+export type ColorKind = "color" | "background";
 
-const TEXT_COLORS = ["#111827", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb", "#7c3aed", "#db2777"];
-const BACKGROUND_COLORS = ["#fef3c7", "#fed7aa", "#fecaca", "#fbcfe8", "#ddd6fe", "#bfdbfe", "#a5f3fc", "#bbf7d0", "#e5e7eb"];
+// The colours a formula can be given (written into it, so they are data, not the window's look): nine text colours
+// and the matching backgrounds, each shown as an "A" sample.
+const PALETTE = [
+  { zh: "灰色", en: "Gray", color: "#787774", background: "#f1f1ef" },
+  { zh: "棕色", en: "Brown", color: "#9f6b53", background: "#f4eeee" },
+  { zh: "橙色", en: "Orange", color: "#d9730d", background: "#fbecdd" },
+  { zh: "黄色", en: "Yellow", color: "#cb912f", background: "#fbf3db" },
+  { zh: "绿色", en: "Green", color: "#448361", background: "#edf3ec" },
+  { zh: "蓝色", en: "Blue", color: "#337ea9", background: "#e7f3f8" },
+  { zh: "紫色", en: "Purple", color: "#9065b0", background: "#f6f3f9" },
+  { zh: "粉色", en: "Pink", color: "#c14c8a", background: "#faf1f5" },
+  { zh: "红色", en: "Red", color: "#d44c47", background: "#fdebec" },
+] as const;
 
 interface Props {
-  menu: FormulaColorMenu;
-  /** fixed coordinates next to the button that opened it (the popover is on <body>) */
+  kind: ColorKind;
+  /** fixed coordinates next to the split button that opened it */
   style: CSSProperties | undefined;
   isEn: boolean;
-  pickerValue: string;
+  /** the colour in use (marked), or null */
+  current: string | null;
+  /** a colour, or "none" (Automatic: no colour of its own) */
   onApply: (value: string) => void;
 }
 
-/** The text or background colour chooser: the preset colours, "no background", and a picker for any colour. */
+/** The colours (a box): Automatic, the palette as "A" samples five a row, and any other colour at the end. */
 export const FormulaColorPopover = forwardRef<HTMLDivElement, Props>(function FormulaColorPopover(
-  { menu, style, isEn, pickerValue, onApply },
+  { kind, style, isEn, current, onApply },
   ref,
 ) {
-  const text = menu === "color";
-  return createPortal(
-    <div
+  const keep = (event: { preventDefault(): void }) => event.preventDefault();
+  return (
+    <Box
       ref={ref}
-      className={styles.popover}
       style={style}
       role="dialog"
-      aria-label={text ? (isEn ? "Formula text color" : "公式字体颜色") : isEn ? "Formula background color" : "公式背景颜色"}
+      data-color-menu={kind}
+      aria-label={kind === "color" ? (isEn ? "Font color" : "字体颜色") : isEn ? "Background color" : "背景颜色"}
     >
-      <strong className={styles.title}>
-        {text ? (isEn ? "Text color" : "字体颜色") : isEn ? "Background color" : "背景颜色"}
-      </strong>
-      <span className={styles.label}>{isEn ? "Preset" : "固定颜色"}</span>
-      {!text && (
-        <button
-          type="button"
-          className={styles.none}
-          title={isEn ? "No background" : "取消背景颜色"}
-          onMouseDown={(event) => event.preventDefault()}
+      <div className={styles.menu}>
+        <MenuItem
+          data-formula-color-automatic
+          aria-pressed={current === null}
+          icon={
+            <span className={styles.automatic} data-kind={kind}>
+              <SampleIcon />
+            </span>
+          }
+          label={isEn ? "Automatic" : "自动"}
+          onMouseDown={keep}
           onClick={() => onApply("none")}
-        >
-          <span className={styles.noneIcon} aria-hidden="true" />
-          <span>{isEn ? "None" : "无背景"}</span>
-        </button>
-      )}
-      <div className={styles.swatches} role="group">
-        {(text ? TEXT_COLORS : BACKGROUND_COLORS).map((color) => (
-          <button
-            key={color}
-            type="button"
-            className={styles.swatch}
-            style={{ backgroundColor: color }}
-            aria-label={`${isEn ? "Use" : "使用"} ${color}`}
-            title={color}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onApply(color)}
-          />
-        ))}
-        <label className={styles.picker} title={isEn ? "Other color" : "其他颜色"}>
-          <input
-            type="color"
-            value={pickerValue}
-            aria-label={isEn ? "Other color" : "其他颜色"}
-            onChange={(event) => onApply(event.currentTarget.value)}
-          />
-          <Plus size={13} />
-        </label>
+        />
+        <div className={styles.grid} role="group">
+          {PALETTE.map((entry) => {
+            const value = kind === "color" ? entry.color : entry.background;
+            const name = isEn ? entry.en : entry.zh;
+            return (
+              <button
+                key={value}
+                type="button"
+                className={styles.swatch}
+                data-kind={kind}
+                style={{ "--local-swatch": value } as CSSProperties}
+                aria-label={name}
+                aria-pressed={current?.toLowerCase() === value}
+                title={name}
+                data-formula-color={value}
+                onMouseDown={keep}
+                onClick={() => onApply(value)}
+              >
+                <SampleIcon />
+              </button>
+            );
+          })}
+          <label className={styles.custom} title={isEn ? "Other color" : "其他颜色"}>
+            <span className={styles.ring} aria-hidden="true" />
+            <PlusIcon small />
+            <input
+              type="color"
+              value={current ?? (kind === "color" ? "#000000" : "#ffffff")}
+              aria-label={isEn ? "Other color" : "其他颜色"}
+              onChange={(event) => onApply(event.currentTarget.value)}
+            />
+          </label>
+        </div>
       </div>
-    </div>,
-    document.body,
+    </Box>
   );
 });

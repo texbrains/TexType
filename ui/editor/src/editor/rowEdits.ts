@@ -470,7 +470,7 @@ export function createRowEdits(
     if (interactionReadOnly || !target?.selections.length) return false;
     if (
       (style.kind === "color" || style.kind === "backgroundColor") &&
-      !(style.kind === "backgroundColor" && style.value === "none") &&
+      style.value !== "none" &&
       !isSafeFormulaStyleColor(style.value)
     ) {
       return false;
