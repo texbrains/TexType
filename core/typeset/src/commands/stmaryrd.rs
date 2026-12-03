@@ -88,10 +88,7 @@ pub const COMMANDS: &[Command] = &[
     s(&["rightslice"], Rel, '\u{2aa7}').draw(glyph(0x2, 0x33)),
     s(&["interleave"], Bin, '\u{2af4}').draw(glyph(0x2, 0x39)),
     s(&["biginterleave"], Op, '\u{2afc}').draw(glyph(0x1, 0x67)),
-    // a typed U+2AFD; the name reads as the definition in input.rs
-    s(&["sslash"], Bin, '\u{2afd}')
-        .typed()
-        .draw(glyph(0x2, 0xc)),
+    s(&["sslash"], Bin, '\u{2afd}').draw(glyph(0x2, 0xc)),
     s(&["talloblong"], Bin, '\u{2afe}').draw(glyph(0x2, 0x38)),
     s(&["llparenthesis"], Open, '\u{2987}').draw(glyph(0x4, 0x4c)),
     s(&["rrparenthesis"], Close, '\u{2988}').draw(glyph(0x5, 0x4d)),

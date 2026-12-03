@@ -5,7 +5,7 @@ use super::align::glue;
 use super::symbols::{NFD_ACCENTED, OT1_ACCENTS, OT1_LETTERS};
 use super::tables::{fam, PT};
 use super::text::{typeset_text, TextToken};
-use super::{glue_item, noad_item, tg, Adapter};
+use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, MAX_DIMEN};
 use crate::commands::Structure;
 use crate::noads::{
@@ -619,6 +619,37 @@ impl<'a> Adapter<'a> {
             }
         }
         hpack_natural(parts, tag)
+    }
+
+    /// amsbsy \pmb in math (\mathpalette\pmb@): box 8 = {#2} in the style; \binrel@{#2}\binrel@@{\mkern-.8mu
+    /// \copy8 \kern-\wd8\mkern.4mu\raise\pmbraise@\copy8 \kern-\wd8\mkern.4mu\box8}, \pmbraise@ the width of
+    /// \mkern.5mu in the style. `arg` is the macro argument atom.
+    pub fn pmb(&self, arg: AtomId, ctx: super::tables::Ctx) -> Vec<MItem> {
+        let tag = tg(arg);
+        let body = self.body(arg);
+        let class = self.binrel_class(&|| self.list(body, ctx), arg);
+        let choice = self.palette(arg, &|st| {
+            let box8 = self.styled_box(st, arg, self.list(body, ctx));
+            let half_mu = vec![style_item(st, tag), self.mu_kern(PT / 2, tag)];
+            let mut raised = box8.clone();
+            raised.shift = -self.math_box(half_mu, TEXT_STYLE, tag).width;
+            let back = || MItem::Node(new_kern(-box8.width, tag));
+            let mu = |s: &str| self.mu_kern(decimal_to_scaled(s), tag);
+            let list = vec![
+                self.mu_kern(-decimal_to_scaled(".8"), tag),
+                noad_item(self.box_noad(box8.clone(), tag)),
+                back(),
+                mu(".4"),
+                noad_item(self.box_noad(raised, tag)),
+                back(),
+                mu(".4"),
+                noad_item(self.box_noad(box8.clone(), tag)),
+            ];
+            let mut n = new_noad(class, tag);
+            n.nucleus = mlist_field(list);
+            vec![noad_item(n)]
+        });
+        vec![choice]
     }
 
     /// amsmath \binrel@: the class (bin/rel/ord) of a math list, by measurement.

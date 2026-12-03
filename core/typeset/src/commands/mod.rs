@@ -132,7 +132,7 @@ pub struct Symbol {
     /// only how the character is written back: the name itself reads as a structure (`\~`, text `\!`)
     pub write_only: bool,
     /// only the meaning of its typed character (and how that is written back): the name itself reads as a
-    /// defined command (`\coloneq`, `\sslash`)
+    /// defined command (`\coloneq`, `\restriction`)
     pub typed: bool,
     /// how the layout draws it beyond the recorded meaning
     pub draw: Draw,

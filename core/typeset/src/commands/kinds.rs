@@ -221,6 +221,8 @@ pub enum Structure {
     },
     /// amsmath's `\sideset`
     Sideset,
+    /// amsbsy's `\pmb`: the argument overprinted three times
+    Pmb,
     /// amsmath's dots, which look at the token after them
     Dots(Dots),
     /// mathtools' `\vcentcolon`: the colon as an operator in a relation
