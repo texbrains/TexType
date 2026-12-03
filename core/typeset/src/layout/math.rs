@@ -458,7 +458,18 @@ impl<'a> Adapter<'a> {
         if let Some(v) = self.value(a).filter(|v| !v.is_empty() && *v != cmd) {
             keys.push(v);
         }
-        for key in keys {
+        self.symbol_by(a, &keys, self.symbol_of(a), ctx)
+    }
+
+    /// A symbol atom drawn by these names (its command, its character) and this symbol's data.
+    pub fn symbol_by(
+        &self,
+        a: AtomId,
+        keys: &[&str],
+        symbol: Option<&Symbol>,
+        ctx: Ctx,
+    ) -> Vec<MItem> {
+        for &key in keys {
             if let Some(mc) = self.math_code_of(key, ctx) {
                 return vec![self.math_char(mc, ctx, tg(a))];
             }
@@ -466,10 +477,7 @@ impl<'a> Adapter<'a> {
                 return tpl;
             }
         }
-        if let Some(pkg) = self
-            .symbol_of(a)
-            .and_then(|s| self.package_symbol(s, ctx, tg(a)))
-        {
+        if let Some(pkg) = symbol.and_then(|s| self.package_symbol(s, ctx, tg(a))) {
             return pkg;
         }
         self.unknown_symbol(a, ctx, ORD_NOAD)

@@ -556,6 +556,24 @@ Found, not changed: dots at the end of an alphabet or colour group (`\mathbf{\cd
 formula's end, where LaTeX meets the group's `}`; the text accent `\~` falls back to an acute accent for letters it does not
 know (MathLive's table); a typed character in text is a text atom, its LaTeX (`\ss`) a symbol atom (same picture).
 
+Done: the 17 `\sym...` (2026-12-03). The owner took the proposal of the step 7b sheet. One kind,
+`Structure::UnicodeAlphabet`, with the face of each kind of character: Latin capitals, Latin small letters, Greek
+capitals, Greek small letters, digits (other characters stay). A `Face` is a `Letter` (`Kept`, `Alphabet(family)`,
+`Bbm`, `Symbol(package)`: upgreek's upright letter) and `bold` (bm's bold symbols); the 17 entries in `unicode_math.rs`
+differ only in these. The atom keeps the command and its argument (written back as `\symbf{...}`). The layout draws
+each character by its kind from the context at the command (`Ctx::unicode`), a run of one face as the pdfLaTeX alphabet
+it stands for (`\mathbf{...}` a group, bm's bold symbols none); an alphabet set inside the argument wins. `\simbfit`
+(input) stays `\symbfit{#1}`. The pictures equal the sheet's proposal (17 commands, both profiles). Kept from the
+proposal where XeLaTeX differs beyond the font: `\symbfit` Γ regular italic, digits bold; `\symbfup` α upgreek's,
+regular weight; `\symbb` Γ not double-struck; `\symcal`, `\symscr` small letters italic; `\symbfcal`, `\symbfscr`,
+`\symbffrak` Greek and digits bold; `\symsfup`, `\symsfit`, `\symtt` Γ sans or typewriter, `\symsfit` digits sans;
+`\symbfsfup`, `\symbfsfit` α bold serif italic, `\symbfsfit` digits bold.
+
+Stored pictures changed: none (none holds a `\sym...`); `latex_path` the same. The step 7b dump before and after (its
+82,667 sources and 34 for the alphabets, both profiles, display and inline): 351 sources (1,332 pictures) differ, each
+holding a `\sym...` name (8 only `\simbfit`); none without one. 34 of them (136 pictures) are now errors, as for
+`\mathbf`: `\symbf*{x}` and `\symbf\limits_a^b` (inputs LaTeX rejects).
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

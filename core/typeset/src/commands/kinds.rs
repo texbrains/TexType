@@ -1,7 +1,7 @@
 //! The kinds of entries that are more than a symbol, with their parameters. What each kind does is in parse/ and
 //! layout/; neither compares a command name.
 
-use super::{Class, Mode};
+use super::{Class, Mode, Package};
 
 /// A command with arguments, or one that changes the style or mode: one of a closed set of kinds. The parser
 /// builds each kind's atom in parse/kinds, the layout lays it out by its kind and parameters.
@@ -53,6 +53,9 @@ pub enum Structure {
         set: &'static [(&'static str, &'static str)],
         alphabet: Option<Alphabet>,
     },
+    /// unicode-math's alphabets (`\symbf` ...): each character of the argument drawn by its kind with the
+    /// profile's fonts
+    UnicodeAlphabet(UnicodeAlphabet),
     /// a font size (1 `\tiny` to 10 `\Huge`)
     Size(u8),
     /// a text font key from the argument (`\fontseries`), or its default
@@ -464,6 +467,56 @@ pub enum Family {
     It,
     Frak,
     Bm,
+}
+
+/// unicode-math's alphabet: how each kind of character is drawn; other characters stay as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnicodeAlphabet {
+    pub latin_upper: Face,
+    pub latin_lower: Face,
+    pub greek_upper: Face,
+    pub greek_lower: Face,
+    pub digit: Face,
+}
+
+impl UnicodeAlphabet {
+    /// How a character is drawn; None for a character of no kind here.
+    pub fn face(&self, ch: char) -> Option<Face> {
+        Some(match ch {
+            'A'..='Z' => self.latin_upper,
+            'a'..='z' => self.latin_lower,
+            '0'..='9' => self.digit,
+            '\u{391}'..='\u{3a9}' | '\u{3f4}' => self.greek_upper,
+            '\u{3b1}'..='\u{3c9}'
+            | '\u{3d1}'
+            | '\u{3d5}'
+            | '\u{3d6}'
+            | '\u{3f0}'
+            | '\u{3f1}'
+            | '\u{3f5}' => self.greek_lower,
+            _ => return None,
+        })
+    }
+}
+
+/// How a kind of character of a unicode-math alphabet is drawn: its letter, and in bold symbols (bm) or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Face {
+    pub letter: Letter,
+    pub bold: bool,
+}
+
+/// The letter a unicode-math alphabet draws for a character, with the profile's fonts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Letter {
+    /// the math letter it is without the alphabet
+    Kept,
+    /// in the family of a math alphabet (`\mathrm` ...)
+    Alphabet(Family),
+    /// bbm.sty's double-struck letter (`\mathbbm`), else `\mathbb`'s
+    Bbm,
+    /// the symbol of a package for the same character (upgreek's upright Greek)
+    Symbol(Package),
 }
 
 /// A math style.

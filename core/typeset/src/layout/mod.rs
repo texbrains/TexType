@@ -28,6 +28,7 @@ pub mod symbols;
 mod table_rules;
 pub mod tables;
 pub mod text;
+mod unicode_math;
 
 pub use engine::{Engine, EngineOptions};
 
@@ -415,6 +416,9 @@ impl<'a> Adapter<'a> {
         if self.is(a, AtomType::Latex) || self.mode(a) == ParseMode::Latex {
             return "latex".into();
         }
+        if let Some(face) = ctx.and_then(|c| self.unicode_face(a, c)) {
+            return format!("unicode|{}|{face:?}", s("color"));
+        }
         format!(
             "{}|{}|{}|{:?}",
             self.mode(a).as_str(),
@@ -435,6 +439,18 @@ impl<'a> Adapter<'a> {
                 ..
             }) => Some((c, alphabet.family)),
             _ => None,
+        }
+    }
+
+    /// The family a math alphabet selects (`bbm`: inside bbm.sty's `\mathbbm`, whose `\mathbb` is its own).
+    pub fn alphabet_fam(&self, family: Family, bbm: bool) -> i64 {
+        let role = &self.eng.role;
+        match family {
+            Family::Bm => role.bm,
+            Family::Bb if bbm => tables::fam::BBM,
+            _ => Some(role.family(family))
+                .filter(|&f| f != tables::NONE)
+                .unwrap_or(-1),
         }
     }
 
@@ -541,6 +557,10 @@ impl<'a> Adapter<'a> {
             }
             return;
         }
+        if let Some(face) = self.unicode_face(first, ctx) {
+            self.unicode_run(run, face, ctx, out, colour_done);
+            return;
+        }
         let alphabet = self.alphabet(first).map(|(_, family)| family);
         let bold = self.bold(first);
         let color = if colour_done {
@@ -555,20 +575,16 @@ impl<'a> Adapter<'a> {
             return;
         }
         // The command wraps the run in braces (a math group); colour adds its specials inside that group.
-        let role = &self.eng.role;
         let mut inner = ctx;
-        match alphabet {
-            Some(Family::Bm) => inner.fam = role.bm,
-            Some(Family::Bb) if ctx.bbm => inner.fam = tables::fam::BBM,
-            Some(family) => {
-                inner.fam = Some(role.family(family))
-                    .filter(|&f| f != tables::NONE)
-                    .unwrap_or(-1)
-            }
-            None => {}
+        // an alphabet set inside a unicode-math alphabet's argument wins over it
+        if ctx.unicode.is_some_and(|u| u.style != (alphabet, bold)) {
+            inner.unicode = None;
+        }
+        if let Some(family) = alphabet {
+            inner.fam = self.alphabet_fam(family, ctx.bbm);
         }
         match bold {
-            Some(Bold::Alphabet) => inner.fam = role.bf,
+            Some(Bold::Alphabet) => inner.fam = self.eng.role.bf,
             Some(Bold::Symbols) => inner.bold = true,
             None => {}
         }

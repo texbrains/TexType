@@ -68,6 +68,7 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Option<Function> 
             Space::Root { .. } => boxes::root_space(),
         },
         S::Style { mode, set, .. } => styles::style(mode.map(parse_mode), set),
+        S::UnicodeAlphabet(_) => styles::unicode_alphabet(),
         S::Size(size) => styles::size(size),
         S::FontSetting { key, default } => styles::font_setting(key, default),
         S::Bold { .. } => styles::bold(),
