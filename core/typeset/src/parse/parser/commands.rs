@@ -1,8 +1,9 @@
-//! A symbol, literal or command with its arguments; \placeholder; array parameters set with \def or
-//! \setlength. Ported from ui/kernel/src/kernel/core/parser.ts (scanSymbolOrCommand,
-//! scanSymbolCommandOrLiteral).
+//! A symbol, literal or command with its arguments; the commands the parser reads itself (the placeholder,
+//! length settings and macro definitions of the table). Ported from ui/kernel/src/kernel/core/parser.ts
+//! (scanSymbolOrCommand, scanSymbolCommandOrLiteral).
 
 use super::{is_literal, Parser};
+use crate::commands::{structure_of, Structure};
 use crate::parse::atom::{arg_atoms, AtomId, AtomOptions};
 use crate::parse::atoms::{new_error, new_placeholder, new_prompt, new_text};
 use crate::parse::modes::create_atom;
@@ -10,15 +11,6 @@ use crate::parse::registry::{get_definition, CreateAtomOptions, Definition};
 use crate::parse::serialize::{serialize_atoms, ToLatexOptions};
 use crate::parse::tokenizer::{join_latex, tokens_to_string};
 use crate::parse::types::{Argument, AtomType, ParseMode, RegisterValue};
-
-/// The array lengths \setlength may set before an array.
-const ARRAY_LENGTHS: &[&str] = &[
-    "\\arraycolsep",
-    "\\tabcolsep",
-    "\\arrayrulewidth",
-    "\\doublerulesep",
-    "\\extrarowheight",
-];
 
 fn from_cp(cp: u32) -> String {
     char::from_u32(cp).map(String::from).unwrap_or_default()
@@ -79,12 +71,19 @@ impl Parser {
     /// A symbol, or a command and its arguments: the atoms it makes (empty: nothing, None: no atom).
     pub fn scan_symbol_or_command(&mut self, command: &str) -> Option<Vec<AtomId>> {
         let mut command = command.to_string();
-        if command == "\\placeholder" {
+        let structure = command.strip_prefix('\\').and_then(structure_of);
+        if let Some(Structure::Placeholder) = structure {
             return Some(self.scan_placeholder_command());
         }
 
         // array parameters set before an array: kept as written, an invisible atom
-        if command == "\\setlength" || command == "\\def" {
+        let lengths: &[&str] = match structure {
+            Some(Structure::LengthSetting { lengths } | Structure::MacroDefinition { lengths }) => {
+                lengths
+            }
+            _ => &[],
+        };
+        if !lengths.is_empty() {
             let index = self.index;
             self.skip_whitespace();
             let register = if self.peek() == Some("<{>") {
@@ -92,9 +91,7 @@ impl Parser {
             } else {
                 self.get()
             };
-            if (command == "\\def" && register == "\\arraystretch")
-                || (command == "\\setlength" && ARRAY_LENGTHS.contains(&register.as_str()))
-            {
+            if lengths.contains(&register.as_str()) {
                 self.skip_whitespace();
                 if self.peek() == Some("<{>") {
                     self.scan_literal_group();
@@ -108,10 +105,7 @@ impl Parser {
             self.index = index;
         }
 
-        if matches!(
-            command.as_str(),
-            "\\renewcommand" | "\\newcommand" | "\\providecommand" | "\\def"
-        ) {
+        if let Some(Structure::MacroDefinition { .. }) = structure {
             let index = self.index;
             let cmd = self.scan_literal_group();
             if cmd.is_empty() {
@@ -281,11 +275,9 @@ impl Parser {
             }
         };
         let result = result?;
-        let unwrapped = matches!(
-            command.as_str(),
-            "\\llap" | "\\rlap" | "\\class" | "\\cssId" | "\\htmlData"
-        );
-        if self.tree.atom(result).verbatim_latex.is_none() && !unwrapped {
+        // the atom keeps the command's source, unless its kind says not (\llap, \class)
+        let verbatim = structure.is_none_or(Structure::verbatim);
+        if self.tree.atom(result).verbatim_latex.is_none() && verbatim {
             let verbatim = join_latex(&[
                 command.clone(),
                 tokens_to_string(&self.tokens[initial..self.index]),

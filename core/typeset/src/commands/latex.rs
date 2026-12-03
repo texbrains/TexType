@@ -2,7 +2,9 @@
 //! characters and commands text mode knows, and LaTeX's environments.
 
 use super::kinds::{
-    big_operator, integral, rows, style, AccentFallback, Environment,
+    big_operator, integral, rows, style, AccentFallback,
+    Cell::Multicolumn,
+    Environment,
     Fraction::{Above, InfixDelims},
     Limits::{self, Adjacent, OverUnder},
     Rows::{Array, Eqnarray, Equation, One},
@@ -33,6 +35,15 @@ const fn e(names: &'static [&'static str], args: &'static str, env: Environment)
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
     structure(Package::Latex, names, args, s)
 }
+
+/// The array lengths `\setlength` may set before an array.
+const ARRAY_LENGTHS: &[&str] = &[
+    "\\arraycolsep",
+    "\\tabcolsep",
+    "\\arrayrulewidth",
+    "\\doublerulesep",
+    "\\extrarowheight",
+];
 
 /// An upright operator name, not a function unless `function`.
 const fn operator(text: Option<&'static str>, limits: Limits, function: bool) -> Structure {
@@ -125,6 +136,10 @@ const fn accent(
         accented,
         fallback,
     }
+}
+
+const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    super::defined(Package::Latex, names, args, body)
 }
 
 pub const COMMANDS: &[Command] = &[
@@ -476,15 +491,7 @@ pub const COMMANDS: &[Command] = &[
     e(&["tabular"], "m:colspec", rows(Array).text()),
     // commands with arguments, switches
     // operator names
-    f(&["arccos"], "", FUNCTION_NAME),
-    f(&["arcsin"], "", FUNCTION_NAME),
-    f(&["arctan"], "", FUNCTION_NAME),
     f(&["arg"], "", FUNCTION_NAME),
-    f(&["cos"], "", FUNCTION_NAME),
-    f(&["cosh"], "", FUNCTION_NAME),
-    f(&["cot"], "", FUNCTION_NAME),
-    f(&["coth"], "", FUNCTION_NAME),
-    f(&["csc"], "", FUNCTION_NAME),
     f(&["deg"], "", FUNCTION_NAME),
     f(&["dim"], "", FUNCTION_NAME),
     f(&["exp"], "", FUNCTION_NAME),
@@ -493,17 +500,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["inf"], "", FUNCTION_NAME),
     f(&["ker"], "", FUNCTION_NAME),
     f(&["lg"], "", FUNCTION_NAME),
-    f(&["ln"], "", FUNCTION_NAME),
-    f(&["log"], "", FUNCTION_NAME),
     f(&["Pr"], "", FUNCTION_NAME),
-    f(&["sec"], "", FUNCTION_NAME),
-    f(&["sin"], "", FUNCTION_NAME),
-    f(&["sinh"], "", FUNCTION_NAME),
     f(&["sup"], "", FUNCTION_NAME),
-    f(&["tan"], "", FUNCTION_NAME),
-    f(&["tanh"], "", FUNCTION_NAME),
-    f(&["liminf"], "", operator(Some("lim inf"), OverUnder, false)),
-    f(&["limsup"], "", operator(Some("lim sup"), OverUnder, false)),
     f(&["lim"], "", operator(None, OverUnder, false)),
     // with limits
     f(&["det"], "", operator(None, OverUnder, true)),
@@ -760,13 +758,29 @@ pub const COMMANDS: &[Command] = &[
     f(&["raisebox"], "m:value m:text", Raise { lower: false }).mode(Both),
     f(&["raise"], "m:value m", Raise { lower: false }).mode(Both),
     f(&["lower"], "m:value m", Raise { lower: true }).mode(Both),
-    f(&["rlap"], "m", Lap { align: "right" }).mode(Both),
-    f(&["llap"], "m", Lap { align: "left" }).mode(Both),
+    // the atom keeps no source of its own
+    f(
+        &["rlap"],
+        "m",
+        Lap {
+            align: "right",
+            verbatim: false,
+        },
+    )
+    .mode(Both),
+    f(
+        &["llap"],
+        "m",
+        Lap {
+            align: "left",
+            verbatim: false,
+        },
+    )
+    .mode(Both),
     f(&["smash"], "o:string m", Smash).mode(Both),
     f(&["vphantom"], "m", phantom(true, false, false)).mode(Both),
     f(&["hphantom"], "m", phantom(false, true, true)).mode(Both),
     f(&["phantom"], "m", phantom(false, false, false)).mode(Both),
-    f(&["mathstrut"], "", Strut).mode(Both),
     f(&["rule"], "o:value m:value m:value", Rule).mode(Both),
     f(&["char"], "m:value", CharCode).mode(Both),
     f(&["the"], "m:value", Register).mode(Both),
@@ -902,4 +916,41 @@ pub const COMMANDS: &[Command] = &[
     f(&["displaylines"], "", DisplayLines).mode(Both),
     f(&["label"], "m:string", Label),
     f(&["nonumber"], "", NoTag),
+    d(&["thinspace"], "", "\\,"),
+    d(&["negthinspace"], "", "\\!"),
+    d(
+        &["strut"],
+        "",
+        "\\phantom{\\rule[0.3\\baselineskip]{0}{0.7\\baselineskip}}",
+    )
+    .expand()
+    .capture(),
+    d(&["mathstrut"], "", "\\vphantom{(}").expand().capture(),
+    d(&["liminf"], "", "\\operatorname*{lim\\,inf}")
+        .expand()
+        .capture(),
+    d(&["limsup"], "", "\\operatorname*{lim\\,sup}")
+        .expand()
+        .capture(),
+    // read by the parser: table rules and cells, settings kept as written
+    f(&["hline"], "", TableRule),
+    f(&["cline"], "m", TableRule),
+    f(&["multicolumn"], "m m", Cell(Multicolumn)),
+    f(
+        &["setlength"],
+        "m m",
+        LengthSetting {
+            lengths: ARRAY_LENGTHS,
+        },
+    ),
+    f(
+        &["def"],
+        "m m",
+        MacroDefinition {
+            lengths: &["\\arraystretch"],
+        },
+    ),
+    f(&["newcommand"], "m m", MacroDefinition { lengths: &[] }),
+    f(&["renewcommand"], "m m", MacroDefinition { lengths: &[] }),
+    f(&["providecommand"], "m m", MacroDefinition { lengths: &[] }),
 ];

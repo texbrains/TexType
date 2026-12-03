@@ -65,10 +65,13 @@ fn package_commands_match_typescript() {
         );
         return;
     };
-    let want: Vec<String> = serde_json::from_str(&text).expect("a JSON list");
-    let got: Vec<String> = typeset::expand::package_commands()
+    let mut want: Vec<String> = serde_json::from_str(&text).expect("a JSON list");
+    // the names come from the command table, in its order
+    let mut got: Vec<String> = typeset::expand::package_commands()
         .iter()
         .map(|name| name.to_string())
         .collect();
+    want.sort();
+    got.sort();
     assert_eq!(got, want);
 }

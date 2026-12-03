@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::color::{default_background_color_map, default_color_map};
 use super::js::{number_to_string, parse_float, to_number};
-use super::macros::{default_macros, MacroDictionary};
+use super::macros::{default_macro, MacroDictionary};
 use super::registers::{convert_dimension_to_pt, default_registers, Registers, PT_PER_EM};
 use super::types::{
     Dimension, Glue, LatexValue, MacroDefinition, MathstyleName, RegisterValue, Style, ValueKind,
@@ -23,8 +23,8 @@ pub struct Context {
     pub min_font_scale: f64,
     pub max_matrix_cols: usize,
     pub placeholder_symbol: String,
-    /// the macros getMacro reads
-    pub macros: Rc<MacroDictionary>,
+    /// the user's macros, which replace the defined commands of the table (None: the table's)
+    pub macros: Option<Rc<MacroDictionary>>,
     pub mathstyle: MathstyleName,
     pub color: String,
     pub background_color: String,
@@ -46,7 +46,7 @@ impl Context {
             min_font_scale: 0.0,
             max_matrix_cols: 10,
             placeholder_symbol: "\u{25a2}".into(),
-            macros: Rc::new(default_macros().clone()),
+            macros: None,
             mathstyle: MathstyleName::Display,
             color: String::new(),
             background_color: String::new(),
@@ -75,10 +75,13 @@ impl Context {
         c
     }
 
-    /// getMacro
+    /// getMacro: the user's macro of the name, or (with no user macros) the table's defined command.
     pub fn get_macro(&self, token: &str) -> Option<MacroDefinition> {
         let name = token.strip_prefix('\\')?;
-        self.macros.get(name).cloned()
+        match &self.macros {
+            Some(user) => user.get(name).cloned(),
+            None => default_macro(name),
+        }
     }
 
     /// True if the register exists and its value is truthy (`if (this.context.registers[name])`).

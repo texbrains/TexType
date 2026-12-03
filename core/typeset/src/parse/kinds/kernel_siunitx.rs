@@ -2,7 +2,7 @@
 //! mode: numbers parsed and formatted (digit groups of three from five digits on, e-notation as x 10^n, compact
 //! uncertainty, an explicit + dropped), units upright with a thin space between them, \per as a negative power,
 //! and a thin space between number and unit (none before \degree, \arcminute, \arcsecond). Ported from
-//! ui/kernel/src/kernel/latex-commands/kernel-siunitx.ts (read by the package scanner of kernel_packages.rs).
+//! ui/kernel/src/kernel/latex-commands/kernel-siunitx.ts (the siunitx readings of crate::commands::Reading).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 use regex::{Captures, Regex};
 
 use super::kernel_xparse::{Cursor, XArgs, JS_SPACE};
+use crate::commands::Reading;
 use crate::parse::js::trim;
-use crate::parse::registry::Registry;
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(&pattern.replace("{S}", JS_SPACE)).expect("siunitx pattern"))
@@ -133,7 +133,7 @@ pub fn format_number(input: &str) -> String {
 }
 
 /// An edited number slot back to siunitx input.
-fn write_number(latex: &str, _kind: &str) -> String {
+pub(super) fn write_number(latex: &str, _kind: &str) -> String {
     static TIMES: OnceLock<Regex> = OnceLock::new();
     static REST: OnceLock<Regex> = OnceLock::new();
     let s = re(&TIMES, r"\\times{S}*10\^\{?(-?[0-9]+)\}?").replace_all(latex, "e${1}");
@@ -470,14 +470,14 @@ fn literal_unit(text: &str) -> String {
 }
 
 /// An edited unit slot back to siunitx (literal) input.
-fn write_unit(latex: &str, _kind: &str) -> String {
+pub(super) fn write_unit(latex: &str, _kind: &str) -> String {
     static MATHRM: OnceLock<Regex> = OnceLock::new();
     let s = re(&MATHRM, r"\\mathrm\{([^{}]*)\}").replace_all(latex, "${1}");
     strip_spaces(&s.replace("\\,", "."))
 }
 
 /// An edited angle slot back to siunitx input.
-fn write_angle(latex: &str, _kind: &str) -> String {
+pub(super) fn write_angle(latex: &str, _kind: &str) -> String {
     let s = latex
         .replace("{}^{\\circ}", ";")
         .replace("{}^{\\prime\\prime}", "")
@@ -637,17 +637,23 @@ fn angle(c: &mut Cursor, a: &mut XArgs) -> String {
     a.slot_as(n, &display)
 }
 
-/// The siunitx command `name` read at the cursor, or None if `name` is not one.
-pub fn read(name: &str, c: &mut Cursor, a: &mut XArgs) -> Option<String> {
-    Some(match name {
-        "num" => num(c, a),
-        "qty" | "SI" => quantity(c, a),
-        "unit" | "si" => unit_command(c, a),
-        "ang" => angle(c, a),
-        "numlist" => num_list(c, a),
-        "qtylist" | "SIlist" => quantity_list(c, a),
-        "numrange" => num_range(c, a),
-        "qtyrange" | "SIrange" => quantity_range(c, a),
+/// A siunitx reading at the cursor, or None if the reading is not siunitx's (or, strict, the input is no number
+/// and unit).
+pub fn read(reading: &Reading, c: &mut Cursor, a: &mut XArgs) -> Option<String> {
+    Some(match *reading {
+        Reading::Number => num(c, a),
+        Reading::NumberUnit { strict } => {
+            if strict && !is_quantity(c) {
+                return None;
+            }
+            quantity(c, a)
+        }
+        Reading::Unit => unit_command(c, a),
+        Reading::Angle => angle(c, a),
+        Reading::NumberList => num_list(c, a),
+        Reading::NumberUnitList => quantity_list(c, a),
+        Reading::NumberRange => num_range(c, a),
+        Reading::NumberUnitRange => quantity_range(c, a),
         _ => return None,
     })
 }
@@ -664,13 +670,6 @@ pub fn is_quantity(c: &Cursor) -> bool {
     }
     let text = strip_spaces(&number);
     text.bytes().any(|b| b.is_ascii_digit()) && number_re().is_match(&text)
-}
-
-/// The writers of edited siunitx slots.
-pub fn register(r: &mut Registry) {
-    r.define_argument_writer("si-number", write_number);
-    r.define_argument_writer("si-unit", write_unit);
-    r.define_argument_writer("si-angle", write_angle);
 }
 
 #[cfg(test)]

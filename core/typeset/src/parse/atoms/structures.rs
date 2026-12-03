@@ -287,7 +287,13 @@ pub fn enclose_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> S
     }
     let a = tree.atom(id);
     let mut command = a.command.clone();
-    if let (AtomKind::Enclose(e), "\\enclose") = (&a.kind, a.command.as_str()) {
+    // MathJax's \enclose writes its notations (cancel.sty's strikes do not)
+    let enclose = a
+        .command
+        .strip_prefix('\\')
+        .and_then(crate::commands::structure_of)
+        == Some(&crate::commands::Structure::Enclose);
+    if let (AtomKind::Enclose(e), true) = (&a.kind, enclose) {
         let keys: Vec<&str> = e.notation.iter().map(|(k, _)| k.as_str()).collect();
         command += &format!("{{{}}}", keys.join(" "));
         let mut style = String::new();

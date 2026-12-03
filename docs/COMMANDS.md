@@ -1,7 +1,7 @@
 # Commands
 
 How TexType knows LaTeX commands: one table, one entry per command (decided 2026-12-02, `DECISIONS.md`, "One
-command, one definition"). This is the plan; steps 0 to 2 are done (section 4). Counts were measured on
+command, one definition"). This is the plan; steps 0 to 3 are done (section 4). Counts were measured on
 `gpui-migration` at 851b700, from the built registry where possible.
 
 ## 1. Where command knowledge lives today
@@ -294,6 +294,66 @@ still runs before the table in `scan_macro` and takes `\ang` and `\qty` before t
 registered by kind name in the registry; `parse/macros.rs` still defines the physics matrix and `\substack` macros
 that the Wrapper and Substack entries shadow. Found while testing, not changed: parsing `\sbmqty[x]{a}{b}{c}` (a
 physics matrix with a size that is not a number) does not finish; memory grows until the process is killed.
+
+Done: step 3. The 317 default macros and the 122 package commands are entries; `parse/macros.rs` keeps only the
+normalization of user macros. New `What` variants: `Defined` (body, `without_last` for a last `g`, `expand`,
+`capture`), `Read(Reading)` (a package reading) and `Forms(&[Form])` (`Form { args, what }`, tried in order).
+298 macros remain: 238 `Defined` entries (`texvc` 68, `physics` 47, `input` 35, `amsmath` 33, `own` 23,
+`mathtools` 20, `latex` 6, `amssymb` 3, `braket` 2, `mhchem` 1) and 60 plain definitions that are the second form
+of a package command (57 physics, `\Braket \Set \set`); used in text mode, or where the input is no form of the
+package, as before. The 122 package commands: 46 `Read` entries (physics 34, siunitx 11, bbm 1), 60 `Forms` with a
+plain definition, and 16 other `Forms`: `\qty` (siunitx `NumberUnit { strict }`, then physics `Quantity`) and the 15
+LaTeX functions physics redefines (`\sin` ... `\ln`: physics `Trig`, then LaTeX's operator; in `physics.rs` with
+`replaces: Latex`). `\braket` is `Forms`: braket.sty's bar form (`BraketBar`), physics' `InnerProduct`, the plain
+definition. `commands/kinds.rs` `Reading` has 32 kinds (physics, braket.sty and bbm 24, siunitx 8); the reader functions
+match the kind, not the name (`kernel_packages.rs` tries the entry's readings in order; a star left over still
+rejects the command). `PACKAGE_COMMANDS` is gone; `expand::package_commands()` lists the entries with a reading.
+The argument writers are found by the slot kind of the signature (`m:matrix(pmatrix)`, `m:text`, `m:si-number`,
+`m:si-unit`, `m:si-angle`; `parse::kinds::slot_writer`); `Registry.package_scanner` and `argument_writers` are
+gone. Signatures take `s`, `g`, `t<token>`, `d<open><close>`; a slot kind must be known (table test). New files
+`braket`, `bbm`, and for the parser's own kinds `booktabs`, `arydshln`, `multirow` (three packages added).
+
+Parser name checks now read entries: `\placeholder` (kind `Placeholder`, own), `\setlength` (`LengthSetting`
+with its 5 lengths), `\def \newcommand \renewcommand \providecommand` (`MacroDefinition`, `\def` with
+`\arraystretch`), the 11 table rules (`TableRule`, arguments from the signature: `\cmidrule` `o d() m`) and 3 cell
+commands (`Cell`), the source kept by `\llap \rlap \class \cssId \htmlData` (a `verbatim` parameter of `Lap`
+and `Annotation`; so `\htmlClass` and `\htmlId` are their own entries, as they behaved differently), the
+`scan_macro` skip list (gone: no macro has a structure's name), `\kernelmacroarg` (the name of the `Slot` entry),
+`\enclose` in the serializer and the serializer's size commands (from the `Size` entries). These kinds are not
+functions of the registry (`Structure::read_by_parser`). Left: the syntax list, `\tabularnewline` and `\global`;
+the delimiter names and `\prime` in `delims.rs`; an error atom `\hline` taken as a rule in `atoms/array.rs`; the
+serializer's alphabets, `\textcolor`, `\colorbox`, `\bm`/`\mathbf` (with the layout's copy, step 4); the
+`lines` environment.
+
+Removed because no input reached them (each name was always read by its macro or reading first): the 18 `Wrapper`
+structures (physics matrices, `\qq`, `\qqtext`) and kind `Wrapper`, their 18 macros and `\substack`'s macro;
+the structures `\ang`, `\arccsc`, `\arcsec` (the reading always takes them), `\doublecap`, `\doublecup`,
+`\liminf`, `\limsup`, `\mathstrut` (and kind `Strut`), `\mod` (the macro took them). Five names are both a
+symbol and a definition: `\coloneq`, `\coloneqq`, `\colonequals`, `\restriction`, `\sslash` read as the
+definition, their typed character as the symbol. Kept so (`Symbol.typed`, skipped by the uniqueness test); it
+wants an owner decision, like `\~` and `\!`.
+
+Proof: `TYPESET_PARSE_STRICT=1 cargo test -p typeset --release` green (parse.rs 1,604 of 1,604, pictures, oracle,
+latex_path with the same 18/24 known differences, svg_cases, expand, mhchem); the step 2 dump extended by the
+default macros (definition, arguments, flags), the package command list, every macro and package command name in
+the 27 forms (719 names, 113,894 trees, and a few trees with user macros): every tree identical; the registry
+differs only by the 27 removed functions and the 19 removed macros. `parse.rs`'s test against the TypeScript with
+the same definitions stays skipped (its file is for the registry of step 1). One change for user macros: a user
+macro named `\substack` (or a physics matrix in text mode) is no longer ignored.
+
+Fixed: `\sbmqty[x]{a}{b}{c}` never finished. The `[` taken as the matrix's argument starts the column
+specification of the small matrix, which runs past the group's end; the environment then met the `}` of its group
+before any content, and the table-rule check (`scan_table_mark`) reset the parser's count of steps without progress
+on every turn, so its guard never ended the loop. Backing out of that check now leaves the count as it was: the
+environment ends at its group's brace, as `{\begin{matrix}a}` always did (unbalanced environment, the rest of the
+formula is not read; the LaTeX written back is the input). physics.sty would print a small bracket matrix of `[`
+followed by `x]{a}{b}{c}`; reading `[` as a cell instead of a column specification changes the trees of the
+matrices that end today (`\pmqty[x]`), so it is left. A test parses the four bracket forms of six matrix commands
+in a thread with a time limit.
+
+Notes for step 4: the layout still dispatches by name on the atoms of defined and read commands (`MacroAtom`s
+named `\pmod`, `\mathbbm` ...); `name_of(Structure)` gives a kind's first name. Readings keep their signatures as
+documentation (the reader code reads the arguments); step 8 turns them into bodies.
 
 `svg_cases.rs` (SVG writer against the TypeScript) and `mhchem.rs` (mhchem text against the TypeScript) know no
 command; they stay until `ui/kernel` is removed.

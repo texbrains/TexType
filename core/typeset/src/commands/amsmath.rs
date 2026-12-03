@@ -76,6 +76,10 @@ const fn cases(right: bool, display: bool, text_column: bool) -> super::Rows {
     }
 }
 
+const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    super::defined(Package::Amsmath, names, args, body)
+}
+
 pub const COMMANDS: &[Command] = &[
     s(&["implies"], Rel, '\u{27f9}'),
     s(&["impliedby"], Rel, '\u{27f8}'),
@@ -121,17 +125,6 @@ pub const COMMANDS: &[Command] = &[
     e(&["cases"], "", rows(cases(false, false, false))),
     e(&["subarray"], "m:colspec", rows(Subarray)),
     // commands with arguments, switches
-    f(
-        &["mod"],
-        "",
-        Operator {
-            text: None,
-            limits: OverUnder,
-            function: false,
-            variant: "main",
-            upright: false,
-        },
-    ),
     f(
         &["dfrac"],
         FRACTION,
@@ -201,4 +194,61 @@ pub const COMMANDS: &[Command] = &[
     f(&["notag"], "", NoTag),
     // a line of text between the rows of an alignment
     f(&["intertext"], "m:text", Intertext),
+    d(&["dots"], "", "\\ldots"),
+    d(&["dotsc"], "", "\\ldots"),
+    d(&["dotso"], "", "\\ldots"),
+    d(&["dotsb"], "", "\\cdots"),
+    d(&["dotsm"], "", "\\cdots"),
+    d(&["dotsi"], "", "\\cdots"),
+    d(&["medspace"], "", "\\:"),
+    d(&["negmedspace"], "", "\\mkern-4mu"),
+    d(&["thickspace"], "", "\\;"),
+    d(&["negthickspace"], "", "\\mkern-5mu"),
+    d(&["pod"], "m", "\\quad(#1)"),
+    d(&["sideset"], "m m m", "{}#1#3#2"),
+    d(&["iff"], "", "\\;\\Longleftrightarrow\\;")
+        .expand()
+        .capture(),
+    d(&["injlim"], "", "\\operatorname*{inj\\,lim}")
+        .expand()
+        .capture(),
+    d(&["projlim"], "", "\\operatorname*{proj\\,lim}")
+        .expand()
+        .capture(),
+    d(&["varlimsup"], "", "\\operatorname*{\\overline{lim}}")
+        .expand()
+        .capture(),
+    d(&["varliminf"], "", "\\operatorname*{\\underline{lim}}")
+        .expand()
+        .capture(),
+    d(
+        &["varinjlim"],
+        "",
+        "\\operatorname*{\\underrightarrow{lim}}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["varprojlim"],
+        "",
+        "\\operatorname*{\\underleftarrow{lim}}",
+    )
+    .expand()
+    .capture(),
+    d(&["varGamma"], "", "\\mathit{\\Gamma}").capture(),
+    d(&["varDelta"], "", "\\mathit{\\Delta}").capture(),
+    d(&["varTheta"], "", "\\mathit{\\Theta}").capture(),
+    d(&["varLambda"], "", "\\mathit{\\Lambda}").capture(),
+    d(&["varXi"], "", "\\mathit{\\Xi}").capture(),
+    d(&["varPi"], "", "\\mathit{\\Pi}").capture(),
+    d(&["varSigma"], "", "\\mathit{\\Sigma}").capture(),
+    d(&["varUpsilon"], "", "\\mathit{\\Upsilon}").capture(),
+    d(&["varPhi"], "", "\\mathit{\\Phi}").capture(),
+    d(&["varPsi"], "", "\\mathit{\\Psi}").capture(),
+    d(&["varOmega"], "", "\\mathit{\\Omega}").capture(),
+    d(&["pmod"], "m", "\\quad(\\operatorname{mod}\\ #1)"),
+    d(&["mod"], "m", "\\quad\\operatorname{mod}\\,\\,#1").capture(),
+    d(&["bmod"], "", "\\;\\mathbin{\\operatorname{mod }}").capture(),
+    // read by the parser: a cell of dots across columns
+    f(&["hdotsfor"], "o m", Cell(super::kinds::Cell::Hdotsfor)),
 ];

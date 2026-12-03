@@ -1,14 +1,15 @@
 //! What each structure kind of the command table (crate::commands::Structure) reads and builds: the atom of the
 //! kind, from the entry's parameters. Ported from ui/kernel/src/kernel/latex-commands (one definition there per
-//! group of names, here per kind). Also the package readers (physics, braket.sty, bbm, siunitx), still matched
-//! by name until they become entries.
+//! group of names, here per kind). Also the package readings (physics, braket.sty, bbm, siunitx: the entries'
+//! `Reading`s) and how an edited slot of one is written back.
 
 use crate::commands::kinds::{Fraction, Limits, Space};
 use crate::commands::{Command, Structure};
 use crate::parse::atom::{arg_atoms, AtomId, AtomOptions, Tree};
+use crate::parse::atoms::macro_atom::ArgumentWriter;
 use crate::parse::atoms::CreateOptions;
 use crate::parse::parser::Parser;
-use crate::parse::registry::{CreateAtomOptions, Function, Registry};
+use crate::parse::registry::{CreateAtomOptions, Function};
 use crate::parse::types::{self, Argument, AtomType};
 
 mod accents;
@@ -26,11 +27,12 @@ mod packages;
 mod stacks;
 mod styles;
 
-/// What the parser does with a structure entry: its reading and its atom.
-pub fn function(c: &'static Command, s: &'static Structure) -> Function {
+/// What the parser does with a structure entry: its reading and its atom; None for the kinds the parser reads
+/// itself (Structure::read_by_parser).
+pub fn function(c: &'static Command, s: &'static Structure) -> Option<Function> {
     let name = c.names[0];
     use Structure as S;
-    match *s {
+    Some(match *s {
         S::Operator {
             text,
             limits,
@@ -79,7 +81,7 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Function {
         S::BBox => boxes::bbox(),
         S::Boxed => boxes::boxed_math(),
         S::TextBox { options } => boxes::text_box(options),
-        S::Annotation { written } => boxes::annotation(written),
+        S::Annotation { written, .. } => boxes::annotation(written),
         S::MathChoice => boxes::math_choice(),
         S::CharCode => boxes::char_code(),
         S::Rule => boxes::rule(),
@@ -89,8 +91,7 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Function {
             depth,
         } => boxes::phantom(width, height, depth),
         S::Smash => boxes::smash(),
-        S::Strut => boxes::strut(),
-        S::Lap { align } => boxes::lap(align),
+        S::Lap { align, .. } => boxes::lap(align),
         S::Raise { lower } => boxes::raise(name, lower),
         S::Slot => boxes::slot(),
         S::Register => boxes::register(),
@@ -117,17 +118,29 @@ pub fn function(c: &'static Command, s: &'static Structure) -> Function {
         S::ChemArrow => packages::chem_arrow(),
         S::ChemLap => packages::chem_lap(),
         S::DisplayLines => lines::display_lines(),
-        S::Wrapper { open, close } => lines::wrapper(open, close),
         S::Substack => lines::substack(),
         S::Tag | S::Intertext => lines::text_line(),
         S::Label => lines::label(name),
         S::NoTag => lines::no_tag(),
-    }
+        S::Placeholder
+        | S::LengthSetting { .. }
+        | S::MacroDefinition { .. }
+        | S::TableRule
+        | S::Cell(_) => return None,
+    })
 }
 
-/// Set the package scanner and the writers of edited package-command arguments.
-pub fn register_readers(r: &mut Registry) {
-    kernel_packages::register(r);
+/// How an edited slot of a package command is written back into its source, by the slot kind its signature
+/// names (crate::commands::args); none: the slot's LaTeX.
+pub fn slot_writer(kind: &str) -> Option<ArgumentWriter> {
+    Some(match kind {
+        "matrix" => kernel_packages::write_matrix,
+        "text" => kernel_packages::write_text,
+        "si-number" => kernel_siunitx::write_number,
+        "si-unit" => kernel_siunitx::write_unit,
+        "si-angle" => kernel_siunitx::write_angle,
+        _ => return None,
+    })
 }
 
 fn limits_of(limits: Limits) -> types::Limits {

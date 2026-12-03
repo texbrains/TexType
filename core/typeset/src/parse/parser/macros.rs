@@ -1,20 +1,20 @@
-//! Macros: the package commands (physics, braket, siunitx: read by the registry's package scanner) and macro
-//! definitions, expanded into a MacroAtom. Ported from ui/kernel/src/kernel/core/parser.ts (scanMacro) and
-//! latex-commands/kernel-physics-matrices.ts.
+//! Macros: the package commands (physics, braket, siunitx: their entries' readings, kinds/kernel_packages.rs) and
+//! the defined commands (the table's, or the user's), expanded into a MacroAtom. Ported from
+//! ui/kernel/src/kernel/core/parser.ts (scanMacro).
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{ParseLatexOptions, Parser};
-use crate::commands::{Structure, What};
 use crate::parse::atom::AtomId;
 use crate::parse::atoms::{new_macro, MacroOptions};
-use crate::parse::registry::registry;
+use crate::parse::kinds::kernel_packages::scan_package_command;
+use crate::parse::kinds::kernel_xparse::slot_command;
 use crate::parse::tokenizer::{tokens_to_string, MacroArgs};
 use crate::parse::types::ParseMode;
 
 /// Mark the parameters of an unexpanded macro's definition as its slots: each `#n` not after `\` becomes
-/// `\kernelmacroarg{n}{#n}`.
+/// `\kernelmacroarg{n}{#n}` (the command of the slot entry).
 fn track_arguments(definition: &str) -> String {
     let chars: Vec<char> = definition.chars().collect();
     let mut out = String::new();
@@ -27,7 +27,7 @@ fn track_arguments(definition: &str) -> String {
             && (i == 0 || chars[i - 1] != '\\')
         {
             let n = chars[i + 1];
-            out += &format!("\\kernelmacroarg{{{n}}}{{#{n}}}");
+            out += &format!("{}{{{n}}}{{#{n}}}", slot_command());
             i += 2;
             continue;
         }
@@ -41,18 +41,9 @@ impl Parser {
     /// A package command or a macro and its arguments, as a MacroAtom; None if `name` is neither.
     pub fn scan_macro(&mut self, name: &str) -> Option<AtomId> {
         if self.parse_mode() == ParseMode::Math {
-            if let Some(scanner) = registry().package_scanner {
-                if let Some((atom, index)) = scanner(self, name) {
-                    self.index = index;
-                    return Some(atom);
-                }
-            }
-        }
-        // the commands that read their brace group as written are not expanded as macros of the same name
-        let bare = name.get(1..).unwrap_or("");
-        if let Some(c) = crate::commands::structure_of(bare) {
-            if let What::Structure(Structure::Wrapper { .. } | Structure::Substack) = c.what {
-                return None;
+            if let Some((atom, index)) = scan_package_command(self, name) {
+                self.index = index;
+                return Some(atom);
             }
         }
         let def = self.context.get_macro(name)?;

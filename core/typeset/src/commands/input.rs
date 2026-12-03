@@ -18,6 +18,10 @@ const fn s(names: &'static [&'static str], class: super::Class, char: char) -> C
     symbol(Package::Input, names, class, char)
 }
 
+const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
+    super::defined(Package::Input, names, args, body)
+}
+
 pub const COMMANDS: &[Command] = &[
     // `preferred`: a typed U+2907 is read as \MapsTo, not as stmaryrd's \Mapsto
     s(&["parallelogram"], Ord, '\u{25b1}'),
@@ -38,7 +42,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["Koppa"], Ord, '\u{03d8}').ams(),
     s(&["sampi"], Ord, '\u{03e1}').ams(),
     s(&["Sampi"], Ord, '\u{03e0}').ams(),
-    s(&["colonequals"], Rel, '\u{2254}'),
+    // a typed character; the name reads as the definition below
+    s(&["colonequals"], Rel, '\u{2254}').typed(),
     // a typed `~` (U+007E) in math is written `\~`, which reads back as the text accent
     s(&["~"], Rel, '~').write_only(),
     s(&["differencedelta"], Rel, '\u{2206}'),
@@ -57,8 +62,6 @@ pub const COMMANDS: &[Command] = &[
     f(&["sh"], "", FUNCTION_NAME),
     f(&["tg"], "", FUNCTION_NAME),
     f(&["th"], "", FUNCTION_NAME),
-    f(&["arcsec"], "", FUNCTION_NAME),
-    f(&["arccsc"], "", FUNCTION_NAME),
     f(&["arsinh"], "", FUNCTION_NAME),
     f(&["arcosh"], "", FUNCTION_NAME),
     f(&["artanh"], "", FUNCTION_NAME),
@@ -83,4 +86,97 @@ pub const COMMANDS: &[Command] = &[
     f(&["xLongleftarrow"], "o m", ExtensibleArrow).mode(Both),
     f(&["xlongleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
     f(&["xLongleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    d(&["ratio"], "", "\\vcentcolon").expand().capture(),
+    d(&["coloncolon"], "", "\\dblcolon").expand().capture(),
+    d(&["colonequals"], "", "\\coloneq").expand().capture(),
+    d(&["coloncolonequals"], "", "\\Coloneq").expand().capture(),
+    d(&["equalscolon"], "", "\\eqcolon").expand().capture(),
+    d(&["equalscoloncolon"], "", "\\Eqcolon").expand().capture(),
+    d(&["colonminus"], "", "\\colondash").expand().capture(),
+    d(&["coloncolonminus"], "", "\\Colondash")
+        .expand()
+        .capture(),
+    d(&["minuscolon"], "", "\\dashcolon").expand().capture(),
+    d(&["minuscoloncolon"], "", "\\Dashcolon")
+        .expand()
+        .capture(),
+    d(&["coloncolonapprox"], "", "\\Colonapprox")
+        .expand()
+        .capture(),
+    d(&["coloncolonsim"], "", "\\Colonsim").expand().capture(),
+    d(
+        &["simcolon"],
+        "",
+        "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\vcentcolon}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["Simcolon"],
+        "",
+        "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\dblcolon}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["simcoloncolon"],
+        "",
+        "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\dblcolon}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["approxcolon"],
+        "",
+        "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\vcentcolon}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["Approxcolon"],
+        "",
+        "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\dblcolon}",
+    )
+    .expand()
+    .capture(),
+    d(
+        &["approxcoloncolon"],
+        "",
+        "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\dblcolon}",
+    )
+    .expand()
+    .capture(),
+    d(&["varparallel"], "", "\\mathrel{⫽}"),
+    d(&["parallelslant"], "", "\\mathrel{⫽}"),
+    d(&["sslash"], "", "\\mathbin{⫽}"),
+    d(&["diagdown"], "", "\\backslash"),
+    d(&["qed"], "", "\\square"),
+    d(&["qedsymbol"], "", "\\square"),
+    d(&["nicefrac"], "m m", "^{#1}\\!\\!/\\!_{#2}")
+        .expand()
+        .capture(),
+    d(&["phase"], "m", "\\enclose{phasorangle}{#1}").expand(),
+    d(&["notni"], "", "\\mathrel{\\char`∌}").expand().capture(),
+    d(&["plim"], "", "\\mathop{\\operatorname{plim}}\\limits")
+        .expand()
+        .capture(),
+    d(&["argmin"], "", "\\operatorname*{arg\\,min}")
+        .expand()
+        .capture(),
+    d(&["argmax"], "", "\\operatorname*{arg\\,max}")
+        .expand()
+        .capture(),
+    d(&["angl"], "m", "\\enclose{actuarial}{#1}")
+        .expand()
+        .capture(),
+    d(&["angln"], "", "\\enclose{actuarial}{n}")
+        .expand()
+        .capture(),
+    d(&["anglr"], "", "\\enclose{actuarial}{r}")
+        .expand()
+        .capture(),
+    d(&["anglk"], "", "\\enclose{actuarial}{k}")
+        .expand()
+        .capture(),
+    d(&["anticomm"], "m m", "\\left\\{#1,#2\\right\\}"),
 ];

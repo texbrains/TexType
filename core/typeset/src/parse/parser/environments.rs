@@ -3,7 +3,8 @@
 //! scanTableMark, scanPositionArgument, scanEnvironment).
 
 use super::Parser;
-use crate::commands::Mode;
+use crate::commands::kinds::Cell;
+use crate::commands::{structure_of, Mode, Structure};
 use crate::parse::atom::{AtomId, AtomKind};
 use crate::parse::atoms::{new_table_mark, CellWrapper};
 use crate::parse::js::{parse_int, trim};
@@ -12,33 +13,18 @@ use crate::parse::registry::{registry, EnvironmentInput};
 use crate::parse::tokenizer::tokens_to_string;
 use crate::parse::types::{Argument, ColSpec, ColumnFormat, Dimension, GapValue, ParseMode};
 
-/// The rules a tabular row may start with and their arguments (`[` optional, `(` optional in parentheses,
-/// `{` required).
-fn table_rule_arguments(command: &str) -> Option<&'static str> {
-    Some(match command {
-        "\\hline" => "",
-        "\\cline" => "{",
-        "\\hdashline" => "[",
-        "\\cdashline" => "{[",
-        "\\toprule" => "[",
-        "\\midrule" => "[",
-        "\\bottomrule" => "[",
-        "\\cmidrule" => "[({",
-        "\\addlinespace" => "[",
-        "\\specialrule" => "{{{",
-        "\\morecmidrules" => "",
-        _ => return None,
-    })
-}
-
-/// The commands a tabular cell may start with, before their content.
-fn table_wrapper_arguments(command: &str) -> Option<&'static str> {
-    Some(match command {
-        "\\multicolumn" => "{{",
-        "\\multirow" => "[{[{[",
-        "\\hdotsfor" => "[{",
-        _ => return None,
-    })
+/// The arguments a table rule or cell command reads, from its signature: `[` optional, `(` optional in
+/// parentheses, `{` required.
+fn table_arguments(signature: &str) -> String {
+    crate::commands::args::parse(signature)
+        .unwrap_or_default()
+        .iter()
+        .map(|a| match a.letter {
+            "o" => '[',
+            "m" => '{',
+            _ => '(',
+        })
+        .collect()
 }
 
 const CELL_END: &[&str] = &["<}>", "&", "\\end", "\\cr", "\\\\", "\\tabularnewline"];
@@ -139,8 +125,8 @@ impl Parser {
         None
     }
 
-    /// At a row start a rule, at a cell start \multicolumn, \multirow or \hdotsfor: a TableMarkAtom (false,
-    /// index unchanged, if none follows).
+    /// At a row start a rule, at a cell start a cell command (\multicolumn, \multirow, \hdotsfor): a
+    /// TableMarkAtom (false, index unchanged, if none follows).
     fn scan_table_mark(&mut self, row_start: bool) -> bool {
         let list = self.mathlist().clone();
         if !list
@@ -150,24 +136,31 @@ impl Parser {
             return false;
         }
         let start = self.index;
+        // backing out leaves the parser's count of steps without progress as it was
+        let end_count = self.end_count;
         self.skip_whitespace();
         let command = self.get();
+        let entry = command
+            .strip_prefix('\\')
+            .and_then(crate::commands::command);
+        let structure = command.strip_prefix('\\').and_then(structure_of);
         let all_rules = list.iter().all(|&x| {
             matches!(
                 &self.tree.atom(x).kind,
                 AtomKind::TableMark { rule: Some(_), .. }
             )
         });
-        let rule_args = if row_start && all_rules {
-            table_rule_arguments(&command)
-        } else {
-            None
+        let rule = row_start && all_rules && structure == Some(&Structure::TableRule);
+        let cell = match structure {
+            Some(Structure::Cell(cell)) => Some(*cell),
+            _ => None,
         };
-        let wrapper_args = table_wrapper_arguments(&command);
-        let Some(pattern) = rule_args.or(wrapper_args) else {
+        let (Some(entry), true) = (entry, rule || cell.is_some()) else {
             self.index = start;
+            self.end_count = end_count;
             return false;
         };
+        let pattern = table_arguments(entry.args);
         let mut args: Vec<Option<String>> = Vec::new();
         let mut latex = command.clone();
         for kind in pattern.chars() {
@@ -184,6 +177,7 @@ impl Parser {
             let arg = self.scan_delimited_tokens(&open, close);
             if arg.is_none() && kind == '{' {
                 self.index = start;
+                self.end_count = end_count;
                 return false;
             }
             if let Some(a) = &arg {
@@ -195,7 +189,7 @@ impl Parser {
             }
             args.push(arg);
         }
-        if rule_args.is_some() {
+        let Some(cell) = cell.filter(|_| !rule) else {
             // a space after an argument stays (arydshln sees it)
             if latex != command && self.peek() == Some("<space>") {
                 latex.push(' ');
@@ -203,17 +197,17 @@ impl Parser {
             let mark = new_table_mark(&mut self.tree, Some(latex), None);
             self.mathlist().push(mark);
             return true;
-        }
-        let wrapper = match command.as_str() {
-            "\\multicolumn" => CellWrapper::Multicolumn {
+        };
+        let wrapper = match cell {
+            Cell::Multicolumn => CellWrapper::Multicolumn {
                 columns: int_or_one(args[0].as_ref()),
                 spec: args[1].clone().unwrap_or_default(),
             },
-            "\\hdotsfor" => CellWrapper::Hdotsfor {
+            Cell::Hdotsfor => CellWrapper::Hdotsfor {
                 columns: int_or_one(args[1].as_ref()),
                 spacing: args[0].clone(),
             },
-            _ => CellWrapper::Multirow {
+            Cell::Multirow => CellWrapper::Multirow {
                 rows: args[1].clone().unwrap_or_default(),
                 width: args[3].clone().unwrap_or_default(),
                 vpos: args[0].clone(),
@@ -223,7 +217,7 @@ impl Parser {
         };
         let mark = new_table_mark(&mut self.tree, None, Some(wrapper));
         self.mathlist().push(mark);
-        if command == "\\hdotsfor" {
+        if cell == Cell::Hdotsfor {
             return true;
         }
         // the content: in \multicolumn the cell's mode, in \multirow text
@@ -231,7 +225,7 @@ impl Parser {
         if !self.match_token("<{>") {
             return true;
         }
-        let mode = if command == "\\multirow" {
+        let mode = if cell == Cell::Multirow {
             ParseMode::Text
         } else {
             self.parse_mode()

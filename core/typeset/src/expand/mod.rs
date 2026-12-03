@@ -22,15 +22,24 @@ pub fn compatibility_macros(text: &str, keep: &HashSet<String>) -> String {
     macros::expand(&normalized, keep, 0)
 }
 
-/// The commands the kernel reads with their packages' own arguments (KERNEL_PACKAGE_COMMANDS in
-/// kernel-packages.ts): siunitx, physics, braket.sty and bbm.sty.
+/// The commands the parser reads with their packages' own arguments (siunitx, physics, braket.sty and bbm.sty):
+/// the names of the command table's entries that have a package reading, in table order.
 pub fn package_commands() -> &'static [&'static str] {
-    table::PACKAGE_COMMANDS
+    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        crate::commands::all()
+            .filter(|c| {
+                c.forms()
+                    .any(|(_, what)| matches!(what, crate::commands::What::Read(_)))
+            })
+            .flat_map(|c| c.names.iter().copied())
+            .collect()
+    })
 }
 
 /// `package_commands` as a set, to extend with a caller's own macro names.
 pub fn package_command_set() -> HashSet<String> {
-    table::PACKAGE_COMMANDS
+    package_commands()
         .iter()
         .map(|name| name.to_string())
         .collect()

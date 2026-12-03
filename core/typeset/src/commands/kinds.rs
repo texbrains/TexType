@@ -92,9 +92,11 @@ pub enum Structure {
     Tooltip {
         content: Mode,
     },
-    /// a class, id, style or link for the argument; `written`: written back with it
+    /// a class, id, style or link for the argument; `written`: written back with it; `verbatim`: the atom keeps
+    /// the command's source (MathJax's `\class`, `\cssId` and KaTeX's `\htmlData` do not)
     Annotation {
         written: bool,
+        verbatim: bool,
     },
     /// `\mathchoice`
     MathChoice,
@@ -113,11 +115,11 @@ pub enum Structure {
     },
     /// `\smash[t|b]{x}`
     Smash,
-    /// `\mathstrut`
-    Strut,
-    /// an overlap aligned `left`, `right` or `center`
+    /// an overlap aligned `left`, `right` or `center`; `verbatim`: the atom keeps the command's source (LaTeX's
+    /// `\llap` and `\rlap` do not)
     Lap {
         align: &'static str,
+        verbatim: bool,
     },
     /// a raised (or `lower`ed) box
     Raise {
@@ -176,11 +178,6 @@ pub enum Structure {
     ChemLap,
     /// `\displaylines{...}`: rows of one column
     DisplayLines,
-    /// a brace group read as written and parsed between `open` and `close`, written back as `\name{group}`
-    Wrapper {
-        open: &'static str,
-        close: &'static str,
-    },
     /// `\substack`
     Substack,
     /// `\tag`
@@ -191,6 +188,163 @@ pub enum Structure {
     NoTag,
     /// `\intertext`: a line of text between rows
     Intertext,
+    // read by the parser itself, not a function of the registry
+    /// `\placeholder[id][default][locked]{value}`
+    Placeholder,
+    /// `\setlength{\register}{value}` of one of these lengths: kept as written, an invisible atom
+    LengthSetting {
+        lengths: &'static [&'static str],
+    },
+    /// `\newcommand{\name}{value}` ...: a register's new value, kept as written; with `\def`, also one of these
+    /// lengths (`\def\arraystretch{1.5}`)
+    MacroDefinition {
+        lengths: &'static [&'static str],
+    },
+    /// a rule at the start of a table row (`\hline`, `\cmidrule(lr){1-2}`); its arguments are its signature (`o`,
+    /// `d()`, `m`)
+    TableRule,
+    /// a command at the start of a table cell, before its content (`\multicolumn{2}{c}{...}`)
+    Cell(Cell),
+}
+
+impl Structure {
+    /// Whether the parser reads the kind itself (not a function of the registry).
+    pub fn read_by_parser(&self) -> bool {
+        matches!(
+            self,
+            Structure::Placeholder
+                | Structure::LengthSetting { .. }
+                | Structure::MacroDefinition { .. }
+                | Structure::TableRule
+                | Structure::Cell(_)
+        )
+    }
+
+    /// Whether the atom keeps the command's source as written.
+    pub fn verbatim(&self) -> bool {
+        !matches!(
+            self,
+            Structure::Lap {
+                verbatim: false,
+                ..
+            } | Structure::Annotation {
+                verbatim: false,
+                ..
+            }
+        )
+    }
+}
+
+/// The commands a table cell may start with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// `\multicolumn{columns}{spec}{content}`
+    Multicolumn,
+    /// `\multirow[vpos]{rows}[bigstruts]{width}[vmove]{content}`, the content text
+    Multirow,
+    /// `\hdotsfor[spacing]{columns}`, no content
+    Hdotsfor,
+}
+
+/// How a package reads a command with optional, delimited or variable arguments (xparse), and what it expands
+/// to: a closed set, each read by code in parse/kinds/kernel_packages*.rs and kernel_siunitx.rs. The entry's
+/// signature names the arguments; the reading follows the package's definition (quoted there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// physics `\quantity`: a size, then the first of `{...}`, `[...]`, `(...)`, `|...|`
+    Quantity,
+    /// physics `\pqty` ...: a star or a size, the argument in delimiters, after `function` (physics `\fbraces`)
+    Braces {
+        open: &'static str,
+        close: &'static str,
+        function: Option<&'static str>,
+    },
+    /// physics `\comm` ...: a star or a size, two arguments in delimiters, comma separated
+    Bracket {
+        open: &'static str,
+        close: &'static str,
+    },
+    /// physics `\evaluated`: the bar after the argument (`[` or `(` before it in the delimited forms)
+    Evaluated,
+    /// physics `\matrixquantity`, `\smallmatrixquantity`: the matrix in the brackets the argument comes in
+    MatrixQuantity { small: bool },
+    /// physics `\pmqty` ...: the argument as the content of `environment` (its matrix generators written out),
+    /// between `open` and `close` ("" none)
+    Matrix {
+        environment: &'static str,
+        open: &'static str,
+        close: &'static str,
+    },
+    /// physics `\qq`: a text between quads
+    QuadText,
+    /// the argument (`#`) in a style; with `starred`, a star gives that one (physics `\vb`)
+    Style {
+        plain: &'static str,
+        starred: Option<&'static str>,
+    },
+    /// physics `\grad`, `\curl`, `\laplacian`: `op`, then the argument; `fbraced`: in physics `\fbraces`
+    VectorOperator { op: &'static str, fbraced: bool },
+    /// physics `\tr` ...: `op`, then the argument in braces, brackets or parentheses
+    OpBraces { op: &'static str },
+    /// physics `\pv`, `\PV`: the sign, then the argument as an ord
+    PrincipalValue { sign: &'static str },
+    /// physics `\trigbraces` after `op`: `[power](argument)`; `latex_defines`: LaTeX defines the name, only the
+    /// form with both is the package's (`\sin x` stays LaTeX's)
+    Trig {
+        op: &'static str,
+        latex_defines: bool,
+    },
+    /// physics `\differential`, `\variation`: the sign `d`
+    Differential { d: &'static str },
+    /// physics `\derivative`, `\functionalderivative`: the sign `d`
+    Derivative { d: &'static str },
+    /// physics `\partialderivative`
+    PartialDerivative,
+    /// physics `\bra`, and `\bra{a}\ket{b}` as their inner product
+    Bra,
+    /// physics `\ket`
+    Ket,
+    /// physics `\innerproduct`
+    InnerProduct,
+    /// braket.sty's `\braket{\phi|\psi}`: one argument with its own bar
+    BraketBar,
+    /// physics `\outerproduct`
+    OuterProduct,
+    /// physics `\expectationvalue`
+    ExpectationValue,
+    /// physics `\vev`
+    VacuumExpectationValue,
+    /// physics `\matrixelement`
+    MatrixElement,
+    /// braket.sty `\Braket`, `\Set`, `\set`: the argument split at its bars
+    Bars(Bars),
+    /// siunitx `\num`
+    Number,
+    /// siunitx `\qty`, `\SI`: a number and a unit; `strict`: only when the number is one (else not this form)
+    NumberUnit { strict: bool },
+    /// siunitx `\unit`, `\si`
+    Unit,
+    /// siunitx `\ang`
+    Angle,
+    /// siunitx `\numlist`
+    NumberList,
+    /// siunitx `\qtylist`, `\SIlist`
+    NumberUnitList,
+    /// siunitx `\numrange`
+    NumberRange,
+    /// siunitx `\qtyrange`, `\SIrange`
+    NumberUnitRange,
+}
+
+/// braket.sty's commands that split their argument at its bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bars {
+    /// `\Braket`: angle brackets, tall bars
+    Braket,
+    /// `\Set`: braces, tall bars
+    BigSet,
+    /// `\set`: braces, `\mid`
+    SmallSet,
 }
 
 /// An operator name as LaTeX's `\sin`: upright, scripts beside it, a function.
