@@ -1,0 +1,92 @@
+[
+  {
+    "file": "extra3/001-display.json",
+    "source": "\\fcolorbox{red}{yellow}{a}",
+    "reason": "today: rule 0: (0,-504990,773325,26214) != TeX (26214,-478776,720897,675384)"
+  },
+  {
+    "file": "extra3/001-text.json",
+    "source": "\\fcolorbox{red}{yellow}{a}",
+    "reason": "today: rule 0: (0,-504990,773325,26214) != TeX (26214,-478776,720897,675384)"
+  },
+  {
+    "file": "extra3/002-display.json",
+    "source": "x+\\colorbox{yellow}{ab}+y",
+    "reason": "today: rule 0: (1029914,-651719,1084987,848327) != TeX (1175546,-651719,1084987,848327)"
+  },
+  {
+    "file": "extra3/002-text.json",
+    "source": "x+\\colorbox{yellow}{ab}+y",
+    "reason": "today: rule 0: (1029914,-651719,1084987,848327) != TeX (1175546,-651719,1084987,848327)"
+  },
+  {
+    "file": "extra3/003-display.json",
+    "source": "\\boxed{x^2}",
+    "reason": "today: rule 1: (0,-762841,26214,959449) != TeX (0,-775948,26214,985663)"
+  },
+  {
+    "file": "extra3/003-text.json",
+    "source": "\\boxed{x^2}",
+    "reason": "today: rule 1: (0,-762841,26214,959449) != TeX (0,-775948,26214,985663)"
+  },
+  {
+    "file": "wide/085-display.json",
+    "source": "a \\pod{m}",
+    "reason": "the rewrite before the parser makes \\pod{m} \\quad(m); today: box 7.5+2.5x31.84384 != TeX 7.5+2.5x31.84358"
+  },
+  {
+    "file": "wide/085-text.json",
+    "source": "a \\pod{m}",
+    "reason": "the rewrite before the parser makes \\pod{m} \\quad(m); today: box 7.5+2.5x31.84384 != TeX 7.5+2.5x26.28816"
+  },
+  {
+    "file": "wide/127-display.json",
+    "source": "\\begin{array}{c|c} 1 & 2 \\\\ \\hline 3 & 4 \\end{array}",
+    "reason": "today: box 14.7+9.7x30.40002 != TeX 14.7+9.7x30.00003"
+  },
+  {
+    "file": "wide/127-text.json",
+    "source": "\\begin{array}{c|c} 1 & 2 \\\\ \\hline 3 & 4 \\end{array}",
+    "reason": "today: box 14.7+9.7x30.40002 != TeX 14.7+9.7x30.00003"
+  },
+  {
+    "file": "wide/128-display.json",
+    "source": "\\sum_{\\substack{0<i<m \\\\ 0<j<n}} P(i,j)",
+    "reason": "the rewrite before the parser makes \\substack an array; today: box 10.50006+32.16672x83.72522 != TeX 10.50006+20.34134x56.24506"
+  },
+  {
+    "file": "wide/128-text.json",
+    "source": "\\sum_{\\substack{0<i<m \\\\ 0<j<n}} P(i,j)",
+    "reason": "the rewrite before the parser makes \\substack an array; today: box 7.50006+20.55557x94.7808 != TeX 7.50006+8.7302x67.30064"
+  },
+  {
+    "file": "wide/129-display.json",
+    "source": "\\sideset{_a^b}{_c^d}\\sum",
+    "reason": "the rewrite before the parser makes \\sideset {}_a^b\\sum; today: box 18.36115+12.50006x20.94875 != TeX 12.88896+6.00005x25.61162"
+  },
+  {
+    "file": "wide/129-text.json",
+    "source": "\\sideset{_a^b}{_c^d}\\sum",
+    "reason": "the rewrite before the parser makes \\sideset {}_a^b\\sum; today: box 9.88896+3.00005x21.72273 != TeX 12.88896+6.00005x25.61162"
+  },
+  {
+    "file": "wide/134-display.json",
+    "source": "\\boxed{x=1}",
+    "reason": "today: rule 1: (0,-618951,26214,815559) != TeX (0,-632058,26214,841773)"
+  },
+  {
+    "file": "wide/134-text.json",
+    "source": "\\boxed{x=1}",
+    "reason": "today: rule 1: (0,-618951,26214,815559) != TeX (0,-632058,26214,841773)"
+  },
+  {
+    "file": "wide/144-display.json",
+    "source": "\\hat{\\hat{x}}",
+    "reason": "today: glyph 0: cmr10@655360 94 (23438,-172943) != TeX \"cmr10\" 94 (41643,-172943)"
+  },
+  {
+    "file": "wide/144-text.json",
+    "source": "\\hat{\\hat{x}}",
+    "reason": "today: glyph 0: cmr10@655360 94 (23438,-172943) != TeX \"cmr10\" 94 (41643,-172943)"
+  }
+]

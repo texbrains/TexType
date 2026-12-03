@@ -171,35 +171,23 @@ pub struct ArrayOptions {
     pub classes: Option<Vec<String>>,
 }
 
-const MULTILINE: &[&str] = &[
-    "lines",
-    "multline",
-    "multline*",
-    "align",
-    "split",
-    "gather",
-    "gathered",
-    "align*",
-    "gather*",
-    "flalign",
-    "flalign*",
-    "alignat",
-    "alignat*",
-    "eqnarray",
-    "eqnarray*",
-];
-
-fn is_cases_star(env: &str) -> bool {
-    matches!(env, "cases*" | "dcases*" | "rcases*" | "drcases*")
+/// The table entry of an environment.
+fn environment(name: &str) -> Option<&'static crate::commands::Environment> {
+    crate::parse::registry::registry()
+        .environments
+        .get(name)
+        .map(|d| d.env)
 }
 
 impl ArrayData {
+    /// Whether the rows are display lines (amsmath's display environments, and \displaylines' rows).
     pub fn is_multiline(&self) -> bool {
-        MULTILINE.contains(&self.environment_name.as_str())
+        self.environment_name == "lines"
+            || environment(&self.environment_name).is_some_and(|e| e.display_lines)
     }
     /// The mode of a column (mathtools' cases* family sets its second column in text).
     pub fn column_mode(&self, col: usize, mode: ParseMode) -> ParseMode {
-        if col == 1 && is_cases_star(&self.environment_name) {
+        if col == 1 && environment(&self.environment_name).is_some_and(|e| e.text_column()) {
             ParseMode::Text
         } else {
             mode
@@ -335,8 +323,9 @@ fn normalize_cells(
             a.is_multiline(),
         )
     };
+    let text_column = environment(&env).is_some_and(|e| e.text_column());
     let column_mode = |col: usize| {
-        if col == 1 && is_cases_star(&env) {
+        if col == 1 && text_column {
             ParseMode::Text
         } else {
             mode
@@ -717,7 +706,16 @@ pub fn array_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> Str
     if let Some(args) = &a.environment_arguments {
         result.push(args.clone());
     }
-    if env == "array" || env == "subarray" || env == "tabular" {
+    // the column specification argument (array, subarray, tabular)
+    let spec = crate::parse::registry::registry()
+        .environments
+        .get(env)
+        .is_some_and(|d| {
+            d.params
+                .iter()
+                .any(|p| !p.is_optional && p.kind == "colspec")
+        });
+    if spec {
         result.push("{".into());
         if let Some(spec) = &a.col_spec {
             result.push(spec.clone());
@@ -748,7 +746,8 @@ pub fn array_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> Str
                 tree,
                 cell,
                 options,
-                env == "tabular" || a.column_mode(col, mode) == ParseMode::Text,
+                environment(env).is_some_and(|e| e.cells == crate::commands::Mode::Text)
+                    || a.column_mode(col, mode) == ParseMode::Text,
             ));
         }
         if row + 1 < a.rows.len() || a.bottom_rules() > 0 {

@@ -20,80 +20,6 @@ use crate::parse::types::{
     Args, Argument, AtomType, BranchName, Dimension, LatexValue, Limits, ParseMode,
 };
 
-/// upgreek.sty (Euler option): upright Greek letters
-const UPGREEK: &[(&str, u32, &str, &str)] = &[
-    ("\\upalpha", 0x03b1, "", ""),
-    ("\\upbeta", 0x03b2, "", ""),
-    ("\\upgamma", 0x03b3, "", ""),
-    ("\\updelta", 0x03b4, "", ""),
-    ("\\upepsilon", 0x03f5, "", ""),
-    ("\\upvarepsilon", 0x03b5, "", ""),
-    ("\\upzeta", 0x03b6, "", ""),
-    ("\\upeta", 0x03b7, "", ""),
-    ("\\uptheta", 0x03b8, "", ""),
-    ("\\upvartheta", 0x03d1, "", ""),
-    ("\\upiota", 0x03b9, "", ""),
-    ("\\upkappa", 0x03ba, "", ""),
-    ("\\uplambda", 0x03bb, "", ""),
-    ("\\upmu", 0x03bc, "", ""),
-    ("\\upnu", 0x03bd, "", ""),
-    ("\\upxi", 0x03be, "", ""),
-    ("\\uppi", 0x03c0, "", ""),
-    ("\\upvarpi", 0x03d6, "", ""),
-    ("\\uprho", 0x03c1, "", ""),
-    ("\\upvarrho", 0x03f1, "", ""),
-    ("\\upsigma", 0x03c3, "", ""),
-    ("\\upvarsigma", 0x03c2, "", ""),
-    ("\\uptau", 0x03c4, "", ""),
-    ("\\upupsilon", 0x03c5, "", ""),
-    ("\\upphi", 0x03d5, "", ""),
-    ("\\upvarphi", 0x03c6, "", ""),
-    ("\\upchi", 0x03c7, "", ""),
-    ("\\uppsi", 0x03c8, "", ""),
-    ("\\upomega", 0x03c9, "", ""),
-    ("\\Upgamma", 0x0393, "", ""),
-    ("\\Updelta", 0x0394, "", ""),
-    ("\\Uptheta", 0x0398, "", ""),
-    ("\\Uplambda", 0x039b, "", ""),
-    ("\\Upxi", 0x039e, "", ""),
-    ("\\Uppi", 0x03a0, "", ""),
-    ("\\Upsigma", 0x03a3, "", ""),
-    ("\\Upupsilon", 0x03a5, "", ""),
-    ("\\Upphi", 0x03a6, "", ""),
-    ("\\Uppsi", 0x03a8, "", ""),
-    ("\\Upomega", 0x03a9, "", ""),
-];
-
-/// stmaryrd.sty symbols the kernel did not have (the others are in symbols.rs)
-const STMARYRD: &[(&str, u32, &str, &str)] = &[
-    ("\\llparenthesis", 0x2987, "mopen", ""),
-    ("\\rrparenthesis", 0x2988, "mclose", ""),
-    ("\\varcurlyvee", 0x22ce, "mbin", ""),
-    ("\\varcurlywedge", 0x22cf, "mbin", ""),
-    ("\\shortleftarrow", 0x2190, "mrel", ""),
-    ("\\shortrightarrow", 0x2192, "mrel", ""),
-    ("\\shortuparrow", 0x2191, "mrel", ""),
-    ("\\shortdownarrow", 0x2193, "mrel", ""),
-    ("\\varoplus", 0x2295, "mbin", ""),
-    ("\\varominus", 0x2296, "mbin", ""),
-    ("\\varotimes", 0x2297, "mbin", ""),
-    ("\\varoslash", 0x2298, "mbin", ""),
-    ("\\varodot", 0x2299, "mbin", ""),
-    ("\\varocircle", 0x229a, "mbin", ""),
-    ("\\varobslash", 0x29b8, "mbin", ""),
-    ("\\obslash", 0x29b8, "mbin", ""),
-    ("\\obar", 0x233d, "mbin", ""),
-    ("\\olessthan", 0x29c0, "mbin", ""),
-    ("\\ogreaterthan", 0x29c1, "mbin", ""),
-    ("\\boxempty", 0x25a1, "mbin", ""),
-    ("\\Mapsto", 0x2907, "mrel", ""),
-    ("\\llfloor", 0x230a, "mopen", ""),
-    ("\\rrfloor", 0x230b, "mclose", ""),
-    ("\\llceil", 0x2308, "mopen", ""),
-    ("\\rrceil", 0x2309, "mclose", ""),
-    ("\\bigsqcap", 0x2a05, "mop", ""),
-];
-
 /// A brace-delimited argument as written (\genfrac's delimiters, thickness and style).
 fn raw_argument(p: &mut Parser) -> String {
     p.skip_filler();
@@ -449,9 +375,6 @@ fn tensor() -> Function {
 
 /// Register the definitions of kernel-commands.ts, in its order.
 pub fn register(r: &mut Registry) {
-    r.define_symbols(UPGREEK, "mord", "");
-    r.define_symbols(STMARYRD, "", "");
-
     // amsmath \genfrac{left}{right}{thickness}{style}{num}{den}
     r.define_function(&["genfrac"], "", genfrac());
     // TeX's \above <dimen> and \abovewithdelims <delim><delim><dimen>

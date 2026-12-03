@@ -1,6 +1,7 @@
-//! The pictures the app puts into documents, for every LaTeX comparison case, in both font profiles: each must be
-//! exactly the stored SVG (testing/corpus/tex-layout/svg-*.jsonl), as ui/kernel/test/svg.test.mjs checks the
-//! TypeScript engine. Set TYPESET_PICTURES_SHOW=n to print the first n differences.
+//! The pictures the app puts into documents, for every LaTeX comparison case, in both font profiles, and for the
+//! extra formulas: each must be exactly the stored SVG (testing/corpus/tex-layout/svg-*.jsonl), as
+//! ui/kernel/test/svg.test.mjs checks the TypeScript engine. Set TYPESET_PICTURES_SHOW=n to print the first n
+//! differences; TYPESET_PICTURES_STORE=1 writes the extra pictures (svg-extra-*.jsonl) anew from their sources.
 
 mod common;
 
@@ -150,6 +151,67 @@ fn every_stored_picture_is_drawn_unchanged_newtx() {
 #[test]
 fn chemical_formulas_are_drawn_unchanged() {
     check("svg-mhchem.jsonl", None, LetterFont::Katex);
+}
+
+/// A number as JavaScript's JSON writes it (integers without a fraction).
+fn js_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        serde_json::to_string(&v).expect("number")
+    }
+}
+
+/// The stored line of one picture: source, style, then the drawing or the error.
+fn picture_line(source: &str, style: &str, letter: LetterFont) -> String {
+    let q = |s: &str| serde_json::to_string(s).expect("string");
+    let head = format!("{{\"source\":{},\"style\":{}", q(source), q(style));
+    match render_engine_svg(source, &options(style == "display", letter)) {
+        Ok(r) => format!(
+            "{head},\"body\":{},\"left\":{},\"right\":{},\"ascent\":{},\"descent\":{},\"missing\":{}}}",
+            q(&r.body),
+            js_number(r.left),
+            js_number(r.right),
+            js_number(r.ascent),
+            js_number(r.descent),
+            serde_json::to_string(&r.missing).expect("missing")
+        ),
+        Err(e) => format!("{head},\"error\":{}}}", q(&e)),
+    }
+}
+
+/// Write a stored picture file anew: each line's source and style drawn by this engine.
+fn store(name: &str, letter: LetterFont) {
+    let lines: Vec<String> = stored(name)
+        .iter()
+        .map(|l| {
+            picture_line(
+                l["source"].as_str().unwrap_or(""),
+                l["style"].as_str().unwrap_or(""),
+                letter,
+            )
+        })
+        .collect();
+    std::fs::write(corpus().join(name), lines.join("\n") + "\n").expect("stored pictures");
+}
+
+fn check_extra(name: &str, letter: LetterFont) {
+    if std::env::var("TYPESET_PICTURES_STORE").is_ok_and(|v| v == "1") {
+        store(name, letter);
+    }
+    check(name, None, letter);
+}
+
+/// The parser comparison formulas (tools/typeset-compare/parse-cases.ts, without options) and a few more, stored
+/// as this engine draws them (first proven identical to the TypeScript engine's pictures).
+#[test]
+fn every_extra_picture_is_drawn_unchanged_computer_modern() {
+    check_extra("svg-extra-cm.jsonl", LetterFont::Katex);
+}
+
+#[test]
+fn every_extra_picture_is_drawn_unchanged_newtx() {
+    check_extra("svg-extra-ntx.jsonl", LetterFont::Times);
 }
 
 /// The parser comparison formulas and a few more, drawn by the TypeScript engine in both profiles
