@@ -427,6 +427,12 @@ command; they stay until `ui/kernel` is removed.
 Why parse trees and expansions are retired, not re-baselined: their reference is the TypeScript engine, which will
 not follow. The stored pictures and the LaTeX cases are TexType's truth.
 
+Done: step 5 (2026-12-03). Retired: `tests/parse.rs` (1,604 trees equal to the TypeScript atoms' JSON, last green
+at step 4), the extra pictures' comparison with the TypeScript engine in `tests/pictures.rs`, and their tools
+(`tools/typeset-compare/parse*`, `pictures-extra.ts`, `render-build.mjs`, `render-entry.ts`). The stored pictures
+(3,262, `svg-extra-*` included), `latex_path.rs` and `oracle.rs` are the truth from here. `svg_cases.rs`,
+`mhchem.rs` and `expand.rs` stay (`expand.rs` until step 6).
+
 ## 5. Sketches
 
 `\nequiv`, `\notequiv`:

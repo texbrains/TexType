@@ -202,8 +202,8 @@ fn check_extra(name: &str, letter: LetterFont) {
     check(name, None, letter);
 }
 
-/// The parser comparison formulas (tools/typeset-compare/parse-cases.ts, without options) and a few more, stored
-/// as this engine draws them (first proven identical to the TypeScript engine's pictures).
+/// The formulas of the port's parser comparison and a few more, stored as this engine draws them (proven identical
+/// to the TypeScript engine's pictures before that comparison was retired, docs/COMMANDS.md step 5).
 #[test]
 fn every_extra_picture_is_drawn_unchanged_computer_modern() {
     check_extra("svg-extra-cm.jsonl", LetterFont::Katex);
@@ -212,51 +212,6 @@ fn every_extra_picture_is_drawn_unchanged_computer_modern() {
 #[test]
 fn every_extra_picture_is_drawn_unchanged_newtx() {
     check_extra("svg-extra-ntx.jsonl", LetterFont::Times);
-}
-
-/// The parser comparison formulas and a few more, drawn by the TypeScript engine in both profiles
-/// (target/typeset-compare/pictures-extra.jsonl, written by tools/typeset-compare/pictures-extra.ts; skipped when
-/// absent). Only while the engine moves to Rust.
-#[test]
-fn extra_pictures_match_the_typescript_engine() {
-    let path = common::repo().join("target/typeset-compare/pictures-extra.jsonl");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        eprintln!("skipped: run node tools/typeset-compare/pictures-extra.ts first");
-        return;
-    };
-    let show: usize = std::env::var("TYPESET_PICTURES_SHOW")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    let mut changed = Vec::new();
-    let mut count = 0;
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let want: Value = serde_json::from_str(line).expect("json line");
-        let letter = if want["letter"] == "times" {
-            LetterFont::Times
-        } else {
-            LetterFont::Katex
-        };
-        let source = want["source"].as_str().unwrap_or("");
-        let display = want["style"] == "display";
-        count += 1;
-        if let Err(d) = compare(source, display, letter, &want) {
-            if changed.len() < show {
-                eprintln!("{} {} {source}\n  {d}", want["letter"], want["style"]);
-            }
-            changed.push(format!("{} {} {source}", want["letter"], want["style"]));
-        }
-    }
-    eprintln!(
-        "pictures-extra: {} of {count} pictures drawn as the TypeScript engine draws them",
-        count - changed.len()
-    );
-    assert!(
-        changed.is_empty(),
-        "{} pictures differ: {:?}",
-        changed.len(),
-        &changed[..changed.len().min(40)]
-    );
 }
 
 /// What the caller gets for a formula the engine cannot draw: an mhchem argument with no TeX (the original's
