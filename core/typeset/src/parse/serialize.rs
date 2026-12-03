@@ -236,7 +236,8 @@ fn emit_color_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptions) -> Vec<
         if let (false, Some(color), true) = (options.skip_styles, color, differs) {
             if color != "none" {
                 let c = style.str("verbatimColor").unwrap_or(color);
-                result.push(latex_command("\\textcolor", &[c, &join_latex(&body)]));
+                let command = command_of(crate::commands::Structure::Color { argument: true });
+                result.push(latex_command(&command, &[c, &join_latex(&body)]));
                 continue;
             }
         }
@@ -258,7 +259,7 @@ fn emit_background_color_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptio
                 if !has_parent || parent_color.as_ref().and_then(|c| c.as_str()) != Some(bg) {
                     let c = style.str("verbatimBackgroundColor").unwrap_or(bg);
                     return latex_command(
-                        "\\colorbox",
+                        &command_of(crate::commands::Structure::ColorBox),
                         &[
                             c,
                             &join_latex(&emit_color_run(tree, &x, &options.with_mode("text"))),
@@ -349,29 +350,42 @@ fn emit_bold_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptions) -> Vec<S
             }
             let inner = join_latex(&emit_variant_run(tree, &x, options));
             if is_basic_bold(tree, first) {
-                latex_command("\\mathbf", &[&inner])
+                let bold = crate::commands::alphabet_of(crate::commands::kinds::Family::Bf)
+                    .map_or("", crate::commands::recorded_name);
+                latex_command(bold, &[&inner])
             } else {
-                latex_command("\\bm", &[&inner])
+                let bold = command_of(crate::commands::Structure::Bold { written: true });
+                latex_command(&bold, &[&inner])
             }
         })
         .collect()
 }
 
-fn variant_command(variant: &str) -> Option<&'static str> {
-    Some(match variant {
-        "calligraphic" | "calligraphic-uo" => "\\mathcal",
-        "fraktur" | "fraktur-uo" => "\\mathfrak",
-        "double-struck" | "double-struck-uo" => "\\mathbb",
-        "script" | "script-uo" => "\\mathscr",
-        "monospace" | "monospace-uo" => "\\mathtt",
-        "sans-serif" | "sans-serif-uo" => "\\mathsf",
-        "normal" | "normal-bold" | "ams" | "ams-bold" | "main" | "main-bold" => "",
-        "normal-up" | "ams-up" | "main-up" => "\\mathrm",
-        "normal-italic" => "\\mathnormal",
-        "ams-italic" | "main-italic" => "\\mathit",
-        "normal-bolditalic" | "ams-bolditalic" | "main-bolditalic" => "\\mathbfit",
-        _ => return None,
-    })
+/// The math alphabet command written for a variant string (the alphabet entry that names it), "" for none.
+fn variant_command(variant: &str) -> &'static str {
+    crate::commands::alphabet_written(variant).map_or("", crate::commands::recorded_name)
+}
+
+/// The variant string an alphabet is written back for: the variant, and for variants that are no alphabet of
+/// their own (normal, main, ams) its variant style after a `-` (`normal-up`).
+pub fn alphabet_key(variant: &str, variant_style: Option<&str>) -> String {
+    let plain = [
+        "calligraphic",
+        "fraktur",
+        "double-struck",
+        "script",
+        "monospace",
+        "sans-serif",
+    ];
+    match variant_style.filter(|s| !s.is_empty()) {
+        Some(vs) if !plain.contains(&variant) => format!("{variant}-{vs}"),
+        _ => variant.to_string(),
+    }
+}
+
+/// The command of a structure kind, with its backslash.
+fn command_of(kind: crate::commands::Structure) -> String {
+    format!("\\{}", crate::commands::name_of(kind))
 }
 
 fn emit_variant_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptions) -> Vec<String> {
@@ -382,7 +396,7 @@ fn emit_variant_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptions) -> Ve
             let variant = variant_string(tree, Some(x[0]));
             let mut command = "";
             if !variant.is_empty() && variant != context_variant {
-                command = variant_command(&variant).unwrap_or("");
+                command = variant_command(&variant);
             }
             let last = *x.last().expect("run");
             let has_trailing = !command.is_empty()

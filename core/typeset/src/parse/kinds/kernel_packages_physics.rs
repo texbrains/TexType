@@ -802,11 +802,13 @@ pub fn read(reading: &Reading, c: &mut Cursor, a: &mut XArgs) -> Option<String> 
         R::Style {
             plain,
             starred: Some(starred),
+            ..
         } => vector_style(c, a, plain, starred),
         // bbm.sty \mathbbm{...}
         R::Style {
             plain,
             starred: None,
+            ..
         } => {
             let n = a.m(c);
             plain.replace('#', &a.slot(n))

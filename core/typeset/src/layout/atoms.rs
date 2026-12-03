@@ -1,8 +1,11 @@
 //! One atom at a time: the dispatch by atom type, script attachment (tex.web 1176), braced fields (tex.web 1186),
 //! and the constructs identified by their command. Ported from ui/kernel/src/layout/adapter-atoms.ts.
 
-use super::tables::{self, smart_dots, Ctx, PT, RIGHT_DELIM_TOKENS};
+use super::tables::{self, Ctx, PT};
 use super::{noad_item, style_item, tg, Adapter};
+use crate::commands::kinds::{Dots, MathStyle};
+use crate::commands::newtx::NOT_CHARACTERS;
+use crate::commands::{Class, Draw, Reading, Structure, What};
 use crate::noads::{
     mlist_field, new_noad, Field, MItem, Noad, ACCENT_NOAD, BIN_NOAD, CLOSE_NOAD, DISPLAY_STYLE,
     EMPTY, INNER_NOAD, LEFT_NOAD, LIMITS, MATH_CHAR, NO_LIMITS, OPEN_NOAD, OP_NOAD, ORD_NOAD,
@@ -12,6 +15,30 @@ use crate::nodes::{new_null_box, GlueNode, GlueSpec, KernNode, Node, Tag, EXPLIC
 use crate::parse::atom::AtomKind;
 use crate::parse::types::{Branch, Limits};
 use crate::parse::{AtomId, AtomType, BranchName};
+
+/// The style of a math style.
+fn math_style(style: MathStyle) -> i64 {
+    match style {
+        MathStyle::Display => DISPLAY_STYLE,
+        MathStyle::Text => TEXT_STYLE,
+        MathStyle::Script => SCRIPT_STYLE,
+        MathStyle::ScriptScript => SCRIPT_SCRIPT_STYLE,
+    }
+}
+
+/// The noad of a math class.
+pub fn noad_class(class: Class) -> u8 {
+    match class {
+        Class::Ord | Class::Space => ORD_NOAD,
+        Class::Op => OP_NOAD,
+        Class::Bin => BIN_NOAD,
+        Class::Rel => REL_NOAD,
+        Class::Open => OPEN_NOAD,
+        Class::Close => CLOSE_NOAD,
+        Class::Punct => PUNCT_NOAD,
+        Class::Inner => INNER_NOAD,
+    }
+}
 
 /// The noad subtype of an explicit \limits / \nolimits.
 fn limits_subtype(placement: Option<Limits>) -> u8 {
@@ -88,9 +115,8 @@ impl<'a> Adapter<'a> {
                 out.extend(self.operator(a, ctx))
             }
             Some(AtomType::Error) => {
-                // a LaTeX command the kernel does not know (\idotsint ...): as LaTeX defines it
-                let c = self.cmd(a);
-                if !c.is_empty() && self.knows_command(c) {
+                // a command the parser does not read (a recorded entry, \idotsint ...): as LaTeX defines it
+                if self.recorded(self.cmd(a)) {
                     out.extend(self.operator(a, ctx));
                 } else {
                     out.extend(self.fallback(a, ctx));
@@ -225,198 +251,151 @@ impl<'a> Adapter<'a> {
         n
     }
 
-    /// Constructs identified by their command rather than their atom type. Returns true if handled.
+    /// Constructs laid out by the kind of their command's entry rather than by their atom type. Returns true if
+    /// handled.
     pub fn command_atom(&self, a: AtomId, ctx: Ctx, out: &mut Vec<MItem>) -> bool {
-        let cmd = self.cmd(a);
         let tag = tg(a);
         let body = self.body(a);
-        let style = match cmd {
-            "\\displaystyle" => Some(DISPLAY_STYLE),
-            "\\textstyle" => Some(TEXT_STYLE),
-            "\\scriptstyle" => Some(SCRIPT_STYLE),
-            "\\scriptscriptstyle" => Some(SCRIPT_SCRIPT_STYLE),
-            _ => None,
-        };
-        if let (Some(style), Some(body)) = (style, body) {
-            // A style declaration: affects the rest of the current list (no group).
-            out.push(style_item(style, tag));
-            out.extend(self.list(Some(body), ctx));
-            return true;
-        }
-        if (cmd == "\\overline" || cmd == "\\underline") && body.is_some() {
-            let mut n = new_noad(
-                if cmd == "\\overline" {
-                    OVER_NOAD
-                } else {
-                    UNDER_NOAD
-                },
-                tag,
-            );
-            n.nucleus = self.field(body, ctx);
-            out.push(noad_item(n));
-            return true;
-        }
-        let class = match cmd {
-            "\\mathord" => Some(ORD_NOAD),
-            "\\mathop" => Some(OP_NOAD),
-            "\\mathbin" => Some(BIN_NOAD),
-            "\\mathrel" => Some(REL_NOAD),
-            "\\mathopen" => Some(OPEN_NOAD),
-            "\\mathclose" => Some(CLOSE_NOAD),
-            "\\mathpunct" => Some(PUNCT_NOAD),
-            "\\mathinner" => Some(INNER_NOAD),
-            _ => None,
-        };
-        if let (Some(class), Some(_)) = (class, body) {
-            // \mathbin{...} etc.: a noad of that class with a braced nucleus
-            let mut n = new_noad(class, tag);
-            n.nucleus = self.field(body, ctx);
-            let at = self.at(a);
-            if cmd == "\\mathop" && at.explicit_subsup_placement {
-                n.subtype = limits_subtype(at.subsup_placement);
+        match self.symbol_of(a).map(|s| s.draw) {
+            Some(Draw::Dots(dots)) => {
+                out.extend(self.smart_dots(a, dots));
+                return true;
             }
-            // (custom symbols drawn on a large operator: none are active, so no italic correction is looked up)
-            out.push(noad_item(n));
-            return true;
-        }
-        if cmd == "\\not" && body.is_some() {
-            let inner: Vec<AtomId> = self
-                .visible(body)
-                .into_iter()
-                .filter(|&x| !self.is(x, AtomType::Overlap))
-                .collect();
-            if inner.len() == 1 {
-                if let Some(sign) = self.exam_zh_sign(inner[0], true) {
-                    out.push(noad_item(sign));
-                    return true;
-                }
-            }
-            if self.meaning("\\n@tch@r").is_some() {
-                // newtxmath: \not\foo is \notfoo or \nfoo when defined (\not= \ne, \not< \nless, \not> \ngtr),
-                // else \n@tch@r\foo
-                let name = if inner.len() == 1 {
-                    let x = self.at(inner[0]);
-                    Some(x.command.clone())
-                        .filter(|c| !c.is_empty())
-                        .or_else(|| x.value.clone())
-                } else {
-                    None
-                };
-                let target = name.as_deref().and_then(|name| match name {
-                    "=" => Some("\\ne".to_string()),
-                    "<" => Some("\\nless".to_string()),
-                    ">" => Some("\\ngtr".to_string()),
-                    _ => {
-                        let bare = name.strip_prefix('\\').unwrap_or(name);
-                        [format!("\\not{bare}"), format!("\\n{bare}")]
-                            .into_iter()
-                            .find(|c| self.meaning(c).is_some())
-                    }
-                });
-                if let Some(target) = target {
-                    if let Some(mc) = self.math_code_of(&target, ctx) {
-                        out.push(self.math_char(mc, ctx, tag));
-                        return true;
-                    }
-                    if let Some(tpl) = self.template(&target, tag) {
-                        out.extend(tpl);
-                        return true;
-                    }
-                }
-                let code = self.math_code_of("\\n@tch@r", ctx).unwrap_or(0x3236);
-                out.push(self.math_char(code, ctx, tag));
-                for b in inner {
-                    self.atom(b, ctx, out);
+            Some(Draw::Primes(n)) => {
+                for _ in 0..n {
+                    out.push(self.math_char(0x0230, ctx, tag));
                 }
                 return true;
             }
-            // \not = \mathchar"3236 followed by the negated symbol
-            let code = self.math_code_of("\\not", ctx).unwrap_or(0x3236);
-            out.push(self.math_char(code, ctx, tag));
-            for &b in body.unwrap_or(&[]) {
-                if !self.is(b, AtomType::Overlap) {
-                    self.atom(b, ctx, out);
+            _ => {}
+        }
+        let Some(kind) = self.kind_of(a) else {
+            return false;
+        };
+        match kind {
+            Structure::MathStyle(style) if body.is_some() => {
+                // A style declaration: affects the rest of the current list (no group).
+                out.push(style_item(math_style(style), tag));
+                out.extend(self.list(body, ctx));
+            }
+            Structure::Line { under } if body.is_some() => {
+                let mut n = new_noad(if under { UNDER_NOAD } else { OVER_NOAD }, tag);
+                n.nucleus = self.field(body, ctx);
+                out.push(noad_item(n));
+            }
+            Structure::MathClass(_) | Structure::MathOperator if body.is_some() => {
+                // \mathbin{...} etc.: a noad of that class with a braced nucleus
+                let class = match kind {
+                    Structure::MathClass(class) => noad_class(class),
+                    _ => OP_NOAD,
+                };
+                let mut n = new_noad(class, tag);
+                n.nucleus = self.field(body, ctx);
+                let at = self.at(a);
+                if class == OP_NOAD && at.explicit_subsup_placement {
+                    n.subtype = limits_subtype(at.subsup_placement);
+                }
+                // (custom symbols drawn on a large operator: none are active, so no italic correction is looked up)
+                out.push(noad_item(n));
+            }
+            Structure::Negation { equals: false } if body.is_some() => self.negation(a, ctx, out),
+            Structure::OperatorName { limits } => {
+                let at = self.at(a);
+                let star = limits == crate::commands::kinds::Limits::OverUnder
+                    || (at.subsup_placement == Some(Limits::OverUnder)
+                        && at.explicit_subsup_placement);
+                out.push(noad_item(self.operator_name(a, ctx, star)));
+            }
+            // HTML annotations: the content takes part in the list as if it were not wrapped
+            Structure::Annotation { .. } if body.is_some() => out.extend(self.list(body, ctx)),
+            Structure::Rule => out.push(noad_item(self.box_noad(self.rule_box(a), tag))),
+            // they draw nothing (an empty glue keeps the atom's place for the caret)
+            Structure::Label | Structure::NoTag => out.push(MItem::Node(self.hskip(0, a))),
+            Structure::Tag { .. } => {
+                // a tag where no display line takes it (LaTeX: "\tag not allowed here"): after a \quad
+                out.push(MItem::Node(self.hskip(self.text_roman().param(6), a)));
+                out.push(noad_item(self.box_noad(self.tag_box(a, ctx), tag)));
+            }
+            Structure::Intertext { .. } => {
+                // an \intertext outside an alignment: its text in line
+                out.push(noad_item(
+                    self.box_noad(self.text_mode_box(body, ctx, tag), tag),
+                ));
+            }
+            Structure::Dots(dots) => out.extend(self.smart_dots(a, dots)),
+            _ => return self.package_command(a, kind, ctx, out),
+        }
+        true
+    }
+
+    /// `\not` over its argument: exam-zh's negated sign, newtxmath's negated symbol, or LaTeX's \not character
+    /// followed by the symbol.
+    fn negation(&self, a: AtomId, ctx: Ctx, out: &mut Vec<MItem>) {
+        let tag = tg(a);
+        let body = self.body(a);
+        let inner: Vec<AtomId> = self
+            .visible(body)
+            .into_iter()
+            .filter(|&x| !self.is(x, AtomType::Overlap))
+            .collect();
+        if inner.len() == 1 {
+            if let Some(sign) = self.exam_zh_sign(inner[0], true) {
+                out.push(noad_item(sign));
+                return;
+            }
+        }
+        if self.meaning("\\n@tch@r").is_some() {
+            // newtxmath: \not\foo is \notfoo or \nfoo when defined (\not= \ne, \not< \nless, \not> \ngtr),
+            // else \n@tch@r\foo
+            let name = if inner.len() == 1 {
+                let x = self.at(inner[0]);
+                Some(x.command.clone())
+                    .filter(|c| !c.is_empty())
+                    .or_else(|| x.value.clone())
+            } else {
+                None
+            };
+            let target = name.as_deref().and_then(|name| {
+                if let Some((_, target)) = NOT_CHARACTERS.iter().find(|(c, _)| *c == name) {
+                    return Some(target.to_string());
+                }
+                let bare = name.strip_prefix('\\').unwrap_or(name);
+                [format!("\\not{bare}"), format!("\\n{bare}")]
+                    .into_iter()
+                    .find(|c| self.meaning(c).is_some())
+            });
+            if let Some(target) = target {
+                if let Some(mc) = self.math_code_of(&target, ctx) {
+                    out.push(self.math_char(mc, ctx, tag));
+                    return;
+                }
+                if let Some(tpl) = self.template(&target, tag) {
+                    out.extend(tpl);
+                    return;
                 }
             }
-            return true;
-        }
-        if cmd == "\\operatorname" || cmd == "\\operatorname*" {
-            let at = self.at(a);
-            let star = cmd == "\\operatorname*"
-                || (at.subsup_placement == Some(Limits::OverUnder) && at.explicit_subsup_placement);
-            out.push(noad_item(self.operator_name(a, ctx, star)));
-            return true;
-        }
-        let annotation = [
-            "\\class",
-            "\\htmlClass",
-            "\\cssId",
-            "\\htmlId",
-            "\\htmlData",
-            "\\style",
-            "\\htmlStyle",
-            "\\href",
-        ];
-        if annotation.contains(&cmd) && body.is_some() {
-            // HTML annotations: the content takes part in the list as if it were not wrapped
-            out.extend(self.list(body, ctx));
-            return true;
-        }
-        if cmd == "\\rule" {
-            out.push(noad_item(self.box_noad(self.rule_box(a), tag)));
-            return true;
-        }
-        if cmd == "\\label" || cmd == "\\notag" || cmd == "\\nonumber" {
-            // they draw nothing (an empty glue keeps the atom's place for the caret)
-            out.push(MItem::Node(self.hskip(0, a)));
-            return true;
-        }
-        if tables::is_tag_atom(self.tree, a) {
-            // a tag where no display line takes it (LaTeX: "\tag not allowed here"): after a \quad
-            out.push(MItem::Node(self.hskip(self.text_roman().param(6), a)));
-            out.push(noad_item(self.box_noad(self.tag_box(a, ctx), tag)));
-            return true;
-        }
-        if tables::is_intertext_atom(self.tree, a) {
-            // an \intertext outside an alignment: its text in line
-            out.push(noad_item(
-                self.box_noad(self.text_mode_box(body, ctx, tag), tag),
-            ));
-            return true;
-        }
-        if smart_dots(cmd).is_some() {
-            out.extend(self.smart_dots(a, cmd));
-            return true;
-        }
-        if cmd == "\\mbox" && body.is_some() {
-            // latex.ltx \mbox#1 = \leavevmode\hbox{#1}: text at the document size in every style
-            out.push(noad_item(
-                self.box_noad(self.text_mode_box(body, ctx, tag), tag),
-            ));
-            return true;
-        }
-        if self.package_command(a, ctx, out) {
-            return true;
-        }
-        let primes = match cmd {
-            "\\doubleprime" => 2,
-            "\\tripleprime" => 3,
-            "\\qprime" => 4,
-            _ => 0,
-        };
-        if primes > 0 {
-            for _ in 0..primes {
-                out.push(self.math_char(0x0230, ctx, tag));
+            let code = self.math_code_of("\\n@tch@r", ctx).unwrap_or(0x3236);
+            out.push(self.math_char(code, ctx, tag));
+            for b in inner {
+                self.atom(b, ctx, out);
             }
-            return true;
+            return;
         }
-        false
+        // \not = \mathchar"3236 followed by the negated symbol
+        let not = self.entry(a).map_or("", crate::commands::recorded_name);
+        let code = self.math_code_of(not, ctx).unwrap_or(0x3236);
+        out.push(self.math_char(code, ctx, tag));
+        for &b in body.unwrap_or(&[]) {
+            if !self.is(b, AtomType::Overlap) {
+                self.atom(b, ctx, out);
+            }
+        }
     }
 
     /// amsmath's dots, which look at the token after them (\dots chooses \dotsc before a comma, \dotsb before a
     /// binary operator or relation, \dotsi before \DOTSI, else \dotso@; \extrap@, \extra@ add \, before
     /// punctuation or a closing delimiter).
-    pub fn smart_dots(&self, a: AtomId, cmd: &str) -> Vec<MItem> {
+    pub fn smart_dots(&self, a: AtomId, dots: Dots) -> Vec<MItem> {
         let next = self.next_token(a);
         let meaning = if next.starts_with('\\') {
             let m = self.meaning(&next).unwrap_or("");
@@ -425,57 +404,88 @@ impl<'a> Adapter<'a> {
             String::new()
         };
         let body = meaning.strip_prefix("macro:->");
-        let extra = RIGHT_DELIM_TOKENS.contains(&next.as_str())
-            || next == "$"
-            || body.is_some_and(|b| b.starts_with("\\DOTSX"));
+        // amsmath's \rightdelim@ (and the end of a \left...\right body)
+        let right_delim = next == "\\right"
+            || crate::commands::symbol_named(&next).is_some_and(|s| s.right_delim)
+            || matches!(
+                super::kind_of_name(&next),
+                Some(Structure::SizedDelimiter {
+                    class: Class::Close,
+                    ..
+                })
+            );
+        let extra = right_delim || next == "$" || body.is_some_and(|b| b.starts_with("\\DOTSX"));
+        // what \dots becomes: amsmath's \dotsc, \dotsb@, \dotsi or \dotso@
+        enum Pick {
+            Commas,
+            Binary,
+            Integrals,
+            ChosenOther,
+            Other,
+            Centered,
+        }
+        let pick = match dots {
+            Dots::Auto => {
+                let cls = meaning
+                    .strip_prefix("\\mathchar\"")
+                    .filter(|h| {
+                        !h.is_empty()
+                            && h.chars()
+                                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase())
+                    })
+                    .and_then(|h| i64::from_str_radix(h, 16).ok())
+                    .map_or(-1, |v| v / 4096);
+                let binrel = body.is_some_and(|b| {
+                    b.starts_with("\\not")
+                        || b.starts_with("\\DOTSB")
+                        || ["\\mathbin", "\\mathrel"].iter().any(|p| {
+                            b.strip_prefix(p).is_some_and(|r| {
+                                !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                            })
+                        })
+                });
+                let not = matches!(
+                    super::kind_of_name(&next),
+                    Some(Structure::Negation { equals: false })
+                );
+                if next == "," {
+                    Pick::Commas
+                } else if not
+                    || (next.chars().count() == 1 && "+=<>-*:".contains(next.as_str()))
+                    || cls == 2
+                    || cls == 3
+                    || binrel
+                {
+                    Pick::Binary
+                } else if body.is_some_and(|b| b.starts_with("\\DOTSI")) {
+                    Pick::Integrals
+                } else {
+                    Pick::ChosenOther
+                }
+            }
+            Dots::Commas => Pick::Commas,
+            Dots::Other => Pick::Other,
+            Dots::Centered => Pick::Centered,
+            Dots::Integrals => Pick::Integrals,
+        };
         let mut kind = 'l';
         let mut thin = false;
-        let mut which = smart_dots(cmd).unwrap_or("dots");
-        if which == "dots" {
-            let cls = meaning
-                .strip_prefix("\\mathchar\"")
-                .filter(|h| {
-                    !h.is_empty()
-                        && h.chars()
-                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase())
-                })
-                .and_then(|h| i64::from_str_radix(h, 16).ok())
-                .map_or(-1, |v| v / 4096);
-            let binrel = body.is_some_and(|b| {
-                b.starts_with("\\not")
-                    || b.starts_with("\\DOTSB")
-                    || ["\\mathbin", "\\mathrel"].iter().any(|p| {
-                        b.strip_prefix(p).is_some_and(|r| {
-                            !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-                        })
-                    })
-            });
-            which = if next == "," {
-                "dotsc"
-            } else if next == "\\not"
-                || (next.chars().count() == 1 && "+=<>-*:".contains(next.as_str()))
-                || cls == 2
-                || cls == 3
-                || binrel
-            {
-                "dotsb@"
-            } else if body.is_some_and(|b| b.starts_with("\\DOTSI")) {
-                "dotsi"
-            } else {
-                "dotso@"
-            };
-        }
-        match which {
-            "dotsb@" => kind = 'c',
-            "dotsi" => kind = 'i',
-            "dotso@" => thin = extra,
-            "dotsc" => thin = next == ";" || next == "." || extra,
-            _ => {
+        match pick {
+            Pick::Binary => kind = 'c',
+            Pick::Integrals => kind = 'i',
+            Pick::ChosenOther => thin = extra,
+            Pick::Commas => thin = next == ";" || next == "." || extra,
+            Pick::Other | Pick::Centered => {
                 // \extrap@: \cdots (\dotsb, \dotsm) and \dotso
-                kind = if which == "cdots" { 'c' } else { 'l' };
+                kind = if matches!(pick, Pick::Centered) {
+                    'c'
+                } else {
+                    'l'
+                };
                 thin = next == "," || next == ";" || next == "." || extra;
             }
         }
+        // the recorded lists of LaTeX's \ldots, \cdots and amsmath's \dotsi
         let key = match kind {
             'l' => "\\ldots",
             'c' => "\\cdots",
@@ -563,39 +573,43 @@ impl<'a> Adapter<'a> {
         }))]
     }
 
-    /// Macro atoms: LaTeX's own definition when it has one, else the expansion.
+    /// Macro atoms: the package's own definition when the entry has one, else LaTeX's recorded list, else the
+    /// expansion.
     pub fn macro_(&self, a: AtomId, ctx: Ctx) -> Vec<MItem> {
         let cmd = self.cmd(a);
         let tag = tg(a);
-        if cmd == "\\pmod" || cmd == "\\pod" {
-            return self.pmod(a, ctx, cmd == "\\pmod");
-        }
-        if cmd == "\\mod" {
-            return self.mod_(a, ctx);
-        }
-        if cmd == "\\sideset" {
-            if let Some(items) = self.sideset(a, ctx) {
-                return items;
+        match self.kind_of(a) {
+            Some(Structure::Modulo { parens: true, word }) => return self.pmod(a, ctx, word),
+            Some(Structure::Modulo { parens: false, .. }) => return self.mod_(a, ctx),
+            Some(Structure::Sideset) => {
+                if let Some(items) = self.sideset(a, ctx) {
+                    return items;
+                }
             }
-        }
-        if cmd == "\\vcentcolon" {
-            // mathtools \mathrel{\mathop\ordinarycolon}: the character itself is the operator's nucleus
-            let mut op = new_noad(OP_NOAD, tag);
-            let code = self.math_code_of(":", ctx).unwrap_or(0x303a);
-            if let MItem::Noad(n) = self.math_char(code, ctx, tag) {
-                op.nucleus = n.nucleus;
+            Some(Structure::CenteredColon) => {
+                // mathtools \mathrel{\mathop\ordinarycolon}: the character itself is the operator's nucleus
+                let mut op = new_noad(OP_NOAD, tag);
+                let code = self.math_code_of(":", ctx).unwrap_or(0x303a);
+                if let MItem::Noad(n) = self.math_char(code, ctx, tag) {
+                    op.nucleus = n.nucleus;
+                }
+                let mut rel = new_noad(REL_NOAD, tag);
+                rel.nucleus = mlist_field(vec![noad_item(op)]);
+                return vec![noad_item(rel)];
             }
-            let mut rel = new_noad(REL_NOAD, tag);
-            rel.nucleus = mlist_field(vec![noad_item(op)]);
-            return vec![noad_item(rel)];
-        }
-        if cmd == "\\substack" {
-            if let Some(arr) = self.find_atom(self.body(a), &|x| self.is(x, AtomType::Array)) {
-                return vec![noad_item(self.subarray(arr, ctx, 'c'))];
+            Some(Structure::Substack) => {
+                if let Some(arr) = self.find_atom(self.body(a), &|x| self.is(x, AtomType::Array)) {
+                    return vec![noad_item(self.subarray(arr, ctx, 'c'))];
+                }
             }
+            _ => {}
         }
         // bbm.sty's \mathbbm (its expansion is \mathbb{#1}): letters and digits in the outline alphabet
-        if cmd == "\\mathbbm" && self.eng.fams.contains_key(&tables::fam::BBM) {
+        let bbm = matches!(
+            self.entry(a).map(|e| &e.what),
+            Some(What::Read(Reading::Style { bbm: true, .. }))
+        );
+        if bbm && self.eng.fams.contains_key(&tables::fam::BBM) {
             return self.list(self.body(a), Ctx { bbm: true, ..ctx });
         }
         // a package command read with its arguments (physics' \cos[2](x), ...) is its expansion

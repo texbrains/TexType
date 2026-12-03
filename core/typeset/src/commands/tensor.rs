@@ -9,8 +9,8 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
 
 pub const COMMANDS: &[Command] = &[
     // \indices{^a_b} (scripts of the atom before it), \tensor[^a_b]{T}{^c_d}
-    f(&["indices"], "", Indices),
-    f(&["indices*"], "", Indices),
-    f(&["tensor"], "", Tensor),
-    f(&["tensor*"], "", Tensor),
+    f(&["indices"], "", Indices { star: false }),
+    f(&["indices*"], "", Indices { star: true }),
+    f(&["tensor"], "", Tensor { star: false }),
+    f(&["tensor*"], "", Tensor { star: true }),
 ];

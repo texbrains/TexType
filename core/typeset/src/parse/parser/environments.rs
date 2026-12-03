@@ -86,7 +86,7 @@ impl Parser {
                 _ => {}
             }
         }
-        let source = trim(&tokens_to_string(&self.tokens[start..self.index])).to_string();
+        let source = trim(&self.source_from(start)).to_string();
         ColSpec {
             columns: result,
             source: Some(source),
@@ -150,7 +150,7 @@ impl Parser {
                 AtomKind::TableMark { rule: Some(_), .. }
             )
         });
-        let rule = row_start && all_rules && structure == Some(&Structure::TableRule);
+        let rule = row_start && all_rules && matches!(structure, Some(Structure::TableRule(_)));
         let cell = match structure {
             Some(Structure::Cell(cell)) => Some(*cell),
             _ => None,

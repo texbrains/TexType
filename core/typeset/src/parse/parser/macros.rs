@@ -10,7 +10,7 @@ use crate::parse::atom::AtomId;
 use crate::parse::atoms::{new_macro, MacroOptions};
 use crate::parse::kinds::kernel_packages::scan_package_command;
 use crate::parse::kinds::kernel_xparse::slot_command;
-use crate::parse::tokenizer::{tokens_to_string, MacroArgs};
+use crate::parse::tokenizer::MacroArgs;
 use crate::parse::types::ParseMode;
 
 /// Mark the parameters of an unexpanded macro's definition as its slots: each `#n` not after `\` becomes
@@ -74,7 +74,7 @@ impl Parser {
             if arg.is_empty() && self.index == group_start {
                 let index = self.index;
                 self.scan_expression();
-                arg = tokens_to_string(&self.tokens[index..self.index]);
+                arg = self.source_from(index);
             }
             args.insert(i.to_string(), arg);
             i += 1;
@@ -97,7 +97,7 @@ impl Parser {
         let macro_args = if initial == self.index {
             None
         } else {
-            Some(tokens_to_string(&self.tokens[initial..self.index]))
+            Some(self.source_from(initial))
         };
         Some(new_macro(
             &mut self.tree,

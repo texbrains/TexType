@@ -5,6 +5,7 @@ use super::align::{glue, glue5, halign, AlignItem, AlignRow, VList, VParams};
 use super::tables::{is_intertext_atom, is_tag_atom, tex_scale, trim_text, Ctx, PT};
 use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::div;
+use crate::commands::{Rows, Structure};
 use crate::noads::{
     box_field, mlist_field, new_noad, MItem, Noad, DISPLAY_STYLE, ORD_NOAD, VCENTER_NOAD,
 };
@@ -52,7 +53,7 @@ impl<'a> Adapter<'a> {
         // \ignorespaces #1\unskip
         let body_atoms = self.body(a).unwrap_or(&[]);
         let body = self.text_mode_box(Some(&trim_text(self.tree, body_atoms, true)), ctx, tag);
-        if self.cmd(a) == "\\tag*" {
+        if let Some(Structure::Tag { parens: false }) = self.kind_of(a) {
             return hpack_natural(vec![Node::Box(self.ams_strut(a)), Node::Box(body)], tag);
         }
         let style_of = body_atoms
@@ -178,7 +179,7 @@ impl<'a> Adapter<'a> {
 
     /// \intertext / \shortintertext: the text between \abovedisplayskip-sized gaps.
     fn intertext(&self, x: AtomId, ctx: Ctx, lineskiplimit: i64, v: &mut VList) {
-        let short = self.cmd(x) == "\\shortintertext";
+        let short = matches!(self.kind_of(x), Some(Structure::Intertext { short: true }));
         let skip = if short { 3 * PT } else { 10 * PT };
         v.append(self.hskip(skip - lineskiplimit, x));
         let text = self.text_mode_box(self.body(x), ctx, tg(x));
@@ -188,7 +189,7 @@ impl<'a> Adapter<'a> {
 
     /// amsmath's top-level displays (align, flalign, alignat, gather, multline, equation) and LaTeX's eqnarray,
     /// laid out as a \vcenter: the editor's display is the formula itself.
-    pub fn display_env(&self, a: AtomId, env: &str, ctx: Ctx) -> Vec<MItem> {
+    pub fn display_env(&self, a: AtomId, kind: Rows, ctx: Ctx) -> Vec<MItem> {
         let atag = tg(a);
         let lines = self.display_lines(a);
         let jot = self.jot();
@@ -206,9 +207,12 @@ impl<'a> Adapter<'a> {
             e.nucleus = mlist_field(Vec::new());
             noad_item(e)
         };
-        if matches!(env, "gather" | "equation" | "displaymath" | "multline") {
+        if matches!(
+            kind,
+            Rows::Gather { .. } | Rows::Equation { .. } | Rows::One { .. } | Rows::Multline
+        ) {
             // one column: each line set to the display's width
-            let multline = env == "multline";
+            let multline = kind == Rows::Multline;
             let gap = 10 * PT; // \multlinegap, \multlinetaggap
             let rows: Vec<(&Vec<Vec<AtomId>>, Option<AtomId>)> = lines
                 .iter()
@@ -303,7 +307,7 @@ impl<'a> Adapter<'a> {
             return vec![noad_item(self.positioned(self.display_box(v), a))];
         }
         // column pairs (align, flalign, alignat) or eqnarray's three columns
-        let eqnarray = env == "eqnarray";
+        let eqnarray = kind == Rows::Eqnarray;
         let minalignsep = 10 * PT;
         let acs = scale_permille(5 * PT, self.eng.array_col_sep); // \arraycolsep
         let mut rows: Vec<(Option<AtomId>, Vec<Vec<Node>>)> = Vec::new();
@@ -384,9 +388,15 @@ impl<'a> Adapter<'a> {
         let w = self.display_width();
         // amsmath \measure@: \eqnshift@ and \alignsep@ from \displaywidth - \totwidth@
         let pairs = (fields / 2) as i64;
-        let mut xat = if env == "alignat" {
+        let mut xat = if matches!(kind, Rows::Align { columns: true, .. }) {
             0
-        } else if env == "align" {
+        } else if matches!(
+            kind,
+            Rows::Align {
+                full_width: false,
+                ..
+            }
+        ) {
             1
         } else if pairs < 2 {
             0
@@ -521,11 +531,15 @@ impl<'a> Adapter<'a> {
 
     /// mathtools \MT_start_cases:nnnn (dcases, rcases, cases*, ...):
     /// \left#4 \vcenter{\spread@equation \ialign{\strut@#2 & #1\strut@ #3}} \right#5
-    pub fn mathtools_cases(&self, a: AtomId, env: &str, ctx: Ctx) -> Vec<MItem> {
+    pub fn mathtools_cases(
+        &self,
+        a: AtomId,
+        right: bool,
+        display_style: bool,
+        text: bool,
+        ctx: Ctx,
+    ) -> Vec<MItem> {
         let tag = tg(a);
-        let display_style = env.starts_with('d');
-        let right = env.contains("rcases");
-        let text = env.ends_with('*');
         let rows = self.array_of(a).map_or(&[][..], |d| d.rows.as_slice());
         let mut items: Vec<AlignItem> = Vec::new();
         let quad = self.text_roman().param(6);

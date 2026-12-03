@@ -1,11 +1,10 @@
-//! The kinds of entries that are more than a symbol, with their parameters. What each kind does is in parse/ (and,
-//! for now by name, in layout/).
+//! The kinds of entries that are more than a symbol, with their parameters. What each kind does is in parse/ and
+//! layout/; neither compares a command name.
 
 use super::{Class, Mode};
 
 /// A command with arguments, or one that changes the style or mode: one of a closed set of kinds. The parser
-/// builds each kind's atom in parse/kinds; the parameters here are those the parser reads (the layout still
-/// reads the command name).
+/// builds each kind's atom in parse/kinds, the layout lays it out by its kind and parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Structure {
     /// an operator name (`\sin`, `\lim`): its text (None: the name), limits, whether a fence after it is its
@@ -17,11 +16,13 @@ pub enum Structure {
         variant: &'static str,
         upright: bool,
     },
-    /// a big operator of one character (`\sum`, `\int`)
+    /// a big operator of one character (`\sum`, `\int`); `oval`: when the profile has no recording of it, drawn
+    /// as this recorded operator with a contour oval over its signs (as the app's export draws `\oiiint`)
     BigOperator {
         char: char,
         limits: Limits,
         variant: Option<&'static str>,
+        oval: Option<&'static str>,
     },
     /// `\mathop{x}`
     MathOperator,
@@ -46,10 +47,11 @@ pub enum Structure {
     Negation {
         equals: bool,
     },
-    /// the style for what follows or for the argument: in a mode, these style keys set
+    /// the style for what follows or for the argument: in a mode, these style keys set; a math alphabet's family
     Style {
         mode: Option<Mode>,
         set: &'static [(&'static str, &'static str)],
+        alphabet: Option<Alphabet>,
     },
     /// a font size (1 `\tiny` to 10 `\Huge`)
     Size(u8),
@@ -58,10 +60,15 @@ pub enum Structure {
         key: &'static str,
         default: &'static str,
     },
-    /// the argument in bold symbols (`\boldsymbol`, `\bm`)
-    Bold,
-    /// `\color`, `\textcolor`
-    Color,
+    /// the argument in bold symbols (`\boldsymbol`, `\bm`); `written`: the command bold symbols are written back
+    /// with
+    Bold {
+        written: bool,
+    },
+    /// `\color`, and `\textcolor` (`argument`: the coloured material is its argument; written back with it)
+    Color {
+        argument: bool,
+    },
     /// `\colorbox`: the background as a style
     ColorBox,
     /// `\fcolorbox`
@@ -73,12 +80,13 @@ pub enum Structure {
     /// `\text`: its argument in text mode
     Text,
     /// a text argument in an hbox (`\mbox`, `\fbox`, `\hbox`); with `options`, `[width][position]` first
-    /// (`\framebox`)
+    /// (`\framebox`); `frame`: in a frame (`\fbox`)
     TextBox {
         options: bool,
+        frame: bool,
     },
-    /// `\displaystyle` ...: the rest of the group
-    MathStyle,
+    /// `\displaystyle` ...: the rest of the group in this style
+    MathStyle(MathStyle),
     /// `\em` (a `switch` for the rest of the group) and `\emph`
     Emphasis {
         switch: bool,
@@ -105,7 +113,9 @@ pub enum Structure {
     /// `\rule`
     Rule,
     /// `\overline`, `\underline`
-    Line,
+    Line {
+        under: bool,
+    },
     Stack(Stack),
     /// an invisible argument whose width, height or depth are smashed
     Phantom {
@@ -116,10 +126,12 @@ pub enum Structure {
     /// `\smash[t|b]{x}`
     Smash,
     /// an overlap aligned `left`, `right` or `center`; `verbatim`: the atom keeps the command's source (LaTeX's
-    /// `\llap` and `\rlap` do not)
+    /// `\llap` and `\rlap` do not); `math`: its argument is math in the current style (mathtools' `\mathllap`),
+    /// else LaTeX's box (text, or math in text style)
     Lap {
         align: &'static str,
         verbatim: bool,
+        math: bool,
     },
     /// a raised (or `lower`ed) box
     Raise {
@@ -153,21 +165,28 @@ pub enum Structure {
     },
     /// `\cancelto{value}{x}`
     CancelTo,
-    /// a stretchy symbol over or under the body, its picture named after the command; the class of the result
+    /// a stretchy symbol over or under the body; the class of the result; how it is drawn
     OverArrow {
         under: bool,
         class: Class,
+        picture: OverPicture,
     },
-    /// an arrow with labels (`\xrightarrow[below]{above}`), its picture named after the command
-    ExtensibleArrow,
+    /// an arrow with labels (`\xrightarrow[below]{above}`), drawn as amsmath's \ext@arrow
+    ExtensibleArrow(ExtArrows),
     /// mathtools' `\overbracket`, `\underbracket`
-    Bracket,
+    Bracket {
+        under: bool,
+    },
     /// `\the`
     Register,
-    /// tensor.sty's `\indices`
-    Indices,
-    /// tensor.sty's `\tensor`
-    Tensor,
+    /// tensor.sty's `\indices` (`star`: `\indices*`)
+    Indices {
+        star: bool,
+    },
+    /// tensor.sty's `\tensor` (`star`: `\tensor*`)
+    Tensor {
+        star: bool,
+    },
     /// `\ce`, and `\pu` (`units`)
     Chemistry {
         units: bool,
@@ -176,18 +195,36 @@ pub enum Structure {
     ChemArrow,
     /// the prescripts' `\llap` inside `\ce`
     ChemLap,
+    /// mhchem's small space inside `\ce` (`\mhchem@minispace`)
+    ChemSpace,
     /// `\displaylines{...}`: rows of one column
     DisplayLines,
     /// `\substack`
     Substack,
-    /// `\tag`
-    Tag,
+    /// `\tag`; `parens`: the tag in parentheses (not `\tag*`)
+    Tag {
+        parens: bool,
+    },
     /// `\label`
     Label,
     /// `\notag`, `\nonumber`
     NoTag,
-    /// `\intertext`: a line of text between rows
-    Intertext,
+    /// `\intertext`: a line of text between rows; `short`: mathtools' `\shortintertext` (smaller gaps)
+    Intertext {
+        short: bool,
+    },
+    // laid out by these kinds, not read as functions: the layouts of defined commands (`Defined::layout`)
+    /// amsmath's `\pmod` (`parens` and `word`), `\pod` (`parens`), `\mod` (`word`)
+    Modulo {
+        parens: bool,
+        word: bool,
+    },
+    /// amsmath's `\sideset`
+    Sideset,
+    /// amsmath's dots, which look at the token after them
+    Dots(Dots),
+    /// mathtools' `\vcentcolon`: the colon as an operator in a relation
+    CenteredColon,
     // read by the parser itself, not a function of the registry
     /// `\placeholder[id][default][locked]{value}`
     Placeholder,
@@ -202,7 +239,7 @@ pub enum Structure {
     },
     /// a rule at the start of a table row (`\hline`, `\cmidrule(lr){1-2}`); its arguments are its signature (`o`,
     /// `d()`, `m`)
-    TableRule,
+    TableRule(TableRule),
     /// a command at the start of a table cell, before its content (`\multicolumn{2}{c}{...}`)
     Cell(Cell),
 }
@@ -215,7 +252,7 @@ impl Structure {
             Structure::Placeholder
                 | Structure::LengthSetting { .. }
                 | Structure::MacroDefinition { .. }
-                | Structure::TableRule
+                | Structure::TableRule(_)
                 | Structure::Cell(_)
         )
     }
@@ -277,10 +314,12 @@ pub enum Reading {
     },
     /// physics `\qq`: a text between quads
     QuadText,
-    /// the argument (`#`) in a style; with `starred`, a star gives that one (physics `\vb`)
+    /// the argument (`#`) in a style; with `starred`, a star gives that one (physics `\vb`); `bbm`: its `\mathbb`
+    /// is bbm.sty's outline alphabet (`\mathbbm`)
     Style {
         plain: &'static str,
         starred: Option<&'static str>,
+        bbm: bool,
     },
     /// physics `\grad`, `\curl`, `\laplacian`: `op`, then the argument; `fbraced`: in physics `\fbraces`
     VectorOperator { op: &'static str, fbraced: bool },
@@ -362,6 +401,7 @@ pub const fn big_operator(char: char) -> Structure {
         char,
         limits: Limits::Auto,
         variant: Some("main"),
+        oval: None,
     }
 }
 
@@ -371,12 +411,206 @@ pub const fn integral(char: char, ams: bool) -> Structure {
         char,
         limits: Limits::Adjacent,
         variant: if ams { Some("ams") } else { None },
+        oval: None,
     }
 }
 
 /// The style keys for what follows or for the argument, in a mode.
 pub const fn style(mode: Option<Mode>, set: &'static [(&'static str, &'static str)]) -> Structure {
-    Structure::Style { mode, set }
+    Structure::Style {
+        mode,
+        set,
+        alphabet: None,
+    }
+}
+
+/// A math alphabet: its style keys, the family it selects, the styles written back as it.
+pub const fn alphabet(
+    mode: Option<Mode>,
+    set: &'static [(&'static str, &'static str)],
+    family: Family,
+    written: &'static [&'static str],
+) -> Structure {
+    Structure::Style {
+        mode,
+        set,
+        alphabet: Some(Alphabet { family, written }),
+    }
+}
+
+/// A math alphabet (`\mathgroup`): the family role it selects, and the styles of an atom (its variant, or variant
+/// and variant style, joined by `-`) that are written back as this command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alphabet {
+    pub family: Family,
+    pub written: &'static [&'static str],
+}
+
+/// The family roles of a font profile a math alphabet selects (`bm`: bold italic, bm.sty's bold math italic).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Rm,
+    Mi,
+    Cal,
+    Bb,
+    Scr,
+    Bf,
+    Sf,
+    Tt,
+    It,
+    Frak,
+    Bm,
+}
+
+/// A math style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathStyle {
+    Display,
+    Text,
+    Script,
+    ScriptScript,
+}
+
+/// How an over or under arrow is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverPicture {
+    /// plain.tex's brace (`\overbrace`)
+    Brace,
+    /// amsmath's arrow fill over or under the body (`\overrightarrow`)
+    Arrow(ArrowFill),
+    /// not drawn: its body alone
+    None,
+}
+
+/// amsmath's arrow fill: the left piece, the repeated piece and the right piece (`\mapstochar\relbar`).
+pub type ArrowFill = [FillPiece; 3];
+
+/// amsmath's and mathtools' arrow fills (`\rightarrowfill@` ...).
+pub mod fills {
+    use super::{ArrowFill, FillPiece, FillPiece::Group, FillPiece::One};
+
+    /// amsmath's \relbar and \Relbar
+    const BAR: FillPiece = FillPiece::Bar { double: false };
+    const BAR2: FillPiece = FillPiece::Bar { double: true };
+
+    pub const RIGHT: ArrowFill = [BAR, BAR, One("\\rightarrow")];
+    pub const LEFT: ArrowFill = [One("\\leftarrow"), BAR, BAR];
+    pub const LEFTRIGHT: ArrowFill = [One("\\leftarrow"), BAR, One("\\rightarrow")];
+    pub const RIGHT2: ArrowFill = [BAR2, BAR2, One("\\Rightarrow")];
+    pub const LEFT2: ArrowFill = [One("\\Leftarrow"), BAR2, BAR2];
+    pub const LEFTRIGHT2: ArrowFill = [One("\\Leftarrow"), BAR2, One("\\Rightarrow")];
+    pub const RHU: ArrowFill = [BAR, BAR, One("\\rightharpoonup")];
+    pub const RHD: ArrowFill = [BAR, BAR, One("\\rightharpoondown")];
+    pub const LHU: ArrowFill = [One("\\leftharpoonup"), BAR, BAR];
+    pub const LHD: ArrowFill = [One("\\leftharpoondown"), BAR, BAR];
+    pub const LONGRIGHT: ArrowFill = [BAR, BAR, One("\\longrightarrow")];
+    pub const LONGLEFT: ArrowFill = [One("\\longleftarrow"), BAR, BAR];
+    pub const HOOKLEFT: ArrowFill = [
+        One("\\leftarrow"),
+        BAR,
+        Group(&[BAR, One("\\joinrel"), One("\\rhook")]),
+    ];
+    pub const HOOKRIGHT: ArrowFill = [
+        Group(&[One("\\lhook"), One("\\joinrel"), BAR]),
+        BAR,
+        One("\\rightarrow"),
+    ];
+    pub const MAPSTO: ArrowFill = [Group(&[One("\\mapstochar"), BAR]), BAR, One("\\rightarrow")];
+    pub const EQUAL: ArrowFill = [BAR2, BAR2, BAR2];
+    pub const LONGLEFTRIGHT2: ArrowFill = [One("\\Longleftarrow"), BAR2, One("\\Longrightarrow")];
+    pub const LONGLEFTRIGHT: ArrowFill = [One("\\longleftarrow"), BAR, One("\\longrightarrow")];
+    pub const LONGLEFT2: ArrowFill = [One("\\Longleftarrow"), BAR2, BAR2];
+    pub const LONGRIGHT2: ArrowFill = [BAR2, BAR2, One("\\Longrightarrow")];
+    pub const TWOHEADRIGHT: ArrowFill = [BAR, BAR, One("\\twoheadrightarrow")];
+    pub const TWOHEADLEFT: ArrowFill = [One("\\twoheadleftarrow"), BAR, BAR];
+}
+
+/// An arrow with labels: its `\ext@arrow` kerns (mu) and fill, no control spaces.
+pub const fn ext_arrow(kerns: [i64; 4], fill: ArrowFill) -> ExtArrows {
+    ExtArrows::One(ExtArrow {
+        kerns,
+        fill,
+        space: LabelSpace::None,
+    })
+}
+
+/// A piece of an arrow fill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillPiece {
+    /// amsmath's \relbar (`\mathrel{\smash-}`); `double`: \Relbar (`\mathrel=`)
+    Bar { double: bool },
+    /// a recorded symbol (`\rightarrow`, `\joinrel`)
+    One(&'static str),
+    /// a braced group of pieces
+    Group(&'static [FillPiece]),
+}
+
+/// amsmath's `\ext@arrow` arguments: the kerns of the labels in mu (above: left, right; below: left, right), the
+/// fill, and where mathtools passes the labels a control space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtArrow {
+    pub kerns: [i64; 4],
+    pub fill: ArrowFill,
+    pub space: LabelSpace,
+}
+
+/// The arrows of an arrow with labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtArrows {
+    One(ExtArrow),
+    /// mathtools' harpoon pairs: the upper and the lower arrow
+    Pair(ExtArrow, ExtArrow),
+    /// not drawn: its body alone
+    None,
+}
+
+/// Where mathtools passes the labels a control space: before, after or on both sides of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelSpace {
+    None,
+    Pre,
+    Post,
+    Both,
+}
+
+/// amsmath's dots commands, before they look at the next token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dots {
+    /// `\dots`: chosen by the next token
+    Auto,
+    /// `\dotsc`
+    Commas,
+    /// `\dotso`
+    Other,
+    /// `\cdots`, `\dotsb`, `\dotsm`
+    Centered,
+    /// `\dotsi`
+    Integrals,
+}
+
+/// The rules at the start of a table row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableRule {
+    /// `\hline`, arydshln's `\hdashline` (`dashed`)
+    Full { dashed: bool },
+    /// `\cline`, arydshln's `\cdashline` (`dashed`)
+    Columns { dashed: bool },
+    /// booktabs' `\toprule`, `\midrule`, `\bottomrule`, `\specialrule`, `\addlinespace`
+    Booktabs(Booktabs),
+    /// booktabs' `\cmidrule`
+    CMid,
+    /// booktabs' `\morecmidrules`
+    MoreCMid,
+}
+
+/// booktabs' full-width rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Booktabs {
+    Top,
+    Mid,
+    Bottom,
+    Special,
+    AddSpace,
 }
 
 /// Where the scripts of an operator go.
@@ -398,10 +632,11 @@ pub enum Fraction {
     },
     /// `\cfrac[l|r]{a}{b}`
     Continued,
-    /// `a \over b`: the bar, delimiters
+    /// `a \over b`: the bar, delimiters; `genfrac`: amsmath sets it with `\genfrac` (`\brace`, `\brack`)
     Infix {
         bar: bool,
         delims: Option<(&'static str, &'static str)>,
+        genfrac: bool,
     },
     /// `a \overwithdelims() b`
     InfixDelims { bar: bool },
@@ -418,10 +653,14 @@ pub enum Fraction {
 pub enum Space {
     /// its width from the command (`\quad`)
     Named,
-    /// its width from the argument (`\hspace{1em}`)
-    Value,
-    /// amsmath's `\leftroot{n}`, `\uproot{n}`
-    Root,
+    /// one of TeX's math skips (`\,` `\:` `\;` `\!`): in an operator name kept as recorded
+    Muskip,
+    /// `\nobreak`: no space, a penalty against a line break
+    NoBreak,
+    /// its width from the argument (`\hspace{1em}`); `mu`: in math units (`\mkern`)
+    Value { mu: bool },
+    /// amsmath's `\leftroot{n}`, `\uproot{n}` (`up`)
+    Root { up: bool },
 }
 
 /// The forms of a stack of a base and labels.
@@ -461,10 +700,10 @@ pub struct Environment {
 /// How an environment sets its rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rows {
-    /// one cell, no rows: `math`, `displaymath`; `center` (a text environment, centered)
-    One { center: bool },
-    /// one centered column: `equation`
-    Equation,
+    /// one cell, no rows: `math`, `displaymath` (`display`); `center` (a text environment, centered)
+    One { center: bool, display: bool },
+    /// one centered column: `equation` (`display`); `subequations` (only numbers, laid out as a matrix)
+    Equation { display: bool },
     /// the first line left, the last right, the others centered: `multline`
     Multline,
     /// right and left column, inside another display: `split`
@@ -472,14 +711,21 @@ pub enum Rows {
     /// centered lines: `gather`, inside another formula `gathered`
     Gather { inner: bool },
     /// pairs of right and left columns: `align`, `alignat`, `flalign` (full width); inside a formula `aligned`,
-    /// `alignedat`
-    Align { inner: bool, full_width: bool },
+    /// `alignedat`; `columns`: the number of pairs is given, no space between them (`alignat`, `alignedat`)
+    Align {
+        inner: bool,
+        full_width: bool,
+        columns: bool,
+    },
     /// right, center and left column: `eqnarray`
     Eqnarray,
-    /// a matrix between delimiters (`.` none); None: `smallmatrix` (script size, small gaps)
+    /// a matrix between delimiters (`.` none); None: `smallmatrix` (script size, small gaps); `starred`:
+    /// mathtools' form with the column alignment as its argument (`smallmatrix*` is laid out as a plain matrix)
     Matrix {
         delims: Option<(&'static str, &'static str)>,
+        starred: bool,
     },
+
     /// left-aligned columns after a brace: on the left, or on the right; in display style; the second column text
     Cases {
         right: bool,

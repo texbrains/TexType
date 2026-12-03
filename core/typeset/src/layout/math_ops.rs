@@ -5,6 +5,8 @@ use super::align::{glue, glue5};
 use super::tables::{left_fence, right_fence, tex_scale, Ctx, PT};
 use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::{scan_dimen, Units, MAX_DIMEN};
+use crate::commands::kinds::{Fraction, Space};
+use crate::commands::{Delimiter as Delim, Draw, Font, Structure};
 use crate::noads::{
     box_field, char_field, mlist_field, new_noad, ChoiceItem, Delimiter, MItem, Noad, ACCENT_NOAD,
     BIN_NOAD, CLOSE_NOAD, DEFAULT_CODE, DISPLAY_STYLE, FRACTION_NOAD, INNER_NOAD, LEFT_NOAD,
@@ -22,9 +24,17 @@ use crate::parse::{Argument, AtomId, AtomType, BranchName};
 
 impl<'a> Adapter<'a> {
     pub fn genfrac(&self, a: AtomId, ctx: Ctx) -> Vec<MItem> {
-        let cmd = match self.cmd(a) {
-            "" => "\\frac",
-            c => c,
+        // an atom without a command is a \frac
+        let kind = match self.cmd(a) {
+            "" => Some(Fraction::Command {
+                bar: true,
+                delims: None,
+                style: None,
+            }),
+            _ => match self.kind_of(a) {
+                Some(Structure::Fraction(f)) => Some(f),
+                _ => None,
+            },
         };
         let tag = tg(a);
         let above = self.branch(a, BranchName::Above).map(Vec::as_slice);
@@ -50,28 +60,34 @@ impl<'a> Adapter<'a> {
             frac.left_delim = Some(self.delimiter(ld.unwrap_or(".")));
             frac.right_delim = Some(self.delimiter(rd.unwrap_or(".")));
         }
-        let plain = [
-            "\\frac",
-            "\\over",
-            "\\atop",
-            "\\choose",
-            "\\above",
-            "\\abovewithdelims",
-            "\\overwithdelims",
-            "\\atopwithdelims",
-        ];
-        if plain.contains(&cmd) {
-            // amsmath \frac: {\begingroup#1\endgroup\@@over#2}
+        // TeX's primitives and amsmath's \frac: {\begingroup#1\endgroup\@@over#2}
+        let plain = matches!(
+            kind,
+            Some(
+                Fraction::Command {
+                    delims: None,
+                    style: None,
+                    ..
+                } | Fraction::Infix { genfrac: false, .. }
+                    | Fraction::InfixDelims { .. }
+                    | Fraction::Above { .. }
+            )
+        );
+        if plain {
             return vec![noad_item(self.group_noad(vec![noad_item(frac)], tag))];
         }
-        if cmd == "\\cfrac" {
+        if kind == Some(Fraction::Continued) {
             return self.cfrac(a, ctx);
         }
         // \dfrac, \tfrac, \binom, \dbinom, \tbinom, \genfrac: \@genfrac {#1{\begingroup#4\endgroup#2#3\relax#5}}
         let ms = g.mathstyle_name.as_deref();
-        let style = if ms == Some("displaystyle") || cmd == "\\dfrac" || cmd == "\\dbinom" {
+        let own = match kind {
+            Some(Fraction::Command { style, .. }) => style,
+            _ => None,
+        };
+        let style = if ms == Some("displaystyle") || own == Some("displaystyle") {
             Some(DISPLAY_STYLE)
-        } else if ms == Some("textstyle") || cmd == "\\tfrac" || cmd == "\\tbinom" {
+        } else if ms == Some("textstyle") || own == Some("textstyle") {
             Some(TEXT_STYLE)
         } else if ms == Some("scriptstyle") {
             Some(SCRIPT_STYLE)
@@ -155,11 +171,10 @@ impl<'a> Adapter<'a> {
         let (mut leftroot, mut uproot) = (0i64, 0i64);
         let mut index_list = Vec::new();
         for &x in index.map(Vec::as_slice).unwrap_or(&[]) {
-            let c = self.cmd(x);
-            if c != "\\leftroot" && c != "\\uproot" {
+            let Some(Structure::Space(Space::Root { up })) = self.kind_of(x) else {
                 index_list.push(x);
                 continue;
-            }
+            };
             let v = self
                 .at(x)
                 .args
@@ -177,10 +192,10 @@ impl<'a> Adapter<'a> {
                 _ => 0.0,
             };
             let n = if n.is_finite() { n.trunc() as i64 } else { 0 };
-            if c == "\\leftroot" {
-                leftroot = n;
-            } else {
+            if up {
                 uproot = n;
+            } else {
+                leftroot = n;
             }
         }
         if self.visible(Some(&index_list)).is_empty() {
@@ -246,12 +261,13 @@ impl<'a> Adapter<'a> {
     }
 
     pub fn accent(&self, a: AtomId, ctx: Ctx) -> Noad {
+        // an accent atom without a command is drawn as the recorded \hat
         let cmd = match self.cmd(a) {
             "" => "\\hat",
             c => c,
         };
         let tag = tg(a);
-        let tpl = self.eng.data.onearg.get(cmd);
+        let tpl = self.eng.data.onearg.get(self.recorded_name(cmd));
         let acc = tpl
             .filter(|t| t.mathlist.len() == 1 && t.mathlist[0]["type"] == "accent")
             .map(|t| &t.mathlist[0]);
@@ -305,11 +321,14 @@ impl<'a> Adapter<'a> {
             return NULL_DELIMITER;
         }
         let meanings = &self.eng.data.meanings;
+        let symbol = crate::commands::symbol_named;
         // stmaryrd's \DeclareMathDelimiter (\llbracket, \rrbracket), unless LaTeX's data defines them
-        if let Some(d) = super::symbols::STMARYRD_DELIMS
-            .iter()
-            .find(|(k, _)| *k == name)
-            .map(|(_, d)| d)
+        if let Some(Draw::Glyph {
+            font: Font::Stmaryrd,
+            code,
+            large: Some(large),
+            ..
+        }) = symbol(name).map(|s| s.draw)
         {
             if self.eng.fams.contains_key(&super::tables::fam::STMRY)
                 && self.meaning(name).is_none()
@@ -317,34 +336,33 @@ impl<'a> Adapter<'a> {
                 let f = super::tables::fam::STMRY;
                 return Delimiter {
                     small_fam: f,
-                    small_char: d[0],
+                    small_char: code as i64,
                     large_fam: f,
-                    large_char: d[1],
+                    large_char: large as i64,
                 };
             }
         }
-        // mathtools' \lparen and \rparen (the editor's fences use them too)
-        let name = match name {
-            "\\lparen" => "(",
-            "\\rparen" => ")",
-            n => n,
+        // as another name's delimiter: mathtools' \lparen and \rparen (the editor's fences use them too), and \{
+        let name = match symbol(name).and_then(|s| s.delimiter) {
+            Some(Delim::Like(other)) => other,
+            _ => name,
         };
         let code: Option<i64>;
         if name.chars().count() == 1 {
             code = meanings.delcode.get(name).copied().filter(|&d| d > 0);
         } else {
-            let key = match name {
-                "\\{" => "\\lbrace",
-                "\\}" => "\\rbrace",
-                n => n,
-            };
+            let key = name;
             let m = self.meaning(key).unwrap_or("");
             let (sy, ex) = (self.eng.role.sy, self.eng.role.ex);
+            let family = |large: bool| if large { ex } else { sy };
             // fontmath.ltx delimiters the recorded meanings lack: symbols and largesymbols characters
-            let fontmath = match key {
-                "\\arrowvert" => Some((sy << 20) | (0x6a << 12) | (ex << 8) | 0x3c),
-                "\\Arrowvert" => Some((sy << 20) | (0x6b << 12) | (ex << 8) | 0x3d),
-                "\\bracevert" => Some((ex << 20) | (0x3e << 12) | (ex << 8) | 0x3e),
+            let fontmath = match symbol(key).and_then(|s| s.delimiter) {
+                Some(Delim::Fontmath { small, large }) => Some(
+                    (family(small.0) << 20)
+                        | ((small.1 as i64) << 12)
+                        | (family(large.0) << 8)
+                        | large.1 as i64,
+                ),
                 _ => None,
             };
             if let Some(dc) = self.delimiter_code_in(m) {
@@ -509,32 +527,44 @@ impl<'a> Adapter<'a> {
         let tag = tg(a);
         let at = self.at(a);
         let templates = &self.eng.data.templates;
+        let kind = self.kind_of(a);
+        // the name the recorded data and the outline integrals know the command by
+        let key = self.recorded_name(cmd);
         let mut items: Option<Vec<MItem>> =
-            if cmd == "\\operatorname" || cmd == "\\operatorname*" || cmd == "\\mathop" {
-                Some(vec![noad_item(self.operator_name(
-                    a,
-                    ctx,
-                    cmd == "\\operatorname*",
-                ))])
-            } else if let Some(&code) = self.eng.path_ops.get(cmd) {
+            if let Some(Structure::OperatorName { .. } | Structure::MathOperator) = kind {
+                let star = matches!(
+                    kind,
+                    Some(Structure::OperatorName {
+                        limits: crate::commands::kinds::Limits::OverUnder
+                    })
+                );
+                Some(vec![noad_item(self.operator_name(a, ctx, star))])
+            } else if let Some(&code) = self.eng.path_ops.get(key) {
                 // like amsmath's integrals: \mathop with \nolimits (\ilimits@)
                 let mut op = new_noad(OP_NOAD, tag);
                 op.nucleus = char_field(super::tables::fam::PATHS, code);
                 op.subtype = NO_LIMITS;
                 Some(vec![noad_item(op)])
-            } else if cmd == "\\oiiint" && !templates.contains_key(cmd) {
-                // amsmath's \iiint with a contour oval drawn over the three signs (as the app's export does)
-                let items = self.template("\\iiint", tag);
+            } else if let (
+                Some(Structure::BigOperator {
+                    oval: Some(oval), ..
+                }),
+                false,
+            ) = (kind, templates.contains_key(key))
+            {
+                // drawn as another recorded operator with a contour oval over its signs (as the app's export
+                // draws \oiiint: amsmath's \iiint)
+                let items = self.template(oval, tag);
                 if items.is_some() {
                     self.ovals.borrow_mut().push(a.0);
                 }
                 items
             } else if at.explicit_subsup_placement
                 && at.subsup_placement == Some(Limits::OverUnder)
-                && templates.contains_key(&format!("{cmd}\\limits"))
+                && templates.contains_key(&format!("{key}\\limits"))
             {
                 // amsmath's multiple integrals: \limits makes the signs one \mathop (\ints@b)
-                self.template(&format!("{cmd}\\limits"), tag)
+                self.template(&format!("{key}\\limits"), tag)
             } else if let Some(mc) = self.math_code_of(cmd, ctx) {
                 Some(vec![self.math_char(mc, ctx, tag)])
             } else {
@@ -574,9 +604,9 @@ impl<'a> Adapter<'a> {
                 if self.is(b, AtomType::First) {
                     continue;
                 }
-                let c = self.cmd(b);
-                if c == "\\," || c == "\\:" || c == "\\;" || c == "\\!" {
-                    inner.extend(self.template(c, tg(b)).unwrap_or_default());
+                // TeX's math skips (\, \: \; \!) stay as recorded
+                if let Some(Structure::Space(Space::Muskip)) = self.kind_of(b) {
+                    inner.extend(self.template(self.cmd(b), tg(b)).unwrap_or_default());
                     continue;
                 }
                 self.atom(b, op_ctx, &mut inner);
@@ -595,7 +625,9 @@ impl<'a> Adapter<'a> {
     /// `symbol` of a character that is no atom of the formula (an operator name's letters; untagged, as the
     /// original's stand-in atom draws in no atom's colour).
     fn char_symbol(&self, ch: &str, ctx: Ctx) -> Vec<MItem> {
-        if let Some(n) = self.exam_zh_sign_of(ch, false, None) {
+        if let Some(n) =
+            crate::commands::outline_of_char(ch).and_then(|s| self.outline_sign(s, false, None))
+        {
             return vec![noad_item(n)];
         }
         if let Some(mc) = self.math_code_of(ch, ctx) {
@@ -603,9 +635,6 @@ impl<'a> Adapter<'a> {
         }
         if let Some(t) = self.emboldened(self.template(ch, None), ctx) {
             return t;
-        }
-        if let Some(pkg) = self.package_symbol(ch, ctx, None) {
-            return pkg;
         }
         self.unknown_text(ch, None, ORD_NOAD)
     }
@@ -620,15 +649,17 @@ impl<'a> Adapter<'a> {
             AtomKind::Spacing { width, .. } => width.as_ref(),
             _ => None,
         };
-        if matches!(cmd, "\\hspace" | "\\hspace*" | "\\kern" | "\\hskip") {
-            let w = self.dimen_of(width, "pt");
-            return vec![MItem::Node(glue_item(glue(w), NORMAL, tag))];
+        match self.kind_of(a) {
+            Some(Structure::Space(Space::Value { mu: false })) => {
+                let w = self.dimen_of(width, "pt");
+                vec![MItem::Node(glue_item(glue(w), NORMAL, tag))]
+            }
+            Some(Structure::Space(Space::Value { mu: true })) => {
+                let w = self.dimen_of(width, "mu");
+                vec![self.mu_kern(w, tag)]
+            }
+            _ => Vec::new(),
         }
-        if matches!(cmd, "\\mkern" | "\\mskip" | "\\mspace") {
-            let w = self.dimen_of(width, "mu");
-            return vec![self.mu_kern(w, tag)];
-        }
-        Vec::new()
     }
 
     /// A LaTeX value as a dimension (dimenFromAtom): em and ex of the current text font; mu lengths come as points.

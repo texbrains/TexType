@@ -4,11 +4,17 @@ use super::Class::{Bin, Ord, Rel};
 use super::{symbol, Command, Mode::Both, Package};
 
 use super::kinds::{
+    fills, ExtArrows,
     Stack::Both as Three,
     Structure::{self, *},
     FUNCTION_NAME,
 };
 use super::structure;
+
+/// An arrow with labels of one arrow.
+const fn one(kerns: [i64; 4], fill: super::kinds::ArrowFill) -> ExtArrows {
+    super::kinds::ext_arrow(kerns, fill)
+}
 
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
     structure(Package::Input, names, args, s)
@@ -34,12 +40,10 @@ pub const COMMANDS: &[Command] = &[
     s(&["mVert"], Ord, '\u{2225}'),
     s(&["divides"], Bin, '\u{2223}'),
     s(&["nor"], Bin, '\u{22bb}').ams(),
-    s(&["doubleprime"], Ord, '\u{2033}'),
+    s(&["doubleprime"], Ord, '\u{2033}').draw(super::Draw::Primes(2)),
     s(&["omicron"], Ord, 'o'),
-    s(&["coppa"], Ord, '\u{03d9}').ams(),
-    s(&["koppa"], Ord, '\u{03d9}').ams(),
-    s(&["Coppa"], Ord, '\u{03d8}').ams(),
-    s(&["Koppa"], Ord, '\u{03d8}').ams(),
+    s(&["coppa", "koppa"], Ord, '\u{03d9}').ams(),
+    s(&["Coppa", "Koppa"], Ord, '\u{03d8}').ams(),
     s(&["sampi"], Ord, '\u{03e1}').ams(),
     s(&["Sampi"], Ord, '\u{03e0}').ams(),
     // a typed character; the name reads as the definition below
@@ -67,25 +71,95 @@ pub const COMMANDS: &[Command] = &[
     f(&["artanh"], "", FUNCTION_NAME),
     f(&["arcsech"], "", FUNCTION_NAME),
     f(&["arccsch"], "", FUNCTION_NAME),
-    f(&["bold"], "m:math*", Bold).mode(Both),
+    f(&["bold"], "m:math*", Bold { written: false }).mode(Both),
     f(&["overunderset"], "m m m", Stack(Three)).mode(Both),
     // mhchem's and extarrows' arrows
-    f(&["xlongequal"], "o m", ExtensibleArrow).mode(Both),
+    f(
+        &["xlongequal"],
+        "o m",
+        ExtensibleArrow(one([0, 0, 9, 9], fills::EQUAL)),
+    )
+    .mode(Both),
     // the label above may be left out
-    f(&["xtofrom"], "o m", ExtensibleArrow).mode(Both),
-    f(&["longrightleftharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftrightarrows"], "o m", ExtensibleArrow).mode(Both),
-    f(&["longleftrightarrows"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xRightleftharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["longRightleftharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLeftrightharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["longLeftrightharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xlongrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xlongleftarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLongrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLongleftarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xlongleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLongleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["xtofrom"], "o m", ExtensibleArrow(ExtArrows::None)).mode(Both),
+    f(
+        &["longrightleftharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["xleftrightarrows"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["longleftrightarrows"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["xRightleftharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["longRightleftharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["xLeftrightharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["longLeftrightharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::None),
+    )
+    .mode(Both),
+    f(
+        &["xlongrightarrow"],
+        "o m",
+        ExtensibleArrow(one([0, 3, 5, 9], fills::LONGRIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xlongleftarrow"],
+        "o m",
+        ExtensibleArrow(one([3, 0, 9, 5], fills::LONGLEFT)),
+    )
+    .mode(Both),
+    f(
+        &["xLongrightarrow"],
+        "o m",
+        ExtensibleArrow(one([0, 0, 9, 9], fills::LONGRIGHT2)),
+    )
+    .mode(Both),
+    f(
+        &["xLongleftarrow"],
+        "o m",
+        ExtensibleArrow(one([0, 0, 9, 9], fills::LONGLEFT2)),
+    )
+    .mode(Both),
+    f(
+        &["xlongleftrightarrow"],
+        "o m",
+        ExtensibleArrow(one([0, 0, 9, 9], fills::LONGLEFTRIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xLongleftrightarrow"],
+        "o m",
+        ExtensibleArrow(one([0, 0, 9, 9], fills::LONGLEFTRIGHT2)),
+    )
+    .mode(Both),
     d(&["ratio"], "", "\\vcentcolon").expand().capture(),
     d(&["coloncolon"], "", "\\dblcolon").expand().capture(),
     d(&["colonequals"], "", "\\coloneq").expand().capture(),

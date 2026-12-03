@@ -5,10 +5,10 @@ use super::kinds::{
     Rows::{Equation, Gather, Matrix, Multline, Split, Subarray},
 };
 use super::Class::{Bin, Close, Open, Rel};
-use super::{environment, symbol, Command, Package};
+use super::{environment, recorded, symbol, Command, Package};
 
 use super::kinds::{
-    integral,
+    ext_arrow, fills, integral, Dots,
     Fraction::{Command as Frac, Continued, General},
     Limits::{Adjacent, OverUnder},
     Space::Root,
@@ -33,10 +33,11 @@ const fn fraction(
     Fraction(Frac { bar, delims, style })
 }
 
-const fn arrow(under: bool) -> Structure {
+const fn arrow(under: bool, fill: super::kinds::ArrowFill) -> Structure {
     OverArrow {
         under,
         class: super::Class::Rel,
+        picture: super::kinds::OverPicture::Arrow(fill),
     }
 }
 
@@ -51,20 +52,34 @@ const fn e(names: &'static [&'static str], args: &'static str, env: Environment)
 const fn matrix(left: &'static str, right: &'static str) -> super::Rows {
     super::Rows::Matrix {
         delims: Some((left, right)),
+        starred: false,
     }
 }
 
 const ALIGN: super::Rows = super::Rows::Align {
     inner: false,
     full_width: false,
+    columns: false,
 };
 const ALIGNED: super::Rows = super::Rows::Align {
     inner: true,
     full_width: false,
+    columns: false,
 };
 const FLALIGN: super::Rows = super::Rows::Align {
     inner: false,
     full_width: true,
+    columns: false,
+};
+const ALIGNAT: super::Rows = super::Rows::Align {
+    inner: false,
+    full_width: false,
+    columns: true,
+};
+const ALIGNEDAT: super::Rows = super::Rows::Align {
+    inner: true,
+    full_width: false,
+    columns: true,
 };
 
 /// cases: the brace on the right, display style, the second column text
@@ -88,8 +103,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["lVert"], Open, '\u{2225}'),
     s(&["rVert"], Close, '\u{2225}'),
     s(&["And"], Bin, '&'),
-    e(&["equation*"], "", rows(Equation)),
-    e(&["subequations"], "", rows(Equation)),
+    e(&["equation*"], "", rows(Equation { display: true })),
+    e(&["subequations"], "", rows(Equation { display: false })),
     // long formulas: the first line left, the last right, the others centered
     e(&["multline"], "", rows(Multline).lines()),
     e(&["multline*"], "", rows(Multline).lines()),
@@ -108,9 +123,9 @@ pub const COMMANDS: &[Command] = &[
     e(&["flalign"], "", rows(FLALIGN).root().lines()),
     e(&["flalign*"], "", rows(FLALIGN).root().lines()),
     // alignat's argument is its number of column pairs
-    e(&["alignat"], "m:string", rows(ALIGN).root().lines()),
-    e(&["alignat*"], "m:string", rows(ALIGN).root().lines()),
-    e(&["alignedat"], "o:position m:string", rows(ALIGNED)),
+    e(&["alignat"], "m:string", rows(ALIGNAT).root().lines()),
+    e(&["alignat*"], "m:string", rows(ALIGNAT).root().lines()),
+    e(&["alignedat"], "o:position m:string", rows(ALIGNEDAT)),
     e(&["matrix"], "o:colspec", rows(matrix(".", "."))),
     e(&["pmatrix"], "o:colspec", rows(matrix("(", ")"))),
     e(&["bmatrix"], "o:colspec", rows(matrix("[", "]"))),
@@ -121,7 +136,14 @@ pub const COMMANDS: &[Command] = &[
     ),
     e(&["vmatrix"], "o:colspec", rows(matrix("\\vert", "\\vert"))),
     e(&["Vmatrix"], "o:colspec", rows(matrix("\\Vert", "\\Vert"))),
-    e(&["smallmatrix"], "o:colspec", rows(Matrix { delims: None })),
+    e(
+        &["smallmatrix"],
+        "o:colspec",
+        rows(Matrix {
+            delims: None,
+            starred: false,
+        }),
+    ),
     e(&["cases"], "", rows(cases(false, false, false))),
     e(&["subarray"], "m:colspec", rows(Subarray)),
     // commands with arguments, switches
@@ -170,42 +192,55 @@ pub const COMMANDS: &[Command] = &[
     )
     .mode(Both),
     // \boldsymbol does not keep the kerning between characters
-    f(&["boldsymbol"], "m:math*", Bold).mode(Both),
+    f(&["boldsymbol"], "m:math*", Bold { written: false }).mode(Both),
     f(&["text"], "m:text", Text),
     f(&["boxed"], "m:math", Boxed).mode(Both),
     f(&["overset"], "m m", Stack(Over)).mode(Both),
     f(&["underset"], "m m", Stack(Under)).mode(Both),
     f(&["dddot"], "m", Accent { char: '\u{20db}' }).mode(Both),
     f(&["ddddot"], "m", Accent { char: '\u{20dc}' }).mode(Both),
-    f(&["overleftrightarrow"], "m", arrow(false)).mode(Both),
-    f(&["underrightarrow"], "m", arrow(true)).mode(Both),
-    f(&["underleftarrow"], "m", arrow(true)).mode(Both),
-    f(&["underleftrightarrow"], "m", arrow(true)).mode(Both),
-    f(&["xrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftarrow"], "o m", ExtensibleArrow).mode(Both),
+    f(&["overleftrightarrow"], "m", arrow(false, fills::LEFTRIGHT)).mode(Both),
+    f(&["underrightarrow"], "m", arrow(true, fills::RIGHT)).mode(Both),
+    f(&["underleftarrow"], "m", arrow(true, fills::LEFT)).mode(Both),
+    f(&["underleftrightarrow"], "m", arrow(true, fills::LEFTRIGHT)).mode(Both),
+    f(
+        &["xrightarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([0, 3, 5, 9], fills::RIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xleftarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::LEFT)),
+    )
+    .mode(Both),
     // \leftroot{n} and \uproot{n}, inside the index of \sqrt[...]{...}
-    f(&["leftroot"], "m:value", Space(Root)),
-    f(&["uproot"], "m:value", Space(Root)),
+    f(&["leftroot"], "m:value", Space(Root { up: false })),
+    f(&["uproot"], "m:value", Space(Root { up: true })),
     // its argument slot holds the real array, so its rows can be reached
     f(&["substack"], "", Substack),
     // \tag{x} draws "(x)", \tag*{x} "x" (text); \notag draws nothing and is kept for saving
-    f(&["tag"], "m:text", Tag),
-    f(&["tag*"], "m:text", Tag),
+    f(&["tag"], "m:text", Tag { parens: true }),
+    f(&["tag*"], "m:text", Tag { parens: false }),
     f(&["notag"], "", NoTag),
     // a line of text between the rows of an alignment
-    f(&["intertext"], "m:text", Intertext),
-    d(&["dots"], "", "\\ldots"),
-    d(&["dotsc"], "", "\\ldots"),
-    d(&["dotso"], "", "\\ldots"),
-    d(&["dotsb"], "", "\\cdots"),
-    d(&["dotsm"], "", "\\cdots"),
-    d(&["dotsi"], "", "\\cdots"),
+    f(&["intertext"], "m:text", Intertext { short: false }),
+    d(&["dots"], "", "\\ldots").layout(Structure::Dots(Dots::Auto)),
+    d(&["dotsc"], "", "\\ldots").layout(Structure::Dots(Dots::Commas)),
+    d(&["dotso"], "", "\\ldots").layout(Structure::Dots(Dots::Other)),
+    d(&["dotsb"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
+    d(&["dotsm"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
+    d(&["dotsi"], "", "\\cdots").layout(Structure::Dots(Dots::Integrals)),
     d(&["medspace"], "", "\\:"),
     d(&["negmedspace"], "", "\\mkern-4mu"),
     d(&["thickspace"], "", "\\;"),
     d(&["negthickspace"], "", "\\mkern-5mu"),
-    d(&["pod"], "m", "\\quad(#1)"),
-    d(&["sideset"], "m m m", "{}#1#3#2"),
+    d(&["pod"], "m", "\\quad(#1)").layout(Modulo {
+        parens: true,
+        word: false,
+    }),
+    d(&["sideset"], "m m m", "{}#1#3#2").layout(Sideset),
     d(&["iff"], "", "\\;\\Longleftrightarrow\\;")
         .expand()
         .capture(),
@@ -246,9 +281,20 @@ pub const COMMANDS: &[Command] = &[
     d(&["varPhi"], "", "\\mathit{\\Phi}").capture(),
     d(&["varPsi"], "", "\\mathit{\\Psi}").capture(),
     d(&["varOmega"], "", "\\mathit{\\Omega}").capture(),
-    d(&["pmod"], "m", "\\quad(\\operatorname{mod}\\ #1)"),
-    d(&["mod"], "m", "\\quad\\operatorname{mod}\\,\\,#1").capture(),
+    d(&["pmod"], "m", "\\quad(\\operatorname{mod}\\ #1)").layout(Modulo {
+        parens: true,
+        word: true,
+    }),
+    d(&["mod"], "m", "\\quad\\operatorname{mod}\\,\\,#1")
+        .capture()
+        .layout(Modulo {
+            parens: false,
+            word: true,
+        }),
     d(&["bmod"], "", "\\;\\mathbin{\\operatorname{mod }}").capture(),
     // read by the parser: a cell of dots across columns
     f(&["hdotsfor"], "o m", Cell(super::kinds::Cell::Hdotsfor)),
+    // drawn only from the recorded data
+    recorded(Package::Amsmath, &["AmS"]),
+    recorded(Package::Amsmath, &["idotsint"]),
 ];

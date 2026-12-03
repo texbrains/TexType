@@ -3,7 +3,7 @@
 use super::Class::Rel;
 use super::{symbol, Command, Package};
 
-use super::kinds::{integral, style, Structure};
+use super::kinds::{integral, Structure};
 use super::structure;
 use super::Mode::{self, Both};
 
@@ -33,9 +33,11 @@ pub const COMMANDS: &[Command] = &[
     f(
         &["mathbfit"],
         "m:math*",
-        style(
+        super::kinds::alphabet(
             Some(Mode::Math),
             &[("variant", "main"), ("variantStyle", "bolditalic")],
+            super::kinds::Family::Bm,
+            &["normal-bolditalic", "ams-bolditalic", "main-bolditalic"],
         ),
     )
     .mode(Both),
@@ -56,7 +58,17 @@ pub const COMMANDS: &[Command] = &[
     f(&["intcup"], "", integral('\u{2a1a}', false)),
     f(&["upint"], "", integral('\u{2a1b}', false)),
     f(&["lowint"], "", integral('\u{2a1c}', false)),
-    f(&["oiiint"], "", integral('\u{2230}', false)),
+    // drawn as \iiint with a contour oval when the profile has no recording of it
+    f(
+        &["oiiint"],
+        "",
+        Structure::BigOperator {
+            char: '\u{2230}',
+            limits: super::kinds::Limits::Adjacent,
+            variant: None,
+            oval: Some("\\iiint"),
+        },
+    ),
     f(&["intclockwise"], "", integral('\u{2231}', false)),
     f(&["intctrclockwise"], "", integral('\u{2a11}', false)),
 ];

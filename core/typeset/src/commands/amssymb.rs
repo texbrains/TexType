@@ -3,7 +3,7 @@
 use super::Class::{Bin, Close, Open, Ord, Rel};
 use super::{symbol, Command, Mode::Both, Package};
 
-use super::kinds::{integral, style, Structure};
+use super::kinds::{integral, Structure};
 use super::structure;
 
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
@@ -15,6 +15,15 @@ const fn s(names: &'static [&'static str], class: super::Class, char: char) -> C
 }
 
 /// a symbol of the AMS fonts
+/// A sign exam-zh draws from its outlines: its position, and that of its negation.
+const fn exam_zh(code: u8, negated: u8) -> super::Draw {
+    super::Draw::Outline {
+        font: super::Font::ExamZh,
+        code,
+        negated,
+    }
+}
+
 const fn a(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::Amssymb, names, class, char).ams()
 }
@@ -139,10 +148,11 @@ pub const COMMANDS: &[Command] = &[
     a(&["thicksim"], Rel, '\u{223c}').preferred(),
     a(&["succsim"], Rel, '\u{227f}'),
     a(&["precsim"], Rel, '\u{227e}'),
-    a(&["backsim"], Rel, '\u{223d}'),
+    // exam-zh draws ≌ and ∽ (and their negations after \not) from its own outlines
+    a(&["backsim"], Rel, '\u{223d}').draw(exam_zh(2, 3)),
     a(&["eqsim"], Rel, '\u{2242}'),
     a(&["backsimeq"], Rel, '\u{22cd}'),
-    a(&["backcong"], Rel, '\u{224c}'),
+    a(&["backcong"], Rel, '\u{224c}').draw(exam_zh(0, 1)),
     a(&["lesssim"], Rel, '\u{2272}'),
     a(&["nleq"], Rel, '\u{2270}'),
     a(&["ngeq"], Rel, '\u{2271}'),
@@ -150,7 +160,7 @@ pub const COMMANDS: &[Command] = &[
     a(&["smallfrown"], Rel, '\u{2322}').preferred(),
     a(&["leqq"], Rel, '\u{2266}'),
     a(&["eqslantless"], Rel, '\u{2a95}'),
-    a(&["lll"], Rel, '\u{22d8}'),
+    a(&["lll", "llless"], Rel, '\u{22d8}'),
     a(&["lessgtr"], Rel, '\u{2276}'),
     a(&["lesseqgtr"], Rel, '\u{22da}'),
     a(&["lesseqqgtr"], Rel, '\u{2a8b}'),
@@ -167,7 +177,7 @@ pub const COMMANDS: &[Command] = &[
     a(&["Bumpeq"], Rel, '\u{224e}'),
     a(&["geqq"], Rel, '\u{2267}'),
     a(&["eqslantgtr"], Rel, '\u{2a96}'),
-    a(&["ggg"], Rel, '\u{22d9}'),
+    a(&["ggg", "gggtr"], Rel, '\u{22d9}'),
     a(&["gtrless"], Rel, '\u{2277}'),
     a(&["gtreqless"], Rel, '\u{22db}'),
     a(&["gtreqqless"], Rel, '\u{2a8c}'),
@@ -182,10 +192,7 @@ pub const COMMANDS: &[Command] = &[
     a(&["pitchfork"], Rel, '\u{22d4}'),
     a(&["varpropto"], Rel, '\u{221d}').preferred(),
     a(&["backepsilon"], Rel, '\u{220d}'),
-    a(&["llless"], Rel, '\u{22d8}'),
-    a(&["gggtr"], Rel, '\u{22d9}'),
-    a(&["doteqdot"], Rel, '\u{2251}'),
-    a(&["Doteq"], Rel, '\u{2251}'),
+    a(&["doteqdot", "Doteq"], Rel, '\u{2251}'),
     a(&["eqcirc"], Rel, '\u{2256}'),
     a(&["circeq"], Rel, '\u{2257}'),
     a(&["therefore"], Rel, '\u{2234}'),
@@ -234,8 +241,7 @@ pub const COMMANDS: &[Command] = &[
     a(&["mho"], Ord, '\u{2127}'),
     a(&["Bbbk"], Ord, 'k'),
     a(&["yen"], Ord, '\u{00a5}'),
-    a(&["square"], Ord, '\u{25a1}'),
-    a(&["Box"], Ord, '\u{25a1}'),
+    a(&["square", "Box"], Ord, '\u{25a1}'),
     a(&["blacksquare"], Ord, '\u{25a0}'),
     a(&["circledS"], Ord, '\u{24c8}'),
     a(&["circledR"], Ord, '\u{00ae}'),
@@ -259,16 +265,23 @@ pub const COMMANDS: &[Command] = &[
     f(
         &["mathbb"],
         "m:math*",
-        style(
+        super::kinds::alphabet(
             None,
             &[("variant", "double-struck"), ("variantStyle", "up")],
+            super::kinds::Family::Bb,
+            &["double-struck", "double-struck-uo"],
         ),
     )
     .mode(Both),
     f(
         &["mathfrak"],
         "m:math*",
-        style(None, &[("variant", "fraktur"), ("variantStyle", "up")]),
+        super::kinds::alphabet(
+            None,
+            &[("variant", "fraktur"), ("variantStyle", "up")],
+            super::kinds::Family::Frak,
+            &["fraktur", "fraktur-uo"],
+        ),
     )
     .mode(Both),
     f(&["Cap"], "", integral('\u{22d2}', true)),

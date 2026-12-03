@@ -31,6 +31,7 @@ pub mod text;
 
 pub use engine::{Engine, EngineOptions};
 
+use crate::commands::{self, kinds::Family, Command, Structure, What};
 use crate::noads::{box_field, new_noad, MItem, Noad, DISPLAY_STYLE, ORD_NOAD, TEXT_STYLE};
 use crate::nodes::{
     new_kern, new_null_box, new_rule, BoxNode, GlueNode, GlueSpec, Node, Tag, NORMAL,
@@ -42,6 +43,38 @@ use crate::MathEnv;
 use crate::Typesetter;
 use std::cell::RefCell;
 use tables::{ArrayParams, Ctx, BASE_CTX, PT};
+
+/// How an atom's style is bold: the bold alphabet (`\mathbf`, its variant normal) or bold symbols (`\bm`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bold {
+    Alphabet,
+    Symbols,
+}
+
+/// The table entry of a name as written (`\alpha`, `(`); None for "" and names the table does not know.
+pub fn entry_of(written: &str) -> Option<&'static Command> {
+    if written.is_empty() {
+        return None;
+    }
+    commands::lookup(written)
+}
+
+/// The structure kind an entry is laid out as: its structure, its structure form (LaTeX's `\sin` beside
+/// physics' reading), or the layout of a defined command (`\pmod`).
+pub fn structure_of(c: &'static Command) -> Option<Structure> {
+    match &c.what {
+        What::Defined(d) => d.layout,
+        _ => c.forms().find_map(|(_, what)| match what {
+            What::Structure(s) => Some(*s),
+            _ => None,
+        }),
+    }
+}
+
+/// The structure kind of a name as written.
+pub fn kind_of_name(written: &str) -> Option<Structure> {
+    entry_of(written).and_then(structure_of)
+}
 
 /// Run tags are numbers with this bit set (atom ids never have it).
 pub const RUN_TAG_BIT: u32 = 1 << 31;
@@ -107,6 +140,19 @@ impl<'a> Adapter<'a> {
     }
     pub fn cmd(&self, a: AtomId) -> &'a str {
         &self.at(a).command
+    }
+    /// The table entry of an atom's command (None for an atom without one, or a name the table does not know).
+    pub fn entry(&self, a: AtomId) -> Option<&'static Command> {
+        entry_of(self.cmd(a))
+    }
+    /// The structure kind an atom's command is laid out as (a structure, a structure form, or the layout of a
+    /// defined command).
+    pub fn kind_of(&self, a: AtomId) -> Option<Structure> {
+        self.entry(a).and_then(structure_of)
+    }
+    /// The symbol data of an atom's command.
+    pub fn symbol_of(&self, a: AtomId) -> Option<&'static commands::Symbol> {
+        commands::symbol_named(self.cmd(a))
     }
     pub fn value(&self, a: AtomId) -> Option<&'a str> {
         self.at(a).value.as_deref()
@@ -349,46 +395,30 @@ impl<'a> Adapter<'a> {
             return "latex".into();
         }
         format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{:?}",
             self.mode(a).as_str(),
             s("color"),
-            self.alphabet_command(a).unwrap_or(""),
-            self.bold_command(a).unwrap_or("")
+            self.alphabet(a).map_or("", |(c, _)| c.names[0]),
+            self.bold(a)
         )
     }
 
-    /// The math alphabet command the serializer emits for an atom's style.
-    pub fn alphabet_command(&self, a: AtomId) -> Option<&'static str> {
+    /// The math alphabet entry the serializer writes for an atom's style, and its family.
+    pub fn alphabet(&self, a: AtomId) -> Option<(&'static Command, Family)> {
         let st = &self.at(a).style;
-        let v = st.str("variant")?;
-        let plain = [
-            "calligraphic",
-            "fraktur",
-            "double-struck",
-            "script",
-            "monospace",
-            "sans-serif",
-        ];
-        let key = match st.str("variantStyle").filter(|s| !s.is_empty()) {
-            Some(vs) if !plain.contains(&v) => format!("{v}-{vs}"),
-            _ => v.to_string(),
-        };
-        Some(match key.as_str() {
-            "calligraphic" => "\\mathcal",
-            "fraktur" => "\\mathfrak",
-            "double-struck" => "\\mathbb",
-            "script" => "\\mathscr",
-            "monospace" => "\\mathtt",
-            "sans-serif" => "\\mathsf",
-            "normal-up" | "main-up" | "ams-up" => "\\mathrm",
-            "normal-italic" => "\\mathnormal",
-            "main-italic" | "ams-italic" => "\\mathit",
-            "normal-bolditalic" | "main-bolditalic" | "ams-bolditalic" => "\\mathbfit",
-            _ => return None,
-        })
+        let key = crate::parse::serialize::alphabet_key(st.str("variant")?, st.str("variantStyle"));
+        let c = commands::alphabet_written(&key)?;
+        match c.what {
+            What::Structure(Structure::Style {
+                alphabet: Some(alphabet),
+                ..
+            }) => Some((c, alphabet.family)),
+            _ => None,
+        }
     }
 
-    pub fn bold_command(&self, a: AtomId) -> Option<&'static str> {
+    /// How an atom's style is bold, as the serializer writes it.
+    pub fn bold(&self, a: AtomId) -> Option<Bold> {
         let st = &self.at(a).style;
         if self.mode(a) != ParseMode::Math {
             return None;
@@ -397,9 +427,9 @@ impl<'a> Adapter<'a> {
             return None;
         }
         if st.str("variant") == Some("normal") {
-            Some("\\mathbf")
+            Some(Bold::Alphabet)
         } else {
-            Some("\\bm")
+            Some(Bold::Symbols)
         }
     }
 
@@ -490,8 +520,8 @@ impl<'a> Adapter<'a> {
             }
             return;
         }
-        let alphabet = self.alphabet_command(first);
-        let bold = self.bold_command(first);
+        let alphabet = self.alphabet(first).map(|(_, family)| family);
+        let bold = self.bold(first);
         let color = if colour_done {
             None
         } else {
@@ -507,19 +537,18 @@ impl<'a> Adapter<'a> {
         let role = &self.eng.role;
         let mut inner = ctx;
         match alphabet {
-            Some("\\mathbfit") => inner.fam = role.bm,
-            Some("\\mathbb") if ctx.bbm => inner.fam = tables::fam::BBM,
-            Some(cmd) => {
-                inner.fam = role
-                    .alphabet(cmd)
+            Some(Family::Bm) => inner.fam = role.bm,
+            Some(Family::Bb) if ctx.bbm => inner.fam = tables::fam::BBM,
+            Some(family) => {
+                inner.fam = Some(role.family(family))
                     .filter(|&f| f != tables::NONE)
                     .unwrap_or(-1)
             }
             None => {}
         }
         match bold {
-            Some("\\mathbf") => inner.fam = role.bf,
-            Some(_) => inner.bold = true,
+            Some(Bold::Alphabet) => inner.fam = role.bf,
+            Some(Bold::Symbols) => inner.bold = true,
             None => {}
         }
         let mut items = Vec::new();
@@ -527,7 +556,7 @@ impl<'a> Adapter<'a> {
             self.atom(a, inner, &mut items);
         }
         // bm.sty sets each symbol of \bm{...} in its bold font with its own math class, without a group
-        if bold == Some("\\bm") && alphabet.is_none() && color.is_none() {
+        if bold == Some(Bold::Symbols) && alphabet.is_none() && color.is_none() {
             out.extend(items);
             return;
         }
