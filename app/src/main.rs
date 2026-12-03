@@ -20,6 +20,8 @@ mod automation;
 )]
 mod editor_window;
 mod install;
+#[cfg(any(windows, target_os = "macos"))]
+mod layouts;
 #[cfg(feature = "legacy-import")]
 mod legacy;
 mod platform;

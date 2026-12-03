@@ -1,14 +1,5 @@
 @layer components {
-  /* row alignment, then the formatting buttons: for the selection, then for what is typed next */
-  .controls {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: 4px;
-    padding-left: 8px;
-    border-left: 1px solid var(--border);
-  }
-
+  /* the formatting buttons: a row, or a column on the left or right edge */
   .group {
     position: relative;
     display: flex;
@@ -16,58 +7,22 @@
     gap: 2px;
   }
 
-  .divider {
-    width: 1px;
-    height: 20px;
-    margin: 0 4px;
-    background: var(--border);
+  .group[data-orientation="vertical"] { flex-direction: column; }
+
+  /* a colour: its icon, and the pointer that opens the colours right against it (under it in a column); after the
+     pair the room an icon has, so the next icon keeps the row's rhythm (the pointer is narrower than an icon's
+     own margin) */
+  .split {
+    display: flex;
+    align-items: center;
+    margin-right: 4px;
   }
 
-  .subdivider {
-    width: 1px;
-    height: 16px;
-    margin: 0 3px;
-    background: color-mix(in srgb, var(--border) 82%, transparent);
+  .split[data-orientation="vertical"] {
+    flex-direction: column;
+    margin: 0 0 4px;
   }
 
-  .cornerMark,
-  .dot,
-  .colorBar {
-    position: absolute;
-    pointer-events: none;
-  }
-
-  .cornerMark {
-    right: 3px;
-    bottom: 3px;
-    width: 5px;
-    height: 5px;
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    opacity: 0.72;
-  }
-
-  .dot {
-    top: 3px;
-    right: 3px;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: currentColor;
-    opacity: 0.38;
-  }
-
-  [data-active] > .dot {
-    opacity: 1;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
-  }
-
-  .colorBar {
-    left: 5px;
-    right: 5px;
-    bottom: 3px;
-    height: 2px;
-    border-radius: 999px;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
-  }
+  /* the last pair ends the group: the room after it is the strip's */
+  .split:last-child { margin: 0; }
 }

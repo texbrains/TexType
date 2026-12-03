@@ -1,6 +1,7 @@
 @layer components {
   .icon,
-  .framed,
+  .pointer,
+  .text,
   .secondary,
   .primary {
     position: relative;
@@ -10,70 +11,155 @@
     flex: none;
     gap: 4px;
     padding: 0;
-    border: 1px solid transparent;
-    color: var(--text-muted);
+    border: 0;
+    border-radius: 0;
+    color: var(--text);
     background: transparent;
+    white-space: nowrap;
   }
 
+  /* an icon with the same room round it whatever its width (the LaTeX logo is wider than the square icons) */
   .icon {
-    width: var(--icon-button-size);
+    min-width: var(--icon-button-size);
     height: var(--icon-button-size);
-    border-radius: var(--radius-control);
+    padding: 0 calc((var(--icon-button-size) - var(--icon-size)) / 2);
   }
 
-  .framed {
-    width: var(--control-height);
+  /* narrow, so it sits against the icon it opens choices for */
+  .pointer {
+    width: 10px;
+    height: var(--icon-button-size);
+    color: var(--text-muted);
+  }
+
+  .pointer[data-orientation="vertical"] {
+    width: var(--icon-button-size);
+    height: 10px;
+  }
+
+  .text {
     height: var(--control-height);
-    border-color: var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
+    padding: 0 10px;
+    color: var(--text-muted);
+    font-size: var(--text-size-small);
   }
 
   .secondary,
   .primary {
     height: var(--control-height);
-    padding: 0 9px;
-    border-radius: var(--radius-button);
+    padding: 0 10px;
     font-size: var(--text-size-small);
     font-weight: 600;
   }
 
-  .secondary {
-    border-color: var(--border);
-    background: var(--surface);
-  }
-
   .primary {
-    border-color: var(--accent);
-    color: var(--on-accent);
-    background: var(--accent);
+    overflow: hidden;
+    color: var(--on-primary);
+    background: var(--primary);
     font-weight: 700;
   }
 
+  .secondary[data-compact],
+  .primary[data-compact] {
+    width: var(--icon-button-size);
+    height: var(--icon-button-size);
+    padding: 0;
+  }
+
+  /* hover: the dot screen */
   .icon:hover,
-  .framed:hover,
+  .pointer:hover,
+  .text:hover,
   .secondary:hover {
-    border-color: transparent;
+    background-image: var(--state-hover);
+    background-size: var(--state-hover-size);
+  }
+
+  /* on, or pressed: the hatch */
+  .icon[data-active],
+  .pointer[data-active],
+  .secondary[data-active],
+  .icon:active,
+  .text:active,
+  .secondary:active {
+    background-image: var(--state-on);
+    background-size: auto;
+  }
+
+  /* an icon rises a little under the pointer and settles when pressed */
+  .icon > svg,
+  .secondary > svg {
+    transition: transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .icon:hover > svg,
+  .secondary:hover > svg { transform: translateY(-1px); }
+
+  .icon:active > svg,
+  .secondary:active > svg { transform: translateY(1px); }
+
+  /* the chosen one of a group: between brackets */
+  .icon[data-chosen],
+  .text[data-chosen] {
     color: var(--text);
-    background: var(--surface-hover);
+    font-weight: 600;
   }
 
-  .primary:hover {
-    border-color: var(--accent-hover);
-    background: var(--accent-hover);
+  .icon[data-chosen]::before,
+  .icon[data-chosen]::after,
+  .text[data-chosen]::before,
+  .text[data-chosen]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 5px;
+    border: var(--mark-width) solid var(--mark);
   }
 
-  .icon[data-active] {
-    color: var(--accent);
-    background: var(--accent-soft);
+  .icon[data-chosen]::before,
+  .text[data-chosen]::before { left: 0; border-right: 0; }
+
+  .icon[data-chosen]::after,
+  .text[data-chosen]::after { right: 0; border-left: 0; }
+
+  /* ... or, where brackets would read as the content (the matrix borders), in solid ink */
+  .icon[data-chosen="solid"] {
+    color: var(--on-primary);
+    background: var(--primary);
   }
+
+  .icon[data-chosen="solid"]::before,
+  .icon[data-chosen="solid"]::after { content: none; }
+
+  /* the primary action at work: a bar fills along its foot */
+  .primary::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--on-primary);
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  .primary[data-busy]::after {
+    transform: scaleX(0.92);
+    transition: transform 1.6s cubic-bezier(0.1, 0.6, 0.3, 1);
+  }
+
+  .pointer:hover,
+  .pointer[data-active] { color: var(--text); }
 
   .icon:disabled,
-  .framed:disabled,
+  .pointer:disabled,
+  .text:disabled,
   .secondary:disabled,
   .primary:disabled {
     cursor: default;
-    opacity: 0.45;
+    opacity: var(--state-disabled);
     pointer-events: none;
   }
 }

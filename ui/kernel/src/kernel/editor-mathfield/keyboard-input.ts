@@ -42,7 +42,7 @@ import {
   kernelCompletionInfo,
 } from '../latex-commands/definitions-utils';
 import { parseLatex } from '../core/parser';
-import { hideSuggestionPopover } from '../editor/suggestion-popover';
+import { hideSuggestionPopover, isSuggestionPopoverVisible } from '../editor/suggestion-popover';
 import {
   leapTo,
   leapTarget,
@@ -249,6 +249,13 @@ export function onKeystroke(
     if (kernelPickedCandidate >= 0) {
       mathfield.suggestionIndex = kernelPickedCandidate;
       keystroke = "[Space]";
+    }
+    // TexType: the candidates stand side by side, so while they show ← and → move along them (as ↑ and ↓ do);
+    // without them the arrows move the caret as usual.
+    if (isSuggestionPopoverVisible() &&
+        (keystroke === "[ArrowRight]" || keystroke === "[ArrowLeft]") &&
+        !evt.shiftKey && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
+      selector = keystroke === "[ArrowRight]" ? "nextSuggestion" : "previousSuggestion";
     }
     if (keystroke === "[Space]" && model.mode === "latex" && mathfield.kernelSourceWrapper) {
       const kernelState = mathfield.kernelSourceWrapper;

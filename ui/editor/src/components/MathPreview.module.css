@@ -1,5 +1,6 @@
 @layer components {
-  /* a formula drawn by the engine, scaled to fit its box when asked (--local-fit-scale, set while measuring) */
+  /* a formula drawn by the engine in its holder's ink (paper on a solid chosen button), scaled to fit its box when
+     asked (--local-fit-scale, set while measuring) */
   .preview {
     display: inline-flex;
     align-items: center;
@@ -8,7 +9,7 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    color: var(--text);
+    color: inherit;
     overflow: hidden;
     contain: layout paint;
     pointer-events: none;

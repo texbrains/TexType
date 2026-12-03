@@ -1,8 +1,11 @@
 //! The user's defaults: the style a new formula gets, the format a new Word or WPS Writer equation is inserted in,
-//! the equation number format of a document that has none yet, and how a MathType equation's double-click is handled.
+//! the equation number format of a document that has none yet, how a MathType equation's double-click is handled, and
+//! where each window's modules are.
 
+use crate::WindowLayout;
 use formula_format::{Faces, Style};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A setting missing from the file has its default value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +20,10 @@ pub struct UserSettings {
     /// The number format the user chose last (the add-in's numbering menu): a document gets it with its first numbered
     /// equation (a document with numbers keeps its own).
     pub number_format: NumberFormat,
+    /// Each window's layout by the window's name ("editor"): where the user put its modules. Not written while no
+    /// window has one, so the file and the add-ins' settings message stay as they were.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layouts: BTreeMap<String, WindowLayout>,
 }
 
 /// How equations are numbered: (1), (1.1), (1-1), (1.1.1) or (1.1-1); the chapter and section numbers come from the
@@ -63,6 +70,7 @@ impl Default for UserSettings {
             insert_format: EquationFormat::WordEquation,
             mathtype_double_click_opens_editor: true,
             number_format: NumberFormat::ChapterDot,
+            layouts: BTreeMap::new(),
         }
     }
 }

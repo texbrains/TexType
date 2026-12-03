@@ -1,5 +1,5 @@
-/* The page itself: box model, the window's font and colours, and form controls taking the font. Element rules only;
-   every component styles itself in its own module. */
+/* The page itself: box model, the window's font and colours, form controls taking the font, scroll bars, focus and
+   text selection. Element rules only; every component styles itself in its own module, from the roles in tokens.css. */
 @layer tokens, base, components;
 
 @layer base {
@@ -19,7 +19,8 @@
   body {
     font: var(--text-size) / var(--line-height) var(--font-ui);
     color: var(--text);
-    background: var(--bg);
+    background: var(--window);
+    caret-color: var(--text);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -34,9 +35,33 @@
     cursor: pointer;
   }
 
-  button:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--focus-ring);
+  :focus-visible {
+    outline: 1px solid var(--focus);
     outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--selection-background-color);
+  }
+
+  /* scroll bars: a hairline with a square thumb */
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--line);
+    background-clip: content-box;
+    border: 4px solid transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid var(--surface);
+    background: var(--text-muted);
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
   }
 }

@@ -1,0 +1,234 @@
+@layer components {
+  /* the four edges' docks around the centre; the top and bottom docks span the window */
+  .layout {
+    position: relative;
+    display: grid;
+    grid-template-areas:
+      "top top top"
+      "left centre right"
+      "bottom bottom bottom";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* one edge: its tools and its panel as one block. Its lines: one hairline on the centre's side (the dock's border,
+     or with a panel the divider that sizes it) and one between the tools and the panel; no other frame */
+  .dock {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .dock[data-orientation="horizontal"] { flex-direction: column; }
+  .dock[data-edge-dock="top"] { grid-area: top; }
+  .dock[data-edge-dock="bottom"] { grid-area: bottom; }
+  .dock[data-edge-dock="left"] { grid-area: left; }
+  .dock[data-edge-dock="right"] { grid-area: right; }
+  .dock[data-empty] { display: none; }
+
+  .dock[data-edge-dock="top"]:not([data-panel]) { border-bottom: 1px solid var(--line); }
+  .dock[data-edge-dock="bottom"]:not([data-panel]) { border-top: 1px solid var(--line); }
+  .dock[data-edge-dock="left"]:not([data-panel]) { border-right: 1px solid var(--line); }
+  .dock[data-edge-dock="right"]:not([data-panel]) { border-left: 1px solid var(--line); }
+
+  /* an edge's tools: a row on the top and bottom, a narrow column on the left and right */
+  .strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 0;
+    /* nothing on a strip is text to select; dragging a module never paints it */
+    user-select: none;
+  }
+
+  .strip[data-orientation="horizontal"] { padding: 4px 8px; }
+
+  .strip[data-orientation="vertical"] {
+    flex-direction: column;
+    padding: 6px 4px;
+    overflow: hidden auto;
+  }
+
+  .strip[data-empty] { display: none; }
+
+  .dock[data-orientation="horizontal"] > .strip + .panel,
+  .dock[data-orientation="horizontal"] > .panel + .strip { border-top: 1px solid var(--line); }
+  .dock[data-orientation="vertical"] > .strip + .panel,
+  .dock[data-orientation="vertical"] > .panel + .strip { border-left: 1px solid var(--line); }
+
+  .spring { flex: 1; }
+
+  .module {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 2px;
+  }
+
+  .module[data-orientation="vertical"] { flex-direction: column; }
+
+  /* a short rule between neighbouring modules, in the middle of what shows between them (measured on the icons'
+     drawings, not their buttons) */
+  .strip > .module + .module::before {
+    content: "";
+    flex: none;
+    background: var(--line);
+  }
+
+  .strip[data-orientation="horizontal"] > .module + .module::before { width: 1px; height: 20px; margin: 0 3.5px 0 2.5px; }
+  .strip[data-orientation="vertical"] > .module + .module::before { width: 18px; height: 1px; margin: 2px 0 4px; }
+
+  /* a panel: its height on the top and bottom, its width on the left and right; no frame of its own */
+  .panel {
+    display: flex;
+    flex: none;
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .dock[data-orientation="horizontal"] > .panel { height: var(--local-panel-size); }
+  .dock[data-orientation="vertical"] > .panel { width: var(--local-panel-size); }
+
+  .transient,
+  .panel > .module {
+    display: flex;
+    flex: 1;
+    align-items: stretch;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .transient > *,
+  .panel > .module > * {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* the divider between the centre and a dock with a panel: its hairline in the middle, a band wide enough to take */
+  .resizer {
+    position: relative;
+    flex: none;
+  }
+
+  .resizer::before {
+    content: "";
+    position: absolute;
+    background: var(--line);
+  }
+
+  .dock[data-orientation="horizontal"] > .resizer { height: 5px; cursor: row-resize; }
+  .dock[data-orientation="horizontal"] > .resizer::before { left: 0; right: 0; top: 2px; height: 1px; }
+  .dock[data-orientation="vertical"] > .resizer { width: 5px; cursor: col-resize; }
+  .dock[data-orientation="vertical"] > .resizer::before { top: 0; bottom: 0; left: 2px; width: 1px; }
+
+  .resizer:hover,
+  .resizer:focus-visible {
+    outline: none;
+    background-image: var(--state-hover);
+    background-size: var(--state-hover-size);
+  }
+
+  .centre {
+    position: relative;
+    grid-area: centre;
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    /* the rows' surface never reaches over the strips */
+    overflow: hidden;
+  }
+
+  /* editing the layout: every module is outlined and moves as a whole; its controls do not answer */
+  .layout[data-editing] .module {
+    outline: 1px dashed var(--mark);
+    outline-offset: 1px;
+    cursor: grab;
+  }
+
+  .layout[data-editing] .module > * { pointer-events: none; }
+
+  .layout[data-dragging] .module { cursor: grabbing; }
+
+  .module[data-dragging] { opacity: 0.35; }
+
+  /* the tray (a box): removed modules, then the reset button */
+  .tray {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 5px 8px;
+    user-select: none;
+  }
+
+  .trayEmpty { display: flex; margin: 0 4px; color: var(--text-muted); }
+  .trayDivider { width: 1px; height: 20px; background: var(--line); }
+
+  .trayLabel {
+    padding: 0 8px;
+    color: var(--text-muted);
+    font-size: var(--text-size-small);
+    font-weight: 600;
+    line-height: 28px;
+  }
+
+  /* while dragging: the edges a module can go to, the place it would take, the insertion line */
+  .marks {
+    position: absolute;
+    inset: 0;
+    z-index: 200;
+    pointer-events: none;
+  }
+
+  .band {
+    position: absolute;
+    outline: 1px dashed var(--line);
+    outline-offset: -2px;
+  }
+
+  .band[data-edge="top"] { top: 0; left: 0; right: 0; height: 40px; }
+  .band[data-edge="bottom"] { bottom: 0; left: 0; right: 0; height: 40px; }
+  .band[data-edge="left"] { top: 0; bottom: 0; left: 0; width: 40px; }
+  .band[data-edge="right"] { top: 0; bottom: 0; right: 0; width: 40px; }
+
+  .zone {
+    position: absolute;
+    outline: 1px solid var(--mark);
+    outline-offset: -1px;
+    background: var(--zone);
+  }
+
+  .line {
+    position: absolute;
+    background: var(--text);
+  }
+
+  /* the dragged module's copy (a box, on <body>) */
+  .ghost {
+    top: 0;
+    left: 0;
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0.92;
+    pointer-events: none;
+  }
+
+  .ghost[data-orientation="vertical"] { flex-direction: column; }
+
+  .ghostLabel {
+    padding: 6px 10px;
+    font-size: var(--text-size-small);
+    font-weight: 600;
+  }
+}

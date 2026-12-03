@@ -1,0 +1,36 @@
+@layer components {
+  /* an icon at the family's size (small: inside a narrow control); the colour icons' bars */
+  .icon,
+  .small {
+    display: block;
+    flex: none;
+    overflow: visible;
+  }
+
+  .icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+  }
+
+  .small {
+    width: var(--icon-size-small);
+    height: var(--icon-size-small);
+  }
+
+  .colorBar { fill: var(--local-format-color, currentColor); }
+
+  /* the inside of the background bar's frame */
+  .backgroundBar { fill: var(--local-background-color, transparent); }
+
+  .logo {
+    display: block;
+    flex: none;
+    height: 18px;
+  }
+
+  .logoSmall {
+    display: block;
+    flex: none;
+    width: var(--icon-size);
+  }
+}

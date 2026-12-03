@@ -1,11 +1,13 @@
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import type { MathEditorHandle, MathEditorInsertionTarget } from "../editor/MathEditor";
 import type { DocumentSnapshot, ReplaceDocumentEntry } from "../history/historyTypes";
+import type { LayoutModule, LayoutStore } from "../layout/ModuleLayout";
 
 export interface EditorWorkspaceProps {
-  /** The Office frame's header controls: before the space (size) and after it (undo, redo, cancel, insert). */
-  officeHeaderLeadingControls?: ReactNode;
-  officeHeaderTrailingActions?: ReactNode;
+  /** The window's own modules (the Office window: the size, undo / redo, Cancel and Insert). */
+  windowModules?: readonly LayoutModule[];
+  /** Where the window's layout is kept; without one it holds until the window closes. */
+  layoutStore?: LayoutStore;
   editorRef: RefObject<MathEditorHandle | null>;
   /** Changes when another formula is opened: the rows and the source editor start afresh. */
   editorInstanceKey?: string;

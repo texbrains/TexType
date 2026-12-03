@@ -49,7 +49,7 @@
   }
 
   .field::part(placeholder) {
-    color: var(--text-faint);
+    color: var(--text-muted);
   }
 
   .field::part(menu-toggle),

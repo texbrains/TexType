@@ -19,7 +19,9 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             crate::render::render_ready,
             crate::render::render_done,
             crate::editor_window::editor_input,
-            crate::editor_window::editor_done
+            crate::editor_window::editor_done,
+            crate::layouts::layout_read,
+            crate::layouts::layout_write
         ])
 }
 

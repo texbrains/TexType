@@ -1,53 +1,52 @@
 @layer components {
-  /* the side panel: category tabs above, the active category's templates below */
+  /* the symbol panel: category tabs (words; the open one between brackets), then the open category's templates as a
+     type case: compartments ruled by hairlines */
   .toolbar {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     min-width: 0;
-    border-left: 1px solid var(--border);
-    background: var(--bg-elevated);
+    min-height: 0;
+    background: var(--surface);
   }
 
   .tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 3px;
+    gap: 2px 4px;
     padding: 6px 7px 7px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
 
-  .tab {
+  /* on the top or bottom edge: one row of tabs that scrolls sideways */
+  .tabs[data-orientation="horizontal"] {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 31px;
-    padding: 0 5px;
-    border: 0;
-    border-radius: var(--radius-tab);
-    color: var(--text-muted);
-    background: color-mix(in srgb, var(--surface) 88%, var(--local-tint) 12%);
-    font-size: var(--text-size-small);
-    font-weight: 500;
-    white-space: nowrap;
+    padding: 4px 7px;
+    overflow: auto hidden;
+    scrollbar-width: none;
   }
 
-  .tab:hover {
-    color: var(--text);
-    background: color-mix(in srgb, var(--surface-hover) 72%, var(--local-tint) 28%);
-  }
-
-  .tab[aria-pressed="true"] {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--surface) 56%, var(--local-tint) 44%);
-    box-shadow: inset 2px 0 0 var(--accent);
-    font-weight: 600;
-  }
+  .tabs[data-orientation="horizontal"] > button { min-width: 72px; }
 
   .templates {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
     align-content: start;
-    padding: 4px 6px 8px;
+    margin: 6px;
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
     overflow: hidden auto;
+  }
+
+  /* on the top or bottom edge: as many rows as the panel's height holds, filled column by column, scrolling sideways */
+  .templates[data-orientation="horizontal"] {
+    grid-template-columns: none;
+    grid-template-rows: repeat(auto-fill, var(--local-template-height));
+    grid-auto-flow: column;
+    grid-auto-columns: 40px;
+    align-content: start;
+    justify-content: start;
+    margin: 4px 6px;
+    overflow: auto hidden;
+    scrollbar-width: thin;
   }
 }

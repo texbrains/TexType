@@ -152,17 +152,24 @@ fn change_settings(
     app: &AppHandle,
     change: impl FnOnce(&mut settings::UserSettings),
 ) -> ResponseBody {
-    settings_answer(read_settings(app).and_then(|mut settings| {
-        change(&mut settings);
-        let path = settings_path(app)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|error| format!("the settings folder cannot be created: {error}"))?;
-        }
-        settings::write(&path, &settings)
-            .map_err(|error| format!("the settings file cannot be written: {error}"))?;
-        Ok(settings)
-    }))
+    settings_answer(update_settings(app, change))
+}
+
+/// Reads the settings file, changes it and writes it back; the settings as written.
+pub(crate) fn update_settings(
+    app: &AppHandle,
+    change: impl FnOnce(&mut settings::UserSettings),
+) -> Result<settings::UserSettings, String> {
+    let mut settings = read_settings(app)?;
+    change(&mut settings);
+    let path = settings_path(app)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|error| format!("the settings folder cannot be created: {error}"))?;
+    }
+    settings::write(&path, &settings)
+        .map_err(|error| format!("the settings file cannot be written: {error}"))?;
+    Ok(settings)
 }
 
 fn settings_answer(settings: Result<settings::UserSettings, String>) -> ResponseBody {
@@ -172,7 +179,7 @@ fn settings_answer(settings: Result<settings::UserSettings, String>) -> Response
     }
 }
 
-fn read_settings(app: &AppHandle) -> Result<settings::UserSettings, String> {
+pub(crate) fn read_settings(app: &AppHandle) -> Result<settings::UserSettings, String> {
     settings::read(&settings_path(app)?)
         .map_err(|error| format!("the settings file cannot be read: {error}"))
 }

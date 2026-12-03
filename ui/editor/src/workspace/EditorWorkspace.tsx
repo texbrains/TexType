@@ -1,13 +1,6 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import { Code2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../controls/Button";
+import { LatexLogo } from "../controls/icons";
 import { MathEditor } from "../editor/MathEditor";
 import { FormulaToolbar } from "../toolbar/FormulaToolbar";
 import { LatexSourceEditor } from "../source-editor/LatexSourceEditor";
@@ -20,16 +13,25 @@ import { storedLatexToUser, userLatexToStored } from "@app/kernel/latex/exam-zh-
 import { reconcileFormulaLines } from "../history/documentHistory";
 import { useHistorySnapshot } from "../history/EditorSession";
 import type { FormulaAlignment, FormulaLine } from "../types/formula";
-import { FormulaFormattingControls, useTypingStyle } from "./FormulaFormattingControls";
+import { AlignmentControls, FormulaFormattingControls, useTypingStyle } from "./FormulaFormattingControls";
+import { FormulaContextMenu } from "./FormulaContextMenu";
+import { ModuleLayout, useWindowLayout, type LayoutModule } from "../layout/ModuleLayout";
+import type { ModuleSpec } from "../layout/layoutRules";
 import type { EditorWorkspaceProps } from "./workspaceTypes";
 import styles from "./EditorWorkspace.module.css";
 
-// The side panel's width, set by dragging the divider beside it; the editor always keeps EDITOR_RESERVE.
-const DEFAULT_PANEL_WIDTH = 252;
-const MIN_PANEL_WIDTH = 200;
-const EDITOR_RESERVE = 300;
 const SOURCE_SHORTCUT = "Ctrl+\\";
 const SOURCE_SHORTCUT_KEYS = "Control+Backslash";
+
+// The workspace's own modules and their default places: after the window's size (bottom edge, order 10) the
+// alignment, formatting and source toggle; the symbol panel on the right. The layout button comes first.
+const LAYOUT_BUTTON_PLACE: ModuleSpec["place"] = { edge: "bottom", half: "start", order: 0 };
+const SPECS = {
+  alignment: { id: "alignment", kind: "tool", removable: true, place: { edge: "bottom", half: "start", order: 20 } },
+  format: { id: "format", kind: "tool", removable: true, place: { edge: "bottom", half: "start", order: 30 } },
+  source: { id: "source", kind: "tool", removable: true, place: { edge: "bottom", half: "start", order: 40 } },
+  symbols: { id: "symbols", kind: "panel", removable: true, place: { edge: "right", half: "start", order: 0 } },
+} satisfies Record<string, ModuleSpec>;
 
 interface SourceDraftFallback {
   source: string;
@@ -37,19 +39,23 @@ interface SourceDraftFallback {
   previewLines: FormulaLine[] | null;
 }
 
-/** The Office window's editor: header slot, formula rows, side panel, bottom bar and the LaTeX source dock. */
+/**
+ * The Office window's editor: the formula rows with the LaTeX source dock in the centre, and every control a module of
+ * the module layer (ui/editor/src/layout): the window's own (size, undo / redo, Cancel and Insert), the alignment,
+ * the formatting, the source toggle and the symbol panel, each movable to any edge and removable.
+ */
 export function EditorWorkspace({
-  officeHeaderLeadingControls,
-  officeHeaderTrailingActions,
+  windowModules,
+  layoutStore,
   editorRef,
   editorInstanceKey,
   onPasteImage,
   onReplaceDocument,
 }: EditorWorkspaceProps) {
   const workspaceRef = useRef<HTMLElement>(null);
-  const resizeCleanupRef = useRef<(() => void) | null>(null);
-  const resizeFrameRef = useRef<number | null>(null);
-  const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
+  // where the formula's right-click menu is open
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [sourceDraftFallback, setSourceDraftFallback] = useState<SourceDraftFallback | null>(null);
   const [sourceFocused, setSourceFocused] = useState(false);
@@ -89,8 +95,12 @@ export function EditorWorkspace({
     handleSourceFocusChange(false);
   }, [historyReplayActive]);
 
+  // Closing the source ends its draft and its focus: the rows answer again (a blur just before the close is cut
+  // short by the editor's unmount and would leave them a preview).
   useEffect(() => {
-    if (!sourceOpen) setSourceDraftFallback(null);
+    if (sourceOpen) return;
+    setSourceDraftFallback(null);
+    handleSourceFocusChange(false);
   }, [sourceOpen]);
 
   // Ctrl+\ moves focus between the formula and the LaTeX source, opening the source when needed.
@@ -130,73 +140,6 @@ export function EditorWorkspace({
     document.addEventListener("keydown", toggleFormulaSourceFocus, true);
     return () => document.removeEventListener("keydown", toggleFormulaSourceFocus, true);
   }, [editorRef]);
-
-  useEffect(
-    () => () => {
-      resizeCleanupRef.current?.();
-      if (resizeFrameRef.current !== null) window.cancelAnimationFrame(resizeFrameRef.current);
-    },
-    [],
-  );
-
-  const panelWidthLimit = () => {
-    const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width ?? 1200;
-    return Math.max(MIN_PANEL_WIDTH, workspaceWidth - EDITOR_RESERVE);
-  };
-
-  const commitPanelWidth = (value: number) => {
-    const next = Math.min(panelWidthLimit(), Math.max(MIN_PANEL_WIDTH, value));
-    setPanelWidth(next);
-  };
-
-  // The panel is on the right, so its width is measured from the workspace's right edge.
-  const startPanelResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    resizeCleanupRef.current?.();
-
-    const handle = event.currentTarget;
-    const pointerId = event.pointerId;
-    let latestValue = panelWidth;
-    let finished = false;
-
-    const move = (pointerEvent: PointerEvent) => {
-      if (pointerEvent.pointerId !== pointerId) return;
-      const bounds = workspaceRef.current?.getBoundingClientRect();
-      if (!bounds) return;
-      latestValue = bounds.right - pointerEvent.clientX;
-      if (resizeFrameRef.current === null) {
-        resizeFrameRef.current = window.requestAnimationFrame(() => {
-          resizeFrameRef.current = null;
-          commitPanelWidth(latestValue);
-        });
-      }
-      pointerEvent.preventDefault();
-    };
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", finish);
-      document.removeEventListener("pointercancel", finish);
-      window.removeEventListener("blur", finish);
-      if (resizeFrameRef.current !== null) {
-        window.cancelAnimationFrame(resizeFrameRef.current);
-        resizeFrameRef.current = null;
-      }
-      commitPanelWidth(latestValue);
-      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-      if (resizeCleanupRef.current === finish) resizeCleanupRef.current = null;
-    };
-
-    handle.setPointerCapture(pointerId);
-    document.addEventListener("pointermove", move, { passive: false });
-    document.addEventListener("pointerup", finish);
-    document.addEventListener("pointercancel", finish);
-    window.addEventListener("blur", finish);
-    resizeCleanupRef.current = finish;
-  };
 
   const applyFormulaAlignment = (alignment: FormulaAlignment) => {
     setFormulaAlignment(alignment);
@@ -247,7 +190,7 @@ export function EditorWorkspace({
           aria-label={isEn ? "Unclosed LaTeX" : "LaTeX 未闭合"}
         >
           <div className={styles.draftHeading}>
-            <Code2 size={16} />
+            <LatexLogo small />
             <span>{isEn ? "Incomplete LaTeX environment" : "LaTeX 环境未闭合"}</span>
           </div>
           <pre className={styles.draftCode}>{sourceDraftFallback.source || " "}</pre>
@@ -271,6 +214,7 @@ export function EditorWorkspace({
         onPreviewActivate={sourceDraftFallback ? undefined : () => handleSourceFocusChange(false)}
         draftError={sourceDraftFallback?.error}
         onPasteImage={previewLines ? undefined : onPasteImage}
+        onContextMenu={previewLines ? undefined : (x, y) => setMenuAt({ x, y })}
       />
     );
   };
@@ -279,79 +223,92 @@ export function EditorWorkspace({
     ? isEn ? "Hide LaTeX source" : "收起 LaTeX 源码"
     : isEn ? "Show LaTeX source" : "展开 LaTeX 源码";
 
+  const modules: LayoutModule[] = [
+    ...(windowModules ?? []),
+    {
+      spec: SPECS.alignment,
+      label: isEn ? "Alignment" : "对齐方式",
+      render: () => (
+        <AlignmentControls isEn={isEn} formulaAlignment={formulaAlignment} onAlignment={applyFormulaAlignment} />
+      ),
+    },
+    {
+      spec: SPECS.format,
+      label: isEn ? "Formatting" : "格式",
+      render: (orientation) => (
+        <FormulaFormattingControls editorRef={editorRef} isEn={isEn} typing={typing} vertical={orientation === "vertical"} />
+      ),
+    },
+    {
+      spec: SPECS.source,
+      label: isEn ? "LaTeX source" : "LaTeX 源码",
+      // in a column only its icon
+      render: (orientation) => (
+        <Button
+          kind="icon"
+          active={sourceOpen}
+          aria-pressed={sourceOpen}
+          aria-label={sourceToggleLabel}
+          aria-keyshortcuts={SOURCE_SHORTCUT_KEYS}
+          title={`${sourceToggleLabel}${isEn ? ` (${SOURCE_SHORTCUT})` : `（${SOURCE_SHORTCUT}）`}`}
+          data-source-toggle
+          onClick={() => setSourceOpen(!sourceOpen)}
+        >
+          <LatexLogo small={orientation === "vertical"} />
+        </Button>
+      ),
+    },
+    {
+      spec: SPECS.symbols,
+      label: isEn ? "Symbols and templates" : "符号与模板",
+      render: (orientation) => (
+        <FormulaToolbar
+          horizontal={orientation === "horizontal"}
+          onInsert={(command) => editorRef.current?.insertCommand(command)}
+        />
+      ),
+    },
+  ];
+
+  const layout = useWindowLayout(modules, LAYOUT_BUTTON_PLACE, layoutStore);
+  // The source opens where its button is: in the panel place of the LaTeX button's edge, outward of that edge's
+  // tools, in place of the symbols when they are there (at their size, so nothing moves). Without the button (in the
+  // tray; Ctrl+\ still opens it): on the symbols' edge, else at the bottom.
+  const sourceEdge = layout.edgeOf(SPECS.source.id) ?? layout.edgeOf(SPECS.symbols.id) ?? "bottom";
+  const sourcePanel = sourceOpen
+    ? {
+        edge: sourceEdge,
+        id: "source",
+        label: isEn ? "LaTeX source" : "LaTeX 源码",
+        initialSize: { horizontal: 190, vertical: 320 },
+        node: (
+          <LatexSourceEditor
+            key={editorInstanceKey}
+            latex={sourceLatex}
+            onLiveChange={applySource}
+            onFocusChange={handleSourceFocusChange}
+            forceExternalSync={historyReplayActive}
+          />
+        ),
+      }
+    : null;
+
   return (
-    <main
-      ref={workspaceRef}
-      className={styles.workspace}
-      style={{ "--local-panel-width": `${panelWidth}px` } as CSSProperties}
-    >
-      <header className={styles.header}>
-        <div className={styles.headerGroup}>{officeHeaderLeadingControls}</div>
-        <div className={styles.headerGroup}>{officeHeaderTrailingActions}</div>
-      </header>
-
-      <section className={styles.pane}>
-        <div className={styles.rows}>{renderVisualEditor()}</div>
-        <section className={styles.dock} aria-label={isEn ? "Formatting and LaTeX source" : "公式格式与 LaTeX 源码"}>
-          <nav className={styles.bar} aria-label={isEn ? "Source bar" : "源码栏"}>
-            <div className={styles.controls}>
-              <FormulaFormattingControls
-                editorRef={editorRef}
-                isEn={isEn}
-                formulaAlignment={formulaAlignment}
-                onAlignment={applyFormulaAlignment}
-                typing={typing}
-              />
-            </div>
-            <button
-              type="button"
-              className={styles.sourceToggle}
-              aria-pressed={sourceOpen}
-              aria-keyshortcuts={SOURCE_SHORTCUT_KEYS}
-              title={`${sourceToggleLabel}${isEn ? ` (${SOURCE_SHORTCUT})` : `（${SOURCE_SHORTCUT}）`}`}
-              onClick={() => setSourceOpen(!sourceOpen)}
-            >
-              <Code2 size={14} />
-              <span>{isEn ? "LaTeX source" : "LaTeX 源码"}</span>
-            </button>
-          </nav>
-          {sourceOpen && (
-            <div className={styles.source}>
-              <LatexSourceEditor
-                key={editorInstanceKey}
-                latex={sourceLatex}
-                onLiveChange={applySource}
-                onFocusChange={handleSourceFocusChange}
-                forceExternalSync={historyReplayActive}
-              />
-            </div>
-          )}
+    <main ref={workspaceRef} className={styles.workspace}>
+      <ModuleLayout modules={modules} state={layout} transient={sourcePanel} isEn={isEn}>
+        <section className={styles.pane}>
+          <div className={styles.rows}>{renderVisualEditor()}</div>
         </section>
-      </section>
-
-      <div
-        className={styles.resizer}
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-valuemin={MIN_PANEL_WIDTH}
-        aria-valuemax={Math.round(panelWidthLimit())}
-        aria-valuenow={Math.round(panelWidth)}
-        aria-label={isEn ? "Resize formula tools" : "调整公式工具区宽度"}
-        title={isEn ? "Resize" : "调整宽度"}
-        onPointerDown={startPanelResize}
-        onDoubleClick={() => commitPanelWidth(DEFAULT_PANEL_WIDTH)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") {
-            event.preventDefault();
-            commitPanelWidth(panelWidth + 16);
-          } else if (event.key === "ArrowRight") {
-            event.preventDefault();
-            commitPanelWidth(panelWidth - 16);
-          }
-        }}
-      />
-      <FormulaToolbar onInsert={(command) => editorRef.current?.insertCommand(command)} />
+      </ModuleLayout>
+      {menuAt && (
+        <FormulaContextMenu
+          at={menuAt}
+          isEn={isEn}
+          onInsert={(command) => editorRef.current?.insertCommand(command)}
+          onClose={closeMenu}
+        />
+      )}
     </main>
   );
 }
+

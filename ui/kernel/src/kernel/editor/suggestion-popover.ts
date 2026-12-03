@@ -50,7 +50,7 @@ export function showSuggestionPopover(
     return;
   }
 
-  // One row per candidate: its number on the page, its command (and label) and a drawing of what accepting inserts
+  // One cell per candidate, side by side: its number, its command (and label) and a drawing of what accepting inserts
   // (in exam-zh's spelling \cong inserts ≌). An empty preview marks a command that draws nothing by itself.
   const noPreview = (globalThis.document?.documentElement.lang ?? '').startsWith('en') ? 'no preview' : '无预览';
   let template = '';
@@ -130,10 +130,10 @@ export function updateSuggestionPopoverPosition(
   const scrollbarHeight =
     window.innerHeight - document.documentElement.clientHeight;
   const panel = document.getElementById('mathlive-suggestion-popover')!;
-  // TexType: keep the list inside the viewport, centred on the caret, and
-  // give it the height the side it opens on has room for
+  // TexType: keep the box inside the viewport, centred on the caret, a small
+  // gap off the caret's line (the box has no tip)
   const viewportPadding = 8;
-  const tipGap = 15;
+  const tipGap = 6;
   const viewportRight = viewportWidth - scrollbarWidth - viewportPadding;
   const viewportBottom =
     viewportHeight - scrollbarHeight - viewportPadding;
