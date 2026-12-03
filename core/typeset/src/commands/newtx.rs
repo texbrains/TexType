@@ -1,7 +1,7 @@
 //! newtxmath (the Times profile): its negated relations, drawn only from the profile's recorded data, and how its
 //! `\not` reads a character.
 
-use super::{recorded, Command, Package};
+use super::{recorded, symbol, Class, Command, Package};
 
 const fn r(names: &'static [&'static str]) -> Command {
     recorded(Package::Newtx, names)
@@ -20,7 +20,14 @@ pub const COMMANDS: &[Command] = &[
     r(&["nbacksim"]),
     r(&["nbacksimeq"]),
     r(&["nbumpeq"]),
-    r(&["nequiv"]),
+    // newtxmath's glyph; where no font has it (Computer Modern), LaTeX's \not\equiv
+    symbol(
+        Package::Newtx,
+        &["nequiv", "notequiv"],
+        Class::Rel,
+        '\u{2262}',
+    )
+    .fallback("\\not\\equiv"),
     r(&["ngg"]),
     r(&["ngtrapprox"]),
     r(&["ngtrless"]),

@@ -480,7 +480,24 @@ impl<'a> Adapter<'a> {
         if let Some(pkg) = symbol.and_then(|s| self.package_symbol(s, ctx, tg(a))) {
             return pkg;
         }
+        if let Some(row) = symbol.and_then(|s| self.fallback_row(s.fallback?, ctx, tg(a))) {
+            return row;
+        }
         self.unknown_symbol(a, ctx, ORD_NOAD)
+    }
+
+    /// A symbol's fallback (`\not\equiv`): its commands in a row, each from the profile's recording; None when
+    /// one of them has none.
+    fn fallback_row(&self, latex: &str, ctx: Ctx, tag: Tag) -> Option<Vec<MItem>> {
+        let mut out = Vec::new();
+        for name in latex.split('\\').filter(|n| !n.is_empty()) {
+            let name = format!("\\{name}");
+            match self.math_code_of(&name, ctx) {
+                Some(mc) => out.push(self.math_char(mc, ctx, tag)),
+                None => out.extend(self.template(&name, tag)?),
+            }
+        }
+        Some(out)
     }
 
     /// The congruence sign of Chinese geometry (≌, \backcong) and the similarity sign (∽, \backsim), negated after
