@@ -8,7 +8,7 @@ use super::Class::{Bin, Close, Open, Rel};
 use super::{environment, recorded, symbol, Command, Package};
 
 use super::kinds::{
-    ext_arrow, fills, integral, Dots,
+    ext_arrow, fills, integral,
     Fraction::{Command as Frac, Continued, General},
     Limits::{Adjacent, OverUnder},
     Space::Root,
@@ -218,29 +218,30 @@ pub const COMMANDS: &[Command] = &[
     // \leftroot{n} and \uproot{n}, inside the index of \sqrt[...]{...}
     f(&["leftroot"], "m:value", Space(Root { up: false })),
     f(&["uproot"], "m:value", Space(Root { up: true })),
-    // its argument slot holds the real array, so its rows can be reached
-    f(&["substack"], "", Substack),
+    // step-7 candidate: TexType's rewrite (amsmath's own is the Substack kind)
+    d(&["substack"], "m", "\\begin{array}{c}#1\\end{array}").inline(),
     // \tag{x} draws "(x)", \tag*{x} "x" (text); \notag draws nothing and is kept for saving
     f(&["tag"], "m:text", Tag { parens: true }),
     f(&["tag*"], "m:text", Tag { parens: false }),
     f(&["notag"], "", NoTag),
     // a line of text between the rows of an alignment
     f(&["intertext"], "m:text", Intertext { short: false }),
-    d(&["dots"], "", "\\ldots").layout(Structure::Dots(Dots::Auto)),
-    d(&["dotsc"], "", "\\ldots").layout(Structure::Dots(Dots::Commas)),
-    d(&["dotso"], "", "\\ldots").layout(Structure::Dots(Dots::Other)),
-    d(&["dotsb"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
-    d(&["dotsm"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
-    d(&["dotsi"], "", "\\cdots").layout(Structure::Dots(Dots::Integrals)),
-    d(&["medspace"], "", "\\:"),
-    d(&["negmedspace"], "", "\\mkern-4mu"),
-    d(&["thickspace"], "", "\\;"),
-    d(&["negthickspace"], "", "\\mkern-5mu"),
-    d(&["pod"], "m", "\\quad(#1)").layout(Modulo {
-        parens: true,
-        word: false,
-    }),
-    d(&["sideset"], "m m m", "{}#1#3#2").layout(Sideset),
+    // step-7 candidates: TexType's rewrite; amsmath's own are the Dots kinds
+    d(&["dots"], "", "\\ldots").inline(),
+    d(&["dotsc"], "", "\\ldots").inline(),
+    d(&["dotso"], "", "\\ldots").inline(),
+    d(&["dotsb"], "", "\\cdots").inline(),
+    d(&["dotsm"], "", "\\cdots").inline(),
+    d(&["dotsi"], "", "\\cdots").inline(),
+    d(&["medspace"], "", "\\:").inline(),
+    d(&["negmedspace"], "", "\\mkern-4mu").inline(),
+    d(&["thickspace"], "", "\\;").inline(),
+    d(&["negthickspace"], "", "\\mkern-5mu").inline(),
+    // step-7 candidates: TexType's rewrites; amsmath's own are the Modulo and Sideset kinds
+    d(&["pod"], "m", "\\quad(#1)").inline(),
+    d(&["sideset"], "m m m", "{}#1#3#2").inline(),
+    // step-7 candidate: TexType's rewrite (amsbsy's \pmb overprints the argument)
+    d(&["pmb"], "m", "\\mathbfit{#1}").inline(),
     d(&["iff"], "", "\\;\\Longleftrightarrow\\;")
         .expand()
         .capture(),

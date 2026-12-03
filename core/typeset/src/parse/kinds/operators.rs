@@ -90,7 +90,7 @@ pub(super) fn math_operator() -> Function {
 pub(super) fn operator_name(limits: Limits) -> Function {
     Function::new()
         .create_atom(move |p, o| {
-            let body = arg(&o, 0);
+            let body = p.inline_bodies(arg(&o, 0));
             for &x in &body {
                 let a = p.tree.atom_mut(x);
                 if a.type_ == Some(AtomType::First) {

@@ -50,6 +50,7 @@ impl Parser {
 
     /// A symbol or literal as an unbraced argument (`\frac1\alpha`): commands with arguments are not allowed.
     pub fn scan_symbol_or_literal(&mut self) -> Option<Vec<AtomId>> {
+        self.expand_inline();
         let token = self.peek_owned()?;
         self.next();
         if is_literal(Some(&token)) {
@@ -114,6 +115,7 @@ impl Parser {
     /// 'balanced-string', 'colspec', 'delim', 'value', 'rest'.
     pub fn scan_argument(&mut self, kind: &str) -> Option<Argument> {
         self.skip_filler();
+        self.expand_inline();
         let mode = self.parse_mode();
         let kind = if kind == "auto" { mode.as_str() } else { kind };
         if !self.match_token("<{>") {

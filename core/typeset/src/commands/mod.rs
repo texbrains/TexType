@@ -106,6 +106,9 @@ pub struct Defined {
     pub capture: bool,
     /// laid out as this kind (the package's own definition) rather than as its expansion
     pub layout: Option<Structure>,
+    /// TexType's former text rewrite: read as if its body stood in its place (arguments put in as written, the
+    /// body laid out even where the profile records the name, expanded where it is read as an argument)
+    pub inline: bool,
 }
 
 /// One reading of a name with several: its arguments and what it is (`Read`, `Defined` or `Structure`).
@@ -585,6 +588,7 @@ pub const fn definition(body: &'static str) -> Defined {
         expand: false,
         capture: false,
         layout: None,
+        inline: false,
     }
 }
 
@@ -618,6 +622,7 @@ pub const fn definition_form(
             expand,
             capture,
             layout: None,
+            inline: false,
         }),
     }
 }
@@ -678,6 +683,15 @@ impl Command {
     pub const fn layout(mut self, kind: Structure) -> Command {
         if let What::Defined(d) = &mut self.what {
             d.layout = Some(kind);
+        }
+        self
+    }
+
+    /// The same definition, read as if its body stood in its place (`Defined::inline`).
+    pub const fn inline(mut self) -> Command {
+        if let What::Defined(d) = &mut self.what {
+            d.inline = true;
+            d.expand = true;
         }
         self
     }

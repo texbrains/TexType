@@ -121,6 +121,9 @@ impl Parser {
             }
         }
 
+        if self.inline_in_place(&command) {
+            return Some(Vec::new());
+        }
         if let Some(m) = self.scan_macro(&command) {
             return Some(vec![m]);
         }
