@@ -6,6 +6,7 @@
 //! by `emf`. The EMF is vector only, at a fixed 96 dpi, so its size does not depend on the machine that made it.
 
 mod emf;
+pub mod text_metrics;
 
 use emf::{Contour, Fill};
 use resvg::tiny_skia::{self, PathSegment, Pixmap, Transform};
