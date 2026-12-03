@@ -1,7 +1,7 @@
 //! mathtools: its symbol commands and its environments (starred matrices, the cases family).
 
 use super::kinds::{rows, Environment, Rows::Matrix};
-use super::Class::{Close, Open, Rel};
+use super::Class::{Close, Open};
 use super::{environment, symbol, Command, Delimiter, Package};
 
 use super::kinds::{
@@ -65,9 +65,6 @@ pub const COMMANDS: &[Command] = &[
     s(&["rparen"], Close, ')')
         .preferred()
         .delimiter(Delimiter::Like(")")),
-    // typed characters; the names read as the definitions below
-    s(&["coloneq"], Rel, '\u{2254}').typed(),
-    s(&["coloneqq"], Rel, '\u{2254}').typed(),
     // the starred matrices take one alignment for every column, not a column specification
     e(&["matrix*"], "o:string", rows(matrix(".", "."))),
     e(&["pmatrix*"], "o:string", rows(matrix("(", ")"))),
@@ -81,7 +78,7 @@ pub const COMMANDS: &[Command] = &[
     e(&["Vmatrix*"], "o:string", rows(matrix("\\Vert", "\\Vert"))),
     e(
         &["smallmatrix*"],
-        "o:colspec",
+        "o:string",
         rows(Matrix {
             delims: None,
             starred: true,
@@ -257,7 +254,10 @@ pub const COMMANDS: &[Command] = &[
     .capture(),
     d(&["coloneqq"], "", "\\vcentcolon\\mathrel{\\mkern-1.2mu}=").capture(),
     d(&["Coloneqq"], "", "\\dblcolon\\mathrel{\\mkern-1.2mu}=").capture(),
-    d(&["coloneq"], "", "\\vcentcolon\\mathrel{\\mkern-1.2mu}=").capture(),
+    // a typed U+2254 is \coloneq (unicode-math's name of the character)
+    d(&["coloneq"], "", "\\vcentcolon\\mathrel{\\mkern-1.2mu}=")
+        .capture()
+        .typed('\u{2254}'),
     d(&["Coloneq"], "", "\\dblcolon\\mathrel{\\mkern-1.2mu}=").capture(),
     d(&["eqqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\vcentcolon").capture(),
     d(&["Eqqcolon"], "", "=\\mathrel{\\mkern-1.2mu}\\dblcolon").capture(),

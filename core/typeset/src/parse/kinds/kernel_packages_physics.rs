@@ -205,10 +205,14 @@ fn expand_matrix_generators(content: &str) -> String {
 /// A matrix environment whose content is the argument's slot.
 fn matrix_slot(a: &mut XArgs, n: usize, environment: &str) -> String {
     a.kinds[n - 1] = format!("matrix:{environment}");
-    let display = format!(
-        "\\begin{{{environment}}}{}\\end{{{environment}}}",
-        expand_matrix_generators(&a.source(n))
-    );
+    let cells = expand_matrix_generators(&a.source(n));
+    // amsmath's matrices take no `[...]`: a first `[` is a cell's (`\pmqty[x]{a}` reads `[` as its argument)
+    let guard = if cells.trim_start().starts_with('[') {
+        "{}"
+    } else {
+        ""
+    };
+    let display = format!("\\begin{{{environment}}}{guard}{cells}\\end{{{environment}}}");
     a.slot_as(n, &display)
 }
 
@@ -262,20 +266,21 @@ fn matrix_quantity(c: &mut Cursor, a: &mut XArgs, small: bool) -> String {
 }
 
 /// physics' matrices with their brackets fixed (\pmqty, \bmqty, \vmqty, \Pmqty, \mdet and the small ones): `m`,
-/// an ord, the matrix environment the argument's slot (so each cell can be reached).
+/// the matrix environment the argument's slot (so each cell can be reached). As physics.sty: the matrix's own
+/// \left...\right (an inner atom), or in `braces` (\spmqty is \pqty{...}) a group.
 fn bracket_matrix(
     c: &mut Cursor,
     a: &mut XArgs,
     environment: &str,
-    open: &str,
-    close: &str,
+    (open, close): (&str, &str),
+    braces: bool,
 ) -> String {
     let x = a.m(c);
     let matrix = matrix_slot(a, x, environment);
-    if open.is_empty() {
-        format!("\\mathord{{{matrix}}}")
-    } else {
-        format!("\\mathord{{{{\\left{open}{{{matrix}}}\\right{close}}}}}")
+    match (open.is_empty(), braces) {
+        (true, _) => matrix,
+        (false, false) => format!("\\left{open}{{{matrix}}}\\right{close}"),
+        (false, true) => format!("{{\\left{open}{{{matrix}}}\\right{close}}}"),
     }
 }
 
@@ -797,7 +802,8 @@ pub fn read(reading: &Reading, c: &mut Cursor, a: &mut XArgs) -> Option<String> 
             environment,
             open,
             close,
-        } => bracket_matrix(c, a, environment, open, close),
+            braces,
+        } => bracket_matrix(c, a, environment, (open, close), braces),
         R::QuadText => quad_text(c, a),
         R::Style {
             plain,

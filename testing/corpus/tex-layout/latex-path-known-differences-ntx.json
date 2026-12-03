@@ -50,6 +50,11 @@
     "reason": "today: rule 1: (0,-638975,26214,842136) != TeX (0,-652082,26214,868350)"
   },
   {
+    "file": "wide/089-text.json",
+    "source": "\\dots",
+    "reason": "the case was recorded with \\showlists after the formula; in a document `$` follows and amsmath's \\dots adds \\, (TexType draws the document)"
+  },
+  {
     "file": "wide/127-display.json",
     "source": "\\begin{array}{c|c} 1 & 2 \\\\ \\hline 3 & 4 \\end{array}",
     "reason": "today: box 14.76999+9.63x30.4 != TeX 14.76999+9.63x30.0"

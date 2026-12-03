@@ -459,8 +459,6 @@ pub const COMMANDS: &[Command] = &[
     c(&["'"], Ord, '\u{2032}'),
     // text mode only; in text the first entry of a character is its LaTeX (so `"` comes after `''`)
     c(&[" "], Ord, ' ').mode(Text),
-    // a `!` in text is written `\!`, which reads back as the negative thin space
-    s(&["!"], Ord, '!').mode(Text).write_only(),
     c(&["-"], Ord, '-').mode(Text),
     s(&["textunderscore"], Ord, '_').mode(Text),
     s(&["textbraceleft"], Ord, '{').mode(Text),

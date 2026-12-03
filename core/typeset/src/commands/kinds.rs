@@ -308,11 +308,13 @@ pub enum Reading {
     /// physics `\matrixquantity`, `\smallmatrixquantity`: the matrix in the brackets the argument comes in
     MatrixQuantity { small: bool },
     /// physics `\pmqty` ...: the argument as the content of `environment` (its matrix generators written out),
-    /// between `open` and `close` ("" none)
+    /// between `open` and `close` ("" none); `braces`: inside physics' `\braces` group (`\spmqty` is
+    /// `\pqty{...}`), so an ordinary atom
     Matrix {
         environment: &'static str,
         open: &'static str,
         close: &'static str,
+        braces: bool,
     },
     /// physics `\qq`: a text between quads
     QuadText,
@@ -704,7 +706,7 @@ pub struct Environment {
 pub enum Rows {
     /// one cell, no rows: `math`, `displaymath` (`display`); `center` (a text environment, centered)
     One { center: bool, display: bool },
-    /// one centered column: `equation` (`display`); `subequations` (only numbers, laid out as a matrix)
+    /// one centered column: `equation` (`display`); `subequations` (only numbers: its content laid out as it stands)
     Equation { display: bool },
     /// the first line left, the last right, the others centered: `multline`
     Multline,
@@ -722,7 +724,7 @@ pub enum Rows {
     /// right, center and left column: `eqnarray`
     Eqnarray,
     /// a matrix between delimiters (`.` none); None: `smallmatrix` (script size, small gaps); `starred`:
-    /// mathtools' form with the column alignment as its argument (`smallmatrix*` is laid out as a plain matrix)
+    /// mathtools' form with the column alignment as its argument
     Matrix {
         delims: Option<(&'static str, &'static str)>,
         starred: bool,

@@ -77,9 +77,8 @@ pub const COMMANDS: &[Command] = &[
     a(&["Lsh"], Rel, '\u{21b0}'),
     a(&["circlearrowright"], Rel, '\u{21bb}'),
     a(&["circlearrowleft"], Rel, '\u{21ba}'),
-    // a typed U+21BE; the name reads as the definition below
-    a(&["restriction"], Rel, '\u{21be}').typed(),
-    a(&["upharpoonright"], Rel, '\u{21be}'),
+    // amssymb: \let\restriction\upharpoonright
+    a(&["upharpoonright", "restriction"], Rel, '\u{21be}'),
     a(&["upharpoonleft"], Rel, '\u{21bf}'),
     a(&["downharpoonright"], Rel, '\u{21c2}'),
     a(&["downharpoonleft"], Rel, '\u{21c3}'),
@@ -288,7 +287,4 @@ pub const COMMANDS: &[Command] = &[
     f(&["Cup"], "", integral('\u{22d3}', true)),
     d(&["doublecap"], "", "\\Cap").expand().capture(),
     d(&["doublecup"], "", "\\Cup").expand().capture(),
-    d(&["restriction"], "", "\\upharpoonright")
-        .expand()
-        .capture(),
 ];

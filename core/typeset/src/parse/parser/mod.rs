@@ -97,6 +97,8 @@ pub struct Parser {
     current: Option<usize>,
     pub context: Context,
     smart_fence: bool,
+    /// the index of the first token of each optional argument (`[...]`) being read, innermost last
+    optional_starts: Vec<usize>,
 }
 
 /// Parse a string of LaTeX into atoms of `tree` (parseLatex).
@@ -144,7 +146,24 @@ impl Parser {
             current: Some(0),
             context,
             smart_fence,
+            optional_starts: Vec::new(),
         }
+    }
+
+    /// Whether the innermost optional argument being read ends at the next `]` of this group level: a switch's
+    /// rest of the group ends there, as TeX reads the argument up to its `]` first.
+    pub fn in_optional_argument(&self) -> bool {
+        self.optional_starts.last().is_some_and(|&start| {
+            let mut depth = 0i32;
+            for t in &self.tokens[start.min(self.index)..self.index] {
+                match t.as_str() {
+                    "<{>" => depth += 1,
+                    "<}>" => depth -= 1,
+                    _ => {}
+                }
+            }
+            depth == 0
+        })
     }
 
     /// The atoms of the whole input.
@@ -352,6 +371,24 @@ impl Parser {
         }
         if let Some(latex) = code_point_to_latex(&token) {
             let tokens = tokenize(&latex, None);
+            self.tokens.splice(self.index..self.index + 1, tokens);
+        }
+    }
+
+    /// Replace a typed character whose meaning is a defined command (≔ is `\coloneq`) by the command (math mode).
+    pub fn expand_typed(&mut self) {
+        if self.parse_mode() != ParseMode::Math {
+            return;
+        }
+        let Some(token) = self.peek_owned() else {
+            return;
+        };
+        let mut chars = token.chars();
+        let (Some(ch), None) = (chars.next(), chars.next()) else {
+            return;
+        };
+        if let Some(command) = crate::commands::typed_command(ch) {
+            let tokens = tokenize(command, None);
             self.tokens.splice(self.index..self.index + 1, tokens);
         }
     }

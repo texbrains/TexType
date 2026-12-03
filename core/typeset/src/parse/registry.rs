@@ -251,15 +251,6 @@ impl Registry {
                 let codepoint = s.char.map_or(0, u32::from);
                 for name in c.names {
                     let key = symbol_key(c, name);
-                    if s.write_only {
-                        let index = if c.mode == Mode::Text {
-                            &mut self.text_reverse
-                        } else {
-                            &mut self.reverse_symbols
-                        };
-                        index.entry(codepoint).or_insert(key);
-                        continue;
-                    }
                     if c.mode != Mode::Text {
                         self.symbols.insert(
                             key.clone(),

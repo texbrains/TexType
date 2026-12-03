@@ -33,7 +33,7 @@ impl Parser {
         let start = if infix { 2 } else { 0 };
         for p in params.iter().skip(start) {
             if p.kind == "rest" {
-                let atoms = self.scan_with(|t| REST_END.contains(&t));
+                let atoms = self.scan_rest();
                 args.push(Some(Argument::Atoms(atoms)));
             } else if p.is_optional {
                 let arg = self.scan_optional_argument(&p.kind);
@@ -48,9 +48,17 @@ impl Parser {
         (deferred, args)
     }
 
+    /// The rest of the group after a switch (`\bf`): up to the group's end, a cell's or row's end, `\right`, or
+    /// the `]` of an optional argument it stands in.
+    fn scan_rest(&mut self) -> Vec<AtomId> {
+        let bracket = self.in_optional_argument();
+        self.scan_with(|t| REST_END.contains(&t) || (bracket && t == "]"))
+    }
+
     /// A symbol or literal as an unbraced argument (`\frac1\alpha`): commands with arguments are not allowed.
     pub fn scan_symbol_or_literal(&mut self) -> Option<Vec<AtomId>> {
         self.expand_inline();
+        self.expand_typed();
         let token = self.peek_owned()?;
         self.next();
         if is_literal(Some(&token)) {
@@ -141,7 +149,7 @@ impl Parser {
                     }
                     result.map(Argument::Atoms)
                 }
-                "rest" => Some(Argument::Atoms(self.scan_with(|t| REST_END.contains(&t)))),
+                "rest" => Some(Argument::Atoms(self.scan_rest())),
                 _ => None,
             };
         }
@@ -202,7 +210,9 @@ impl Parser {
                 "bbox" => result = Some(Argument::BBox(self.scan_bbox())),
                 "math" => {
                     self.begin_context(Some(ParseMode::Math), None, false, false);
+                    self.optional_starts.push(self.index);
                     let atoms = self.scan_with(|t| t == "]");
+                    self.optional_starts.pop();
                     self.end_context();
                     result = Some(Argument::Atoms(atoms));
                 }
