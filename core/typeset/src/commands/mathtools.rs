@@ -244,7 +244,7 @@ pub const COMMANDS: &[Command] = &[
         ExtensibleArrow(ext_arrow([0, 3, 9, 5], fills::MAPSTO)),
     )
     .mode(Both),
-    d(&["prescript"], "m m m", "{}^{#1}_{#2}#3"),
+    d(&["prescript"], "m m m", "{}^{#1}_{#2}#3").inline(),
     d(&["ordinarycolon"], "", ":").capture(),
     d(&["vcentcolon"], "", "\\mathrel{\\mathop\\ordinarycolon}")
         .capture()

@@ -129,14 +129,6 @@ const fn fontmath(small: (bool, u8), large: (bool, u8)) -> Delimiter {
     Delimiter::Fontmath { small, large }
 }
 
-const IT: &[(&str, &str)] = &[
-    ("fontSeries", "m"),
-    ("fontShape", "it"),
-    ("fontFamily", "roman"),
-    // for math mode
-    ("variantStyle", "italic"),
-];
-
 const fn phantom(width: bool, height: bool, depth: bool) -> Structure {
     Phantom {
         width,
@@ -699,21 +691,14 @@ pub const COMMANDS: &[Command] = &[
     f(&["fontshape"], "m:string", font("fontShape", "auto")).mode(Text),
     f(&["fontfamily"], "m:string", font("fontFamily", "roman")).mode(Text),
     f(&["selectfont"], "", style(None, &[])).mode(Text),
-    // \bf works in any mode; as in LaTeX 2.09 it overrides the shape and family
-    f(
-        &["bf"],
-        "m:rest*",
-        style(
-            None,
-            &[
-                ("fontSeries", "b"),
-                ("fontShape", "n"),
-                ("fontFamily", "roman"),
-            ],
-        ),
-    )
-    .mode(Both),
-    f(&["it"], "m:rest*", style(None, IT)).mode(Both),
+    // step-7 candidates: LaTeX 2.09's font switches as TexType's rewrite, one argument (LaTeX: to the group's end)
+    d(&["bf"], "m", "\\mathbf{#1}").mode(Both).inline(),
+    d(&["it"], "m", "\\mathit{#1}").mode(Both).inline(),
+    d(&["rm"], "m", "\\mathrm{#1}").mode(Both).inline(),
+    d(&["sf"], "m", "\\mathsf{#1}").mode(Both).inline(),
+    d(&["tt"], "m", "\\mathtt{#1}").mode(Both).inline(),
+    d(&["cal"], "m", "\\mathcal{#1}").mode(Both).inline(),
+    d(&["boldmath"], "m", "\\mathbfit{#1}").mode(Both).inline(),
     // \rmfamily, \sffamily and \ttfamily do nothing in math mode in LaTeX
     f(
         &["rmfamily"],
@@ -733,7 +718,7 @@ pub const COMMANDS: &[Command] = &[
         style(None, &[("fontFamily", "monospace")]),
     )
     .mode(Both),
-    f(&["bfseries"], "m:rest*", text(&[("fontSeries", "b")])).mode(Both),
+    d(&["bfseries"], "m", "\\mathbf{#1}").mode(Both).inline(),
     f(&["mdseries"], "m:rest*", text(&[("fontSeries", "m")])).mode(Both),
     f(&["upshape"], "m:rest*", text(&[("fontShape", "n")])).mode(Both),
     f(&["slshape"], "m:rest*", text(&[("fontShape", "sl")])).mode(Both),
@@ -935,8 +920,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["displaylines"], "", DisplayLines).mode(Both),
     f(&["label"], "m:string", Label),
     f(&["nonumber"], "", NoTag),
-    d(&["thinspace"], "", "\\,"),
-    d(&["negthinspace"], "", "\\!"),
+    d(&["thinspace"], "", "\\,").inline(),
+    d(&["negthinspace"], "", "\\!").inline(),
     d(
         &["strut"],
         "",

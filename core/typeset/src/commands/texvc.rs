@@ -35,28 +35,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["lt"], Rel, '<'),
     s(&["gt"], Rel, '>'),
     // commands with arguments
-    f(
-        &["Bbb"],
-        "m:math*",
-        super::kinds::alphabet(
-            None,
-            &[("variant", "double-struck"), ("variantStyle", "up")],
-            super::kinds::Family::Bb,
-            &[],
-        ),
-    )
-    .mode(Both),
-    f(
-        &["frak"],
-        "m:math*",
-        super::kinds::alphabet(
-            None,
-            &[("variant", "fraktur"), ("variantStyle", "up")],
-            super::kinds::Family::Frak,
-            &[],
-        ),
-    )
-    .mode(Both),
+    d(&["Bbb"], "m", "\\mathbb{#1}").mode(Both).inline(),
+    d(&["frak"], "m", "\\mathfrak{#1}").mode(Both).inline(),
     // a class (MathJax \class, KaTeX \htmlClass), an id (\cssId, \htmlId), data (\htmlData), CSS (\style,
     // \htmlStyle), a link
     // MathJax's \\class, \\cssId and KaTeX's \\htmlData keep no source of their own

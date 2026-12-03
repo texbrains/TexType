@@ -188,6 +188,27 @@ impl<'a> Adapter<'a> {
             .filter(|&x| !self.is(x, AtomType::First))
             .collect()
     }
+    /// The atoms of a list with each inline definition's macro atom replaced by its body, as if the body stood
+    /// in its place (one with scripts of its own stays).
+    pub fn inline_bodies(&self, atoms: Vec<AtomId>) -> Vec<AtomId> {
+        let mut out = Vec::with_capacity(atoms.len());
+        for a in atoms {
+            if self.is_inline(a) && !self.has_scripts(a) {
+                out.extend(self.inline_bodies(self.visible(self.body(a))));
+            } else {
+                out.push(a);
+            }
+        }
+        out
+    }
+    /// The parent of an atom, an inline definition's macro atom left out.
+    pub fn list_parent(&self, a: AtomId) -> Option<AtomId> {
+        let mut parent = self.parent(a);
+        while let Some(p) = parent.filter(|&p| self.is_inline(p)) {
+            parent = self.parent(p);
+        }
+        parent
+    }
     pub fn non_empty(&self, atoms: Option<&[AtomId]>) -> bool {
         atoms
             .unwrap_or(&[])
@@ -263,7 +284,7 @@ impl<'a> Adapter<'a> {
         // a group: array parameters set in it (\renewcommand{\arraystretch}...) end with it
         let saved = self.array_params.borrow().clone();
         let mut out = Vec::new();
-        let visible = self.visible(atoms);
+        let visible = self.inline_bodies(self.visible(atoms));
         // Background runs first (\colorbox), then style runs, as the kernel's LaTeX serializer forms them.
         for run in self.style_runs(&visible, Some(ctx), true) {
             let Some(bg) = self.background_of(run[0]) else {
@@ -441,7 +462,7 @@ impl<'a> Adapter<'a> {
             let color = self.color(first).filter(|c| !c.is_empty());
             // a colour its parent already has makes no group
             let inherited =
-                color.is_some() && color == self.parent(first).and_then(|p| self.color(p));
+                color.is_some() && color == self.list_parent(first).and_then(|p| self.color(p));
             if color.is_none()
                 || inherited
                 || ctx.operator

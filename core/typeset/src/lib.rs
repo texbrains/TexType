@@ -14,7 +14,6 @@
 
 pub mod arith;
 pub mod commands;
-pub mod expand;
 pub mod latex;
 pub mod layout;
 pub mod math_subroutines;

@@ -2,7 +2,7 @@
 //! exactly as the editor lays it out. Ported from ui/kernel/src/render (svg.ts, layout-runtime.ts, fonts.ts,
 //! spacing.ts, ntx-profile.ts) and the renderSvg path of ui/kernel/src/layout/index.ts.
 //!
-//! LaTeX -> compatibility macros (expand::for_layout) -> atoms (parse::parse_for_layout) -> noads (layout::Adapter)
+//! LaTeX -> atoms (parse::parse_for_layout, which reads the command table) -> noads (layout::Adapter)
 //! -> boxes (TeX's math typesetter) -> placed glyphs (shipout) -> SVG (svg::formula_svg_body).
 
 pub mod data;
@@ -191,10 +191,9 @@ fn with_layout<R>(
     opts: &EngineSvgOptions,
     then: impl FnOnce(&Laid) -> Result<R, String>,
 ) -> Result<R, String> {
-    let expanded = crate::expand::for_layout(latex);
     let expanded = match EXPAND.with(|e| e.borrow().clone()) {
-        Some(f) => f(&expanded),
-        None => expanded,
+        Some(f) => f(latex),
+        None => latex.to_string(),
     };
     let parse_options = ParseOptions {
         default_mode: if opts.display_mode {

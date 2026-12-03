@@ -108,6 +108,7 @@ impl Parser {
     /// A delimiter: `(`, `|`, `\vert`, `\langle`... or None (with an error).
     pub fn scan_delim(&mut self) -> Option<String> {
         self.skip_whitespace();
+        self.expand_inline();
         let Some(token) = self.peek_owned() else {
             self.on_error("unexpected-end-of-string", None);
             return None;
@@ -277,6 +278,7 @@ impl Parser {
         let Some(&op) = self.mathlist().last() else {
             return false;
         };
+        let op = self.script_target(op);
         let a = self.tree.atom_mut(op);
         a.explicit_subsup_placement = true;
         a.subsup_placement = Some(placement);

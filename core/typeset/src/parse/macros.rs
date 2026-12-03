@@ -19,6 +19,7 @@ pub fn default_macro(name: &str) -> Option<MacroDefinition> {
         capture_selection: Some(d.capture),
         expand: Some(d.expand),
         def_without_last_argument: d.without_last.map(str::to_string),
+        inline: d.inline,
     })
 }
 
@@ -40,6 +41,7 @@ pub fn normalize_macro_definition(def: &str) -> MacroDefinition {
         capture_selection: Some(true),
         expand: Some(true),
         def_without_last_argument: None,
+        inline: false,
     }
 }
 

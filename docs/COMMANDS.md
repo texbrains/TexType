@@ -1,7 +1,7 @@
 # Commands
 
 How TexType knows LaTeX commands: one table, one entry per command (decided 2026-12-02, `DECISIONS.md`, "One
-command, one definition"). This is the plan; steps 0 to 4 are done (section 4). Counts were measured on
+command, one definition"). This is the plan; steps 0 to 6 are done (section 4). Counts were measured on
 `gpui-migration` at 851b700, from the built registry where possible.
 
 ## 1. Where command knowledge lives today
@@ -432,6 +432,42 @@ at step 4), the extra pictures' comparison with the TypeScript engine in `tests/
 (`tools/typeset-compare/parse*`, `pictures-extra.ts`, `render-build.mjs`, `render-entry.ts`). The stored pictures
 (3,262, `svg-extra-*` included), `latex_path.rs` and `oracle.rs` are the truth from here. `svg_cases.rs`,
 `mhchem.rs` and `expand.rs` stay (`expand.rs` until step 6).
+
+Done: step 6 (2026-12-03). `src/expand/` is gone, with `tests/expand.rs` and `tools/typeset-compare/expand.ts`;
+`render_engine_svg` hands the source to the parser (after the app's custom symbols, the one text step left). Each of
+the 104 rewrites the picture path applied is an entry marked `Defined::inline`: read as if its body stood in its
+place, as the rewrite did. Its arguments are put in as written (no slots); it is laid out from its body even where
+the profile records the name; its macro atom is left out of the list it stands in (style runs, the token amsmath's
+dots look at), and scripts and `\limits` after it go to its body's last atom. Where it is read as an argument (an
+unbraced argument, a delimiter), or when one of its own arguments is no item by itself (`\bf\vec{v}`, `\Bbb_1`),
+its body replaces it in the input. `\name*` reads as the name and `*`. The `\braket` rewrite never ran on the
+picture path (`\braket` is a package command); `expand::package_commands()` had no other user.
+
+- New entries for names that had none: `\rm \sf \tt \cal \boldmath` (latex), `\pmb` (amsmath), the 17 `\sym...`
+  (unicode_math), `\simbfit` (input).
+- Entries changed to today's picture (step-7 candidates, marked in their files): `\bf \it \bfseries` (were switches),
+  `\bold` (the Bold kind), `\substack` (the Substack kind), `\dots \dotsc \dotso \dotsb \dotsm \dotsi` (the Dots
+  kinds), `\pod` (Modulo), `\sideset` (Sideset), `\nicefrac` (its other definition, `^{#1}\!\!/\!_{#2}`), and `\Bbb
+  \frak` (alphabet structures; same pictures). The kinds stay in the layout for step 7.
+
+Proof: `cargo test -p typeset --release` green (pictures 3,262 and 60 mhchem unchanged, `latex_path` the same 18/24
+known differences, oracle, svg_cases, mhchem, table tests). A one-off dump before and after (the step 4 sources, 1,104
+more for the new names and 93 typical formulas; 82,670 sources, both profiles, display and inline, 330,680
+pictures): 172 sources differ, all inputs LaTeX rejects. 108: a former rewrite name without its arguments that had
+no entry ("Unsupported LaTeX" before, now its body with an empty argument). 50: an argument missing at the end (or a
+closing brace), where the parser read the old entry. 14: `%`, `\bgroup`, `\csname`, `\string`, `^`, `&` or `}` taken
+as an argument, `\"` `\.` `\=` `\string` reading `\dots` raw, and mhchem's error naming `\dots` instead of
+`\ldots`. Trees change as planned (a macro atom for the name).
+
+For step 7: `target/command-table/step7.html` draws each candidate as today, as its entry following LaTeX would, and
+LaTeX where a comparison case exists. Stored pictures each would change (both profiles), `latex_path` known
+differences cm / ntx: `\sideset` 6, 18 -> 16 / 24 -> 22; `\pod` 6, 16 / 22; `\substack` 14, 16 / 20; the `\dots` family
+6, but 20 / 26: the Dots kind draws `\dots` at the end of a formula unlike LaTeX, fix it first; `\bf \it \rm \sf \tt
+\cal \bfseries` (switches) 8; `\bold` (`\mathbf`) 2; `\nicefrac` (the editor's definition) 2; `\boldmath` (nothing in
+math) 0; `\pmb` 0 (an overprint kind is missing; previewed as `\boldsymbol`); `\varparallel \parallelslant` 0 (ntx
+draws newtxmath's); `\diagdown` 0 (amssymb's); `\sslash` 0 (same picture, one definition to drop). Checked, no
+change: `\thinspace` and kin (the recorded lists draw the same). A candidate that takes its LaTeX kind drops
+`.inline()`.
 
 ## 5. Sketches
 

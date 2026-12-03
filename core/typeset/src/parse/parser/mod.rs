@@ -368,6 +368,7 @@ impl Parser {
     /// The last atom of the math list that takes scripts, or a new SubsupAtom.
     pub fn last_subsup_atom(&mut self) -> AtomId {
         if let Some(&atom) = self.mathlist().last() {
+            let atom = self.script_target(atom);
             if self.tree.is(atom, AtomType::Subsup)
                 || self.tree.atom(atom).subsup_placement.is_some()
             {

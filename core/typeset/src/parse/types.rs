@@ -517,6 +517,8 @@ pub struct MacroDefinition {
     pub capture_selection: Option<bool>,
     pub expand: Option<bool>,
     pub def_without_last_argument: Option<String>,
+    /// read as if its body stood in its place (`commands::Defined::inline`)
+    pub inline: bool,
 }
 
 /// A register value: a number, a string or a LaTeX value.

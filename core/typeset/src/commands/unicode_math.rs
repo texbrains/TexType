@@ -11,6 +11,10 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
     structure(Package::UnicodeMath, names, args, s)
 }
 
+const fn d(names: &'static [&'static str], body: &'static str) -> Command {
+    super::defined(Package::UnicodeMath, names, "m", body)
+}
+
 const fn s(names: &'static [&'static str], class: super::Class, char: char) -> Command {
     symbol(Package::UnicodeMath, names, class, char)
 }
@@ -71,4 +75,22 @@ pub const COMMANDS: &[Command] = &[
     ),
     f(&["intclockwise"], "", integral('\u{2231}', false)),
     f(&["intctrclockwise"], "", integral('\u{2a11}', false)),
+    // step-7 candidates: the alphabets as TexType's rewrite drew them (unicode-math: Unicode math letters)
+    d(&["symup"], "\\mathrm{#1}").inline(),
+    d(&["symit"], "\\mathit{#1}").inline(),
+    d(&["symbf"], "\\mathbf{#1}").inline(),
+    d(&["symbfup"], "\\mathbf{#1}").inline(),
+    d(&["symbfit"], "\\mathbfit{#1}").inline(),
+    d(&["symbb"], "\\mathbb{#1}").inline(),
+    d(&["symcal"], "\\mathcal{#1}").inline(),
+    d(&["symbfcal"], "\\mathbf{\\mathcal{#1}}").inline(),
+    d(&["symscr"], "\\mathscr{#1}").inline(),
+    d(&["symbfscr"], "\\mathbf{\\mathscr{#1}}").inline(),
+    d(&["symfrak"], "\\mathfrak{#1}").inline(),
+    d(&["symbffrak"], "\\mathbf{\\mathfrak{#1}}").inline(),
+    d(&["symsfup"], "\\mathsf{#1}").inline(),
+    d(&["symsfit"], "\\mathsf{\\mathit{#1}}").inline(),
+    d(&["symbfsfup"], "\\mathbf{\\mathsf{#1}}").inline(),
+    d(&["symbfsfit"], "\\mathbfit{#1}").inline(),
+    d(&["symtt"], "\\mathtt{#1}").inline(),
 ];

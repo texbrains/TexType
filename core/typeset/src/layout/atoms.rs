@@ -50,7 +50,7 @@ fn limits_subtype(placement: Option<Limits>) -> u8 {
 }
 
 impl<'a> Adapter<'a> {
-    fn has_scripts(&self, a: AtomId) -> bool {
+    pub fn has_scripts(&self, a: AtomId) -> bool {
         self.branch(a, BranchName::Superscript).is_some()
             || self.branch(a, BranchName::Subscript).is_some()
     }
@@ -520,8 +520,12 @@ impl<'a> Adapter<'a> {
         if nonempty(BranchName::Superscript) || nonempty(BranchName::Subscript) {
             return "^".into();
         }
-        let Some(next) = self.right_sibling(a) else {
+        let Some(mut next) = self.right_sibling(a) else {
             let parent = self.parent(a);
+            // an inline macro's body stands in its place: what follows the macro follows its last atom
+            if let Some(p) = parent.filter(|&p| self.is_inline(p)) {
+                return self.next_token(p);
+            }
             if parent.is_some_and(|p| self.is(p, AtomType::Root)) {
                 return "$".into();
             }
@@ -532,6 +536,13 @@ impl<'a> Adapter<'a> {
             }
             return "}".into();
         };
+        // and its first atom is what follows the atom before it
+        while self.is_inline(next) {
+            match self.visible(self.body(next)).first() {
+                Some(&first) => next = first,
+                None => return self.next_token(next),
+            }
+        }
         if self.is(next, AtomType::Subsup) {
             let sup = self
                 .branch(next, BranchName::Superscript)
@@ -544,6 +555,12 @@ impl<'a> Adapter<'a> {
         } else {
             n.value.clone().unwrap_or_default()
         }
+    }
+
+    /// A macro atom of an inline definition (`Defined::inline`): laid out as if its body stood in its place.
+    pub fn is_inline(&self, a: AtomId) -> bool {
+        self.is(a, AtomType::Macro)
+            && matches!(self.entry(a).map(|e| &e.what), Some(What::Defined(d)) if d.inline)
     }
 
     /// The class name of a \class / \htmlClass atom.
@@ -615,7 +632,7 @@ impl<'a> Adapter<'a> {
         // a package command read with its arguments (physics' \cos[2](x), ...) is its expansion
         let read_with_args =
             matches!(self.kind(a), AtomKind::Macro(m) if m.argument_template.is_some());
-        if !read_with_args {
+        if !read_with_args && !self.is_inline(a) {
             if let Some(tpl) = self.template(cmd, tag) {
                 return tpl;
             }

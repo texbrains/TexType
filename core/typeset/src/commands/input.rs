@@ -71,7 +71,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["artanh"], "", FUNCTION_NAME),
     f(&["arcsech"], "", FUNCTION_NAME),
     f(&["arccsch"], "", FUNCTION_NAME),
-    f(&["bold"], "m:math*", Bold { written: false }).mode(Both),
+    // step-7 candidate: TexType's rewrite (Word writes \bold as \mathbf)
+    d(&["bold"], "m", "\\mathbfit{#1}").mode(Both).inline(),
     f(&["overunderset"], "m m m", Stack(Three)).mode(Both),
     // mhchem's and extarrows' arrows
     f(
@@ -220,15 +221,17 @@ pub const COMMANDS: &[Command] = &[
     )
     .expand()
     .capture(),
-    d(&["varparallel"], "", "\\mathrel{⫽}"),
-    d(&["parallelslant"], "", "\\mathrel{⫽}"),
-    d(&["sslash"], "", "\\mathbin{⫽}"),
-    d(&["diagdown"], "", "\\backslash"),
-    d(&["qed"], "", "\\square"),
-    d(&["qedsymbol"], "", "\\square"),
-    d(&["nicefrac"], "m m", "^{#1}\\!\\!/\\!_{#2}")
-        .expand()
-        .capture(),
+    d(&["varparallel"], "", "\\mathrel{⫽}").inline(),
+    d(&["parallelslant"], "", "\\mathrel{⫽}").inline(),
+    d(&["sslash"], "", "\\mathbin{⫽}").inline(),
+    d(&["diagdown"], "", "\\backslash").inline(),
+    d(&["qed"], "", "\\square").inline(),
+    d(&["qedsymbol"], "", "\\square").inline(),
+    // step-7 candidate: TexType's rewrite (nicefrac.sty raises and lowers the numbers)
+    d(&["nicefrac"], "m m", "{}^{#1}\\!/\\!{}_{#2}")
+        .capture()
+        .inline(),
+    d(&["simbfit"], "m", "\\symbfit{#1}").inline(),
     d(&["phase"], "m", "\\enclose{phasorangle}{#1}").expand(),
     d(&["notni"], "", "\\mathrel{\\char`∌}").expand().capture(),
     d(&["plim"], "", "\\mathop{\\operatorname{plim}}\\limits")
@@ -252,5 +255,5 @@ pub const COMMANDS: &[Command] = &[
     d(&["anglk"], "", "\\enclose{actuarial}{k}")
         .expand()
         .capture(),
-    d(&["anticomm"], "m m", "\\left\\{#1,#2\\right\\}"),
+    d(&["anticomm"], "m m", "\\left\\{#1,#2\\right\\}").inline(),
 ];
