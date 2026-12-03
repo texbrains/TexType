@@ -3,11 +3,11 @@
 //! ui/kernel/src/layout/adapter-packages.ts.
 
 use super::align::{glue, glue5, halign, AlignItem, AlignRow, VList, VParams};
-use super::tables::{
-    tex_scale, ArrowFill, Ctx, FillPiece, BASE_CTX, FILL_LEFT, FILL_LEFTRIGHT, FILL_RIGHT, PT,
-};
+use super::tables::{fills, tex_scale, ArrowFill, Ctx, FillPiece, BASE_CTX, PT};
 use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, MAX_DIMEN};
+use crate::commands::kinds::Space;
+use crate::commands::Structure;
 use crate::noads::{
     box_field, empty_field, mlist_field, new_noad, MItem, Noad, DISPLAY_STYLE, EMPTY, LEFT_NOAD,
     LIMITS, OP_NOAD, ORD_NOAD, REL_NOAD, SCRIPT_SCRIPT_STYLE, SCRIPT_STYLE, TEXT_STYLE,
@@ -27,65 +27,74 @@ const RUNNING: i64 = -(1 << 30);
 type Label<'x> = Option<Rc<dyn Fn() -> Vec<MItem> + 'x>>;
 
 impl<'a> Adapter<'a> {
-    /// Package commands named by their command. Returns true if handled.
-    pub fn package_command(&self, a: AtomId, ctx: Ctx, out: &mut Vec<MItem>) -> bool {
-        let cmd = self.cmd(a);
+    /// Package commands laid out by their kind. Returns true if handled.
+    pub fn package_command(
+        &self,
+        a: AtomId,
+        kind: Structure,
+        ctx: Ctx,
+        out: &mut Vec<MItem>,
+    ) -> bool {
         let tag = tg(a);
         let body = self.body(a);
-        match cmd {
+        match kind {
             // only meaningful in a root's index (surd), where it is read
-            "\\leftroot" | "\\uproot" => true,
-            "\\nobreak" => {
+            Structure::Space(Space::Root { .. }) => true,
+            Structure::Space(Space::NoBreak) => {
                 out.push(MItem::Node(Node::Penalty {
                     penalty: 10000,
                     tag,
                 }));
                 true
             }
-            "\\overbracket" | "\\underbracket" if body.is_some() => {
-                out.push(noad_item(self.bracket(a, ctx, cmd == "\\overbracket")));
+            Structure::Bracket { under } if body.is_some() => {
+                out.push(noad_item(self.bracket(a, ctx, !under)));
                 true
             }
-            "\\cancelto" if body.is_some() => {
+            Structure::CancelTo if body.is_some() => {
                 out.push(self.palette(a, &|st| self.cancel_to(a, ctx, st)));
                 true
             }
-            "\\fbox" if body.is_some() => {
+            Structure::TextBox {
+                options: false,
+                frame: true,
+            } if body.is_some() => {
                 let content = self.text_mode_box(body, ctx, tag);
                 out.push(noad_item(
                     self.box_noad(self.frame_box(content, 3 * PT, None, a), tag),
                 ));
                 true
             }
-            "\\framebox" if body.is_some() => {
+            Structure::TextBox { options: true, .. } if body.is_some() => {
                 out.push(noad_item(self.box_noad(self.frame_box_to(a, ctx), tag)));
                 true
             }
-            "\\hbox" if body.is_some() => {
+            // latex.ltx \mbox#1 = \leavevmode\hbox{#1}: text at the document size in every style
+            Structure::TextBox { frame: false, .. } if body.is_some() => {
                 out.push(noad_item(
                     self.box_noad(self.text_mode_box(body, ctx, tag), tag),
                 ));
                 true
             }
-            "\\indices" | "\\indices*" if body.is_some() => {
-                let (sps, sbs) = self.index_lists(body, ctx, cmd == "\\indices*");
+            Structure::Indices { star } if body.is_some() => {
+                let (sps, sbs) = self.index_lists(body, ctx, star);
                 self.attach_index_scripts(out, sps, sbs, tag);
                 true
             }
-            "\\vtxcearrow" => {
+            Structure::ChemArrow => {
                 out.push(noad_item(self.chem_arrow(a, ctx)));
                 true
             }
-            "\\vtxcellap" if body.is_some() => {
+            Structure::ChemLap if body.is_some() => {
                 out.push(self.chem_llap(a, ctx));
                 true
             }
-            "\\vtxceminispace" => {
+            Structure::ChemSpace => {
                 out.push(self.chem_minispace(a));
                 true
             }
-            "\\tensor" | "\\tensor*" if body.is_some() => {
-                out.push(self.palette(a, &|st| self.tensor(a, ctx, st, cmd == "\\tensor*")));
+            Structure::Tensor { star } if body.is_some() => {
+                out.push(self.palette(a, &|st| self.tensor(a, ctx, st, star)));
                 true
             }
             _ => false,
@@ -639,14 +648,14 @@ impl<'a> Adapter<'a> {
             .non_empty(below_atoms)
             .then(|| Rc::new(move || self.list(below_atoms, ctx)) as Rc<dyn Fn() -> Vec<MItem>>);
         const HARPOON_UP: ArrowFill = [
-            FillPiece::One("\\relbar"),
-            FillPiece::One("\\relbar"),
+            FillPiece::Bar { double: false },
+            FillPiece::Bar { double: false },
             FillPiece::One("\\rightharpoonup"),
         ];
         const HARPOON_DOWN: ArrowFill = [
             FillPiece::One("\\leftharpoondown"),
-            FillPiece::One("\\relbar"),
-            FillPiece::One("\\relbar"),
+            FillPiece::Bar { double: false },
+            FillPiece::Bar { double: false },
         ];
         let hss = || glue_item(glue5(0, PT, 1, PT, 1), NORMAL, tag);
         let ext = |k1: i64,
@@ -711,8 +720,8 @@ impl<'a> Adapter<'a> {
         };
         let half_em = tex_scale(".5", em);
         match name.as_str() {
-            "yieldsLeft" => one(ext(9, 5, above, 9, 5, below, min_length, FILL_LEFT)),
-            "mesomerism" => one(ext(9, 9, above, 9, 9, below, min_length, FILL_LEFTRIGHT)),
+            "yieldsLeft" => one(ext(9, 5, above, 9, 5, below, min_length, fills::LEFT)),
+            "mesomerism" => one(ext(9, 9, above, 9, 9, below, min_length, fills::LEFTRIGHT)),
             "yieldsLeftRight" => pair(
                 raise(
                     ".44",
@@ -724,7 +733,7 @@ impl<'a> Adapter<'a> {
                         9,
                         self.chem_phantom(a, below.clone(), 0),
                         min_length,
-                        FILL_RIGHT,
+                        fills::RIGHT,
                     )],
                 ),
                 lower(
@@ -737,7 +746,7 @@ impl<'a> Adapter<'a> {
                         9,
                         below,
                         min_length,
-                        FILL_LEFT,
+                        fills::LEFT,
                     )],
                 ),
             ),
@@ -908,7 +917,7 @@ impl<'a> Adapter<'a> {
                     }],
                 ),
             ),
-            _ => one(ext(5, 9, above, 5, 9, below, min_length, FILL_RIGHT)),
+            _ => one(ext(5, 9, above, 5, 9, below, min_length, fills::RIGHT)),
         }
     }
 }

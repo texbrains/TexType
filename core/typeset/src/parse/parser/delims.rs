@@ -5,7 +5,6 @@ use super::{is_literal, Parser};
 use crate::parse::atom::{arg_atoms, AtomId, AtomOptions};
 use crate::parse::atoms::{new_error, new_group, new_leftright};
 use crate::parse::registry::{get_definition, Definition};
-use crate::parse::tokenizer::tokens_to_string;
 use crate::parse::types::{AtomType, BranchName, Limits, MathstyleName, ParseMode};
 
 impl Parser {
@@ -70,8 +69,7 @@ impl Parser {
         }
         let mode = self.parse_mode();
         let result = new_group(&mut self.tree, &body, mode);
-        self.tree.atom_mut(result).verbatim_latex =
-            Some(tokens_to_string(&self.tokens[initial..self.index]));
+        self.tree.atom_mut(result).verbatim_latex = Some(self.source_from(initial));
         Some(result)
     }
 

@@ -1,9 +1,9 @@
 //! Symbols: math codes and \mathchardefs, bm's bold, LaTeX's recorded math lists (templates), the package
 //! symbol fonts and characters LaTeX does not define. Ported from ui/kernel/src/layout/adapter-math.ts.
 
-use super::symbols::{STMARYRD, STMARYRD_DEFS, STMARYRD_DELIMS, UPGREEK};
 use super::tables::{fam, Ctx, BASE_CTX, LOWER_GREEK, PMB_STEP, UPPER_GREEK};
-use super::{noad_item, style_item, tg, Adapter};
+use super::{entry_of, noad_item, style_item, tg, Adapter};
+use crate::commands::{self, Draw, Font, Symbol};
 use crate::mlist_json::MlistJson;
 use crate::noads::{
     box_field, char_field, mlist_field, new_noad, ChoiceItem, Field, MItem, Noad, DISPLAY_STYLE,
@@ -14,19 +14,6 @@ use crate::nodes::{new_kern, Node, Tag};
 use crate::pack::hpack_natural;
 use crate::parse::AtomId;
 use crate::render::data::Template;
-
-fn find<V: Copy>(table: &[(&str, V)], key: &str) -> Option<V> {
-    table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
-}
-
-/// The sign a command or character stands for in exam-zh's font (negated: after \not).
-fn exam_zh_sign_code(name: &str, negated: bool) -> Option<i64> {
-    match name {
-        "\\backcong" | "≌" => Some(if negated { 1 } else { 0 }),
-        "\\backsim" | "∽" => Some(if negated { 3 } else { 2 }),
-        _ => None,
-    }
-}
 
 impl<'a> Adapter<'a> {
     /// \mathcode / \mathchar value to a noad (tex.web 1155 set_math_char); a choice item for bm's bold forms.
@@ -210,9 +197,23 @@ impl<'a> Adapter<'a> {
         }
     }
 
+    /// The name recorded data is looked up by: its entry's (LaTeX's `\|` is `\Vert`), else the name itself
+    /// (TeX's internal names: `\relbar`, `\n@tch@r`).
+    pub fn recorded_name<'n>(&self, name: &'n str) -> &'n str {
+        match entry_of(name) {
+            Some(c) => commands::recorded_name(c),
+            None => name,
+        }
+    }
+
+    /// The recorded meaning of a name (`\meaning`), None when LaTeX leaves it undefined.
     pub fn meaning(&self, cmd: &str) -> Option<&'a str> {
-        let cmd = if cmd == "\\|" { "\\Vert" } else { cmd }; // \| is LaTeX's \Vert
-        let m = self.eng.data.meanings.commands.get(cmd)?;
+        let m = self
+            .eng
+            .data
+            .meanings
+            .commands
+            .get(self.recorded_name(cmd))?;
         if m == "undefined" {
             None
         } else {
@@ -291,9 +292,14 @@ impl<'a> Adapter<'a> {
         None
     }
 
-    /// Whether LaTeX defines this command, so the engine renders it even if the kernel does not know it.
-    pub fn knows_command(&self, cmd: &str) -> bool {
-        self.eng.data.templates.contains_key(cmd) || self.math_code_of(cmd, BASE_CTX).is_some()
+    /// Whether a command the parser does not read is drawn from the profile's recording: its entry (a recorded
+    /// entry, or a structure written where it reads nothing) has a recorded list or math code.
+    pub fn recorded(&self, cmd: &str) -> bool {
+        let Some(c) = entry_of(cmd) else {
+            return false;
+        };
+        let name = commands::recorded_name(c);
+        self.eng.data.templates.contains_key(name) || self.math_code_of(name, BASE_CTX).is_some()
     }
 
     /// A symbol LaTeX defines as a macro set inside \bm: each math character in its bold family, or in poor man's
@@ -345,13 +351,14 @@ impl<'a> Adapter<'a> {
         conv.convert(&t.mathlist, &t.fontids, tag).ok()
     }
 
+    /// The recorded math list of a name (latex-templates.json).
     pub fn template(&self, key: &str, tag: Tag) -> Option<Vec<MItem>> {
-        self.convert(self.eng.data.templates.get(key)?, tag)
+        self.convert(self.eng.data.templates.get(self.recorded_name(key))?, tag)
     }
 
     /// The recorded list of a one-argument command applied to x (latex-onearg.json).
     pub fn template1(&self, key: &str, tag: Tag) -> Option<Vec<MItem>> {
-        self.convert(self.eng.data.onearg.get(key)?, tag)
+        self.convert(self.eng.data.onearg.get(self.recorded_name(key))?, tag)
     }
 
     /// A one-argument template with its argument in place: the one plain x (math italic, no scripts) in the list is
@@ -459,10 +466,11 @@ impl<'a> Adapter<'a> {
                 return tpl;
             }
         }
-        if !cmd.is_empty() {
-            if let Some(pkg) = self.package_symbol(cmd, ctx, tg(a)) {
-                return pkg;
-            }
+        if let Some(pkg) = self
+            .symbol_of(a)
+            .and_then(|s| self.package_symbol(s, ctx, tg(a)))
+        {
+            return pkg;
         }
         self.unknown_symbol(a, ctx, ORD_NOAD)
     }
@@ -470,55 +478,72 @@ impl<'a> Adapter<'a> {
     /// The congruence sign of Chinese geometry (≌, \backcong) and the similarity sign (∽, \backsim), negated after
     /// \not: exam-zh's drawings, as relations; None for any other atom.
     pub fn exam_zh_sign(&self, a: AtomId, negated: bool) -> Option<Noad> {
-        self.exam_zh_sign_of(self.cmd(a), negated, tg(a))
-            .or_else(|| self.exam_zh_sign_of(self.value(a).unwrap_or(""), negated, tg(a)))
+        let outline = |s: &&Symbol| matches!(s.draw, Draw::Outline { .. });
+        let symbol = self
+            .symbol_of(a)
+            .filter(outline)
+            .or_else(|| commands::outline_of_char(self.value(a).unwrap_or("")))?;
+        self.outline_sign(symbol, negated, tg(a))
     }
 
-    pub fn exam_zh_sign_of(&self, name: &str, negated: bool, tag: Tag) -> Option<Noad> {
+    /// A sign drawn from an outline font (`Draw::Outline`), when the profile has the font.
+    pub fn outline_sign(&self, symbol: &Symbol, negated: bool, tag: Tag) -> Option<Noad> {
+        let Draw::Outline {
+            font: Font::ExamZh,
+            code,
+            negated: negated_code,
+        } = symbol.draw
+        else {
+            return None;
+        };
         if !self.eng.fams.contains_key(&fam::EXAMZH) {
             return None;
         }
-        let code = exam_zh_sign_code(name, negated)?;
         let mut n = new_noad(REL_NOAD, tag);
-        n.nucleus = char_field(fam::EXAMZH, code);
+        n.nucleus = char_field(
+            fam::EXAMZH,
+            if negated { negated_code } else { code } as i64,
+        );
         Some(n)
     }
 
     /// A symbol of a package the reference preamble loads and LaTeX's own data does not define (stmaryrd,
     /// upgreek), set from the package's font when the profile has it.
-    pub fn package_symbol(&self, cmd: &str, ctx: Ctx, tag: Tag) -> Option<Vec<MItem>> {
+    pub fn package_symbol(&self, symbol: &Symbol, ctx: Ctx, tag: Tag) -> Option<Vec<MItem>> {
         let noad = |cls: i64, f: i64, code: i64| {
             let mut n = new_noad(ORD_NOAD + cls as u8, tag);
             n.nucleus = char_field(f, code);
             noad_item(n)
         };
-        if let Some(code) = find(UPGREEK, cmd) {
-            if self.eng.fams.contains_key(&fam::EUR) {
-                return Some(vec![noad(0, fam::EUR, code)]);
+        let family = |font: Font| match font {
+            Font::Stmaryrd => Some(fam::STMRY),
+            Font::Euler => Some(fam::EUR),
+            Font::ExamZh => None,
+        };
+        match symbol.draw {
+            Draw::Glyph {
+                font, class, code, ..
+            } => {
+                let f = family(font).filter(|f| self.eng.fams.contains_key(f))?;
+                Some(vec![noad(class as i64, f, code as i64)])
             }
-        }
-        if !self.eng.fams.contains_key(&fam::STMRY) {
-            return None;
-        }
-        let mc = find(STMARYRD, cmd).or_else(|| {
-            find(STMARYRD_DELIMS, cmd)
-                .map(|d| if cmd == "\\llbracket" { 0x400 } else { 0x500 } + d[0])
-        });
-        if let Some(mc) = mc {
-            return Some(vec![noad(mc >> 8, fam::STMRY, mc & 0xff)]);
-        }
-        let parts = find(STMARYRD_DEFS, cmd)?;
-        let mut out = Vec::new();
-        for part in parts {
-            if let Some(code) = self.math_code_of(part, ctx) {
-                out.push(self.math_char(code, ctx, tag));
-            } else if let Some(mc) = find(STMARYRD, part) {
-                out.push(noad(mc >> 8, fam::STMRY, mc & 0xff));
-            } else {
-                out.extend(self.template(part, tag).unwrap_or_default());
+            Draw::Parts(font, parts) => {
+                let f = family(font).filter(|f| self.eng.fams.contains_key(f))?;
+                let mut out = Vec::new();
+                for part in parts {
+                    if let Some(code) = self.math_code_of(part.name, ctx) {
+                        out.push(self.math_char(code, ctx, tag));
+                    } else if let Some(mc) = part.glyph {
+                        let mc = mc as i64;
+                        out.push(noad(mc >> 8, f, mc & 0xff));
+                    } else {
+                        out.extend(self.template(part.name, tag).unwrap_or_default());
+                    }
+                }
+                Some(out)
             }
+            _ => None,
         }
-        Some(out)
     }
 
     /// A symbol LaTeX does not define (e.g. a Chinese character): its character, sized like \text, of the class

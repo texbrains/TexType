@@ -327,6 +327,13 @@ impl Parser {
         }
     }
 
+    /// The source of the tokens from `start` to the current position, which may be past the end (as JavaScript's
+    /// `slice`, clamped to the tokens).
+    pub fn source_from(&self, start: usize) -> String {
+        let end = self.index.min(self.tokens.len());
+        tokens_to_string(&self.tokens[start.min(end)..end])
+    }
+
     pub fn peek(&self) -> Option<&str> {
         self.tokens.get(self.index).map(String::as_str)
     }

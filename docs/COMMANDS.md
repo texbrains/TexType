@@ -1,7 +1,7 @@
 # Commands
 
 How TexType knows LaTeX commands: one table, one entry per command (decided 2026-12-02, `DECISIONS.md`, "One
-command, one definition"). This is the plan; steps 0 to 3 are done (section 4). Counts were measured on
+command, one definition"). This is the plan; steps 0 to 4 are done (section 4). Counts were measured on
 `gpui-migration` at 851b700, from the built registry where possible.
 
 ## 1. Where command knowledge lives today
@@ -354,6 +354,72 @@ in a thread with a time limit.
 Notes for step 4: the layout still dispatches by name on the atoms of defined and read commands (`MacroAtom`s
 named `\pmod`, `\mathbbm` ...); `name_of(Structure)` gives a kind's first name. Readings keep their signatures as
 documentation (the reader code reads the arguments); step 8 turns them into bodies.
+
+Done: step 4. The layout lays out an atom by its entry, never by its name: `commands::lookup` finds the entry of a
+name as written (a command with its backslash, or a character), `commands::symbol_named` its symbol (also the
+`typed` and `write_only` ones: a symbol atom of such a name is that symbol), `commands::environment_of` an
+environment, and `layout::structure_of` the kind an entry is laid out as (its structure, its structure form, or the
+new `Defined::layout` of a defined command). Recorded data is looked up by `commands::recorded_name`: names[0], or a
+symbol's `recorded` name (LaTeX's `\|` is `\Vert`). What moved into the entries:
+
+- Kind parameters: `MathStyle(Display|Text|Script|ScriptScript)`, `Line { under }`, `TextBox { frame }`, `Lap { math }`,
+  `Bracket { under }`, `Indices { star }`, `Tensor { star }`, `Tag { parens }`, `Intertext { short }`, `Bold { written }`,
+  `Color { argument }`, `Space(Muskip | NoBreak | Value { mu } | Root { up })`, `Fraction::Infix { genfrac }` (`\brace`,
+  `\brack`), `BigOperator { oval }` (`\oiiint`: `\iiint` with a contour oval), `OverArrow { picture: Brace |
+  Arrow(fill) | None }`, `ExtensibleArrow(One(ExtArrow { kerns, fill, space }) | Pair(..) | None)` (the 21 arrows and 2
+  harpoon pairs; the 9 others stay undrawn), `TableRule(Full | Columns | Booktabs(..) | CMid | MoreCMid)`, and
+  `Style { alphabet: Some(Alphabet { family, written }) }` on the 13 alphabet entries (the family role, and the styles
+  written back as the command). New kinds: `ChemSpace` (`\vtxceminispace`); for defined commands only (`Defined::layout`):
+  `Modulo { parens, word }` (`\pmod \pod \mod`), `Sideset`, `Dots(..)` (the six `\dots...`), `CenteredColon`
+  (`\vcentcolon`). `Reading::Style { bbm }` (`\mathbbm`). The arrow fills are data in `kinds::fills`
+  (`FillPiece::Bar` is amsmath's `\relbar`/`\Relbar`).
+- Environment rows: `One { display }`, `Equation { display }` (`subequations`), `Align { columns }` (`alignat`),
+  `Matrix { starred }`. The layout uses the entry's matrix delimiters (`\vert`, `\Vert`): its own copy (`\lvert`,
+  `\lVert`) had the same delimiter codes in both profiles, so the copy is gone.
+- Symbol fields: `draw` (`Recorded`; `Glyph { font, class, code, large }` for stmaryrd's 53 symbols, two of them
+  delimiters, and upgreek's 40; `Parts` for stmaryrd's six two-symbol arrows; `Outline` for exam-zh's `\backcong`,
+  `\backsim`; `Dots` for `\cdots`; `Primes` for `\doubleprime`), `recorded` (`\|`), `delimiter` (`Like`: `\lparen`,
+  `\rparen`, `\{`, `\}`; `Fontmath`: `\arrowvert`, `\Arrowvert`, `\bracevert`) and `right_delim` (amsmath's
+  `\rightdelim@`: `)`, `]`, `\}`, `\rbrace`, `\rbrack`, `\rangle`, `\rceil`, `\rfloor`, `\rgroup`, `\rmoustache`; the sized
+  closing delimiters by their kind). `newtx.rs`: newtxmath's `\not` before `=`, `<`, `>`.
+- The layout tables are gone: stmaryrd and upgreek (now read from the entries; the 55 stmaryrd names of the old table
+  that are no entry were never drawn, as an unknown command is "Unsupported LaTeX", and are dropped but for the three
+  `*char` pieces, now part glyphs), over and extensible arrows, harpoon pairs, smart dots, `RIGHT_DELIM_TOKENS`,
+  `Roles::alphabet` (now `Roles::family`), the matrix delimiters, the exam-zh signs, `\not=` -> `\ne`, `\|` = `\Vert`.
+- `What::Recorded`: 63 entries (latex 17: fontmath.ltx's pieces `\relbar` ..., `\mathsterling` ...; amsmath 2: `\AmS`,
+  `\idotsint`; esint 7; stmaryrd 2; newtx 35: `\nequiv` ...), the names drawn only because a profile records them
+  (28 in cm, 56 in ntx). `knows_command` is gone: `Adapter::recorded` asks the entry and the profile's data, and the
+  "Unsupported LaTeX" check asks it. The parser does not read `Recorded` entries yet (an unknown command that keeps
+  its name, as before), so no tree changed.
+- The serializer writes alphabets, `\mathbf`, `\bm`, `\textcolor` and `\colorbox` from the entries
+  (`commands::alphabet_written`, `alphabet_of`, `name_of`); `serialize::alphabet_key` is shared with the layout.
+- Aliases grouped where the recorded data of both names is identical in both profiles: `\rightarrow \to`, `\leftarrow
+  \gets`, `\land \wedge`, `\lor \vee`, `\le \leq`, `\ge \geq`, `\ni \owns`, `\lnot \neg`, `\lll \llless`, `\ggg \gggtr`,
+  `\doteqdot \Doteq`, `\square \Box`, `\coppa \koppa`, `\Coppa \Koppa`. The other 13 pairs of equal symbols differ in their
+  recorded data and stay apart.
+- `latex_text.rs`: LaTeX's text accents, split from `latex.rs` (over 1,000 lines); still package `latex`.
+
+Left as string literals in `layout/`: TeX syntax (`\right` at the end of a left-right body, `.` and `\.` as the null
+delimiter); TeX's internal names looked up in the recorded data (`\n@tch@r`, `\downbracefill`, `\br@cext`, `\braceld`
+..., `\,`), prefixes of recorded meanings (`\mathchar"`, `\delimiter`, `\DOTSB` ...); the lists the dots end as (`\ldots`,
+`\cdots`, `\dotsi`); the `\hat` an accent atom without a command is drawn as; amsmath's own LaTeX for cases (`\lbrace`,
+the preamble `@{}l@{\quad}l@{}` and its `\quad`); newtxmath's `\not<name>`/`\n<name>` rule; `RIGHT_FENCE`, the editor's
+matching fence for a side typed `?` (it pairs `{` and `}` too, which are no command).
+
+Proof: `TYPESET_PARSE_STRICT=1 cargo test -p typeset --release` green (as for step 3); a one-off dump of 163,092
+sources (every name of the table, of the old layout literals and of the recorded data, 1,707 + table names, in 46
+forms; every environment in 7 forms; 73 formulas for the moved tables; each also without the `expand` rewrite, as the
+editor parses) in both profiles, display and inline: 652,368 pictures, every one byte-identical (SVG, box and missing
+glyphs); and their 326,184 parse trees with the LaTeX written back (as written and without styles, math and text
+mode): identical, but for one intended change. Fixed: a macro whose last argument is `\def` (or `\newcommand` ...)
+at the end of the input panicked (`\sideset{_a}{^b}\def` without the rewrite: the parser read one token past the end,
+and slicing the source there failed); `Parser::source_from` now clamps as JavaScript's `slice` did. The 16 pictures
+and 8 trees of the four such sources in the dump were a panic before. Found, not changed: `smallmatrix*`,
+`subequations` and `math` are drawn as a plain matrix.
+
+Notes for steps 5-6: `delims.rs` still lists the delimiter names `\left` takes beyond open and close symbols, and the
+parser writes `\prime`/`\doubleprime` for `'`; the `?` fence pairs stay in the layout. Step 6 lays out the rewritten
+`\sideset`, `\pod`, `\substack`, `\dots...` by their kinds (already there).
 
 `svg_cases.rs` (SVG writer against the TypeScript) and `mhchem.rs` (mhchem text against the TypeScript) know no
 command; they stay until `ui/kernel` is removed.

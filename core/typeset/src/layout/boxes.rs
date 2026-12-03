@@ -7,6 +7,7 @@ use super::tables::{fam, PT};
 use super::text::{typeset_text, TextToken};
 use super::{glue_item, noad_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, MAX_DIMEN};
+use crate::commands::Structure;
 use crate::noads::{
     box_field, mlist_field, new_noad, ChoiceItem, MItem, Noad, BIN_NOAD, DISPLAY_STYLE, ORD_NOAD,
     REL_NOAD, SCRIPT_SCRIPT_STYLE, SCRIPT_STYLE, TEXT_STYLE,
@@ -362,13 +363,10 @@ impl<'a> Adapter<'a> {
 
     /// \phantom, \vphantom, \hphantom (latex.ltx \mathph@nt + \finph@nt), \smash.
     pub fn phantom(&self, a: AtomId, ctx: super::tables::Ctx) -> Vec<MItem> {
-        let cmd = match self.cmd(a) {
-            "" => "\\phantom",
-            c => c,
-        };
+        let kind = self.kind_of(a);
         let body = self.body(a);
         let tag = tg(a);
-        if cmd == "\\smash" {
+        if kind == Some(Structure::Smash) {
             // amsmath \smash[tb]: \setbox\z@\hbox{$\m@th#1{#2}$} then zero ht and/or dp
             let (sh, sd) = match self.kind(a) {
                 AtomKind::Phantom {
@@ -396,8 +394,11 @@ impl<'a> Adapter<'a> {
                 vec![noad_item(self.box_noad(b, tag))]
             })];
         }
-        let v = cmd != "\\hphantom";
-        let h = cmd != "\\vphantom";
+        // what a phantom keeps of its body (\phantom, and an atom without a command: all of it)
+        let (v, h) = match kind {
+            Some(Structure::Phantom { width, height, .. }) => (!height, !width),
+            _ => (true, true),
+        };
         vec![self.palette(a, &|st| {
             let b0 = self.styled_box(st, a, self.list(body, ctx));
             let mut b2 = new_null_box(tag);
@@ -416,19 +417,27 @@ impl<'a> Adapter<'a> {
     /// \boxed{#1} = \fbox{\m@th$\displaystyle#1$}; xcolor \fcolorbox{f}{b}{#1} =
     /// \color@b@x{\fboxsep\z@\color{f}\fbox}{\color{b}}{#1}.
     pub fn box_atom(&self, a: AtomId, ctx: super::tables::Ctx) -> Vec<MItem> {
-        let cmd = match self.cmd(a) {
-            "" => "\\boxed",
-            c => c,
+        // an atom without a command is a \boxed
+        let kind = match self.cmd(a) {
+            "" => Some(Structure::Boxed),
+            _ => self.kind_of(a),
         };
         let tag = tg(a);
-        if cmd == "\\boxed" || cmd == "\\fbox" {
+        if let Some(
+            Structure::Boxed
+            | Structure::TextBox {
+                frame: true,
+                options: false,
+            },
+        ) = kind
+        {
             let list = self.style_list(DISPLAY_STYLE, a, self.list(self.body(a), ctx));
             let content = self.math_box(list, TEXT_STYLE, tag);
             return vec![noad_item(
                 self.box_noad(self.frame_box(content, 3 * PT, None, a), tag),
             )];
         }
-        if cmd == "\\fcolorbox" {
+        if kind == Some(Structure::FrameColorBox) {
             let AtomKind::Box(data) = self.kind(a) else {
                 return self.fallback(a, ctx);
             };
@@ -470,12 +479,13 @@ impl<'a> Adapter<'a> {
     /// latex.ltx \llap, \rlap, \clap: \hb@xt@\z@{\hss#1}, {#1\hss}, {\hss#1\hss}; mathtools \mathllap etc.:
     /// {}\llap{$\m@th<style>{#1}$} in the current style. Text in the argument is LaTeX's box of text.
     pub fn overlap(&self, a: AtomId, ctx: super::tables::Ctx) -> Vec<MItem> {
-        let cmd = self.cmd(a);
-        let side = match cmd {
-            "\\llap" | "\\mathllap" => 'l',
-            "\\rlap" | "\\mathrlap" => 'r',
-            "\\clap" | "\\mathclap" => 'c',
-            _ => return self.fallback(a, ctx),
+        let Some(Structure::Lap { align, math, .. }) = self.kind_of(a) else {
+            return self.fallback(a, ctx);
+        };
+        let side = match align {
+            "left" => 'l',
+            "right" => 'r',
+            _ => 'c',
         };
         let tag = tg(a);
         let hss = || {
@@ -503,7 +513,7 @@ impl<'a> Adapter<'a> {
                 vec![noad_item(self.box_noad(lap(b), tag))]
             })
         };
-        if !cmd.starts_with("\\math") {
+        if !math {
             let text = body
                 .unwrap_or(&[])
                 .iter()

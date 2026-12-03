@@ -103,7 +103,7 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
     let arg0 = input.args.first().and_then(Option::as_ref);
     let max = input.max_matrix_cols;
     match env.rows {
-        Rows::One { center: false } => ArrayOptions {
+        Rows::One { center: false, .. } => ArrayOptions {
             mathstyle_name: some("textstyle"),
             is_root: true,
             min_columns: Some(1),
@@ -112,7 +112,7 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
             max_rows: Some(1.0),
             ..Default::default()
         },
-        Rows::One { center: true } => ArrayOptions {
+        Rows::One { center: true, .. } => ArrayOptions {
             columns: Some(vec![align("c")]),
             classes: Some(vec!["ML__center_environment".into()]),
             is_root: true,
@@ -148,7 +148,7 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
             classes: (!inner).then(|| vec!["ML__gather_environment".into()]),
             ..Default::default()
         },
-        Rows::Equation => ArrayOptions {
+        Rows::Equation { .. } => ArrayOptions {
             columns: Some(vec![align("c")]),
             is_root: true,
             min_columns: Some(1),
@@ -174,7 +174,9 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
             o
         }
         // amsmath's alignments keep every column pair (`x&=1&y&=2`), as aligned does
-        Rows::Align { inner, full_width } => {
+        Rows::Align {
+            inner, full_width, ..
+        } => {
             let col_count = input.array.iter().map(Vec::len).max().unwrap_or(0);
             let mut columns = vec![gap(0.0), align("r"), gap(0.25), align("l")];
             let mut i = 2;
@@ -210,6 +212,7 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
         // a fence, even a null one, keeps the gaps at the start and end out
         Rows::Matrix {
             delims: Some((left, right)),
+            ..
         } => {
             let mut o = ArrayOptions {
                 mathstyle_name: some("textstyle"),
@@ -220,7 +223,7 @@ fn environment_options(env: &Environment, input: &EnvironmentInput) -> ArrayOpti
             default_columns(arg0, max, &mut o);
             o
         }
-        Rows::Matrix { delims: None } => {
+        Rows::Matrix { delims: None, .. } => {
             let mut o = ArrayOptions {
                 mathstyle_name: some("scriptstyle"),
                 col_separation_type: some("small"),

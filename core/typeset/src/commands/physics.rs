@@ -44,6 +44,7 @@ const fn style(plain: &'static str, starred: &'static str) -> Reading {
     Style {
         plain,
         starred: Some(starred),
+        bbm: false,
     }
 }
 

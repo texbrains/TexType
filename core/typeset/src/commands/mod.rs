@@ -22,10 +22,12 @@ mod cancel;
 mod esint;
 mod input;
 mod latex;
+mod latex_text;
 mod mathrsfs;
 mod mathtools;
 mod mhchem;
 mod multirow;
+pub mod newtx;
 mod own;
 mod physics;
 mod siunitx;
@@ -40,6 +42,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 pub use kinds::{Environment, Reading, Rows, Structure};
+
+use kinds::Dots;
 
 /// One command (or character, or environment) and everything TexType knows about it.
 #[derive(Clone, Copy, Debug)]
@@ -84,6 +88,9 @@ pub enum What {
     /// readings of one name, the first whose arguments match the input: the package's forms, then (in text
     /// mode, or when the input is no form of the package) LaTeX's or a plain definition
     Forms(&'static [Form]),
+    /// laid out from the profile's recorded data of names[0]; TexType models nothing more. The parser does not
+    /// read it yet (an unknown command that keeps its name); a profile with no recording of it cannot draw it.
+    Recorded,
 }
 
 /// A command defined by other LaTeX: its body, written with `#1`..`#9` (the arguments of the signature, read as
@@ -97,6 +104,8 @@ pub struct Defined {
     pub expand: bool,
     /// selected as a whole in the editor
     pub capture: bool,
+    /// laid out as this kind (the package's own definition) rather than as its expansion
+    pub layout: Option<Structure>,
 }
 
 /// One reading of a name with several: its arguments and what it is (`Read`, `Defined` or `Structure`).
@@ -122,6 +131,69 @@ pub struct Symbol {
     /// only the meaning of its typed character (and how that is written back): the name itself reads as a
     /// defined command (`\coloneq`, `\sslash`)
     pub typed: bool,
+    /// how the layout draws it beyond the recorded meaning
+    pub draw: Draw,
+    /// the name its recorded meaning is looked up by, when not names[0] (LaTeX's `\|` is `\Vert`)
+    pub recorded: Option<&'static str>,
+    /// how it is made as a delimiter when its own recorded meaning is no delimiter
+    pub delimiter: Option<Delimiter>,
+    /// one of amsmath's right delimiters (`\rightdelim@`): dots before it add a thin space
+    pub right_delim: bool,
+}
+
+/// How the layout draws a symbol beyond (or before) its recorded meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Draw {
+    /// from the profile's recorded meaning (or math list) only
+    Recorded,
+    /// when the profile has no recording of it: this glyph of a package's font, its class and position
+    Glyph {
+        font: Font,
+        class: u8,
+        code: u8,
+        /// a delimiter's large form in the same font
+        large: Option<u8>,
+    },
+    /// when the profile has no recording of it: symbols in a row, each recorded or a glyph of the font
+    /// (stmaryrd's `\def\Mapsto{\Mapstochar\Rightarrow}`)
+    Parts(Font, &'static [Part]),
+    /// whenever the profile has the outline font: this sign of it as a relation, and another after `\not`
+    Outline { font: Font, code: u8, negated: u8 },
+    /// amsmath's dots
+    Dots(Dots),
+    /// this many primes
+    Primes(u8),
+}
+
+/// A part of a symbol made of several: a recorded symbol, else this position of the entry's font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: &'static str,
+    pub glyph: Option<u16>,
+}
+
+/// The fonts of packages the layout draws symbols from (when the profile has them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Font {
+    /// stmaryrd's St Mary Road font
+    Stmaryrd,
+    /// upgreek's Euler Roman
+    Euler,
+    /// exam-zh's signs, drawn from outlines
+    ExamZh,
+}
+
+/// How a symbol is made as a delimiter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delimiter {
+    /// as this other name's delimiter (mathtools' `\lparen` is `(`)
+    Like(&'static str),
+    /// fontmath.ltx's delimiter, missing from the recorded meanings: small and large character, each in the
+    /// symbols (`false`) or the largesymbols (`true`) family
+    Fontmath {
+        small: (bool, u8),
+        large: (bool, u8),
+    },
 }
 
 /// TeX's math classes (`space`: a space character, as `\ ` and `~`).
@@ -206,6 +278,7 @@ pub enum Editor {}
 pub fn all() -> impl Iterator<Item = &'static Command> {
     [
         latex::COMMANDS,
+        latex_text::COMMANDS,
         amsmath::COMMANDS,
         amssymb::COMMANDS,
         mathtools::COMMANDS,
@@ -225,6 +298,7 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
         booktabs::COMMANDS,
         arydshln::COMMANDS,
         multirow::COMMANDS,
+        newtx::COMMANDS,
         unicode_math::COMMANDS,
         texvc::COMMANDS,
         input::COMMANDS,
@@ -285,6 +359,141 @@ pub fn readings_of(name: &str) -> impl Iterator<Item = (&'static str, &'static R
         })
 }
 
+/// The entry of a name as written in the input: a command with its backslash (`\alpha`, `\frac`, `\tag*`) or a
+/// character (`(`). A command that is a symbol in math mode is found before one in text mode; the symbols that
+/// only write a character back (`write_only`, `typed`) are not found.
+pub fn lookup(written: &str) -> Option<&'static Command> {
+    static INDEX: OnceLock<HashMap<String, &'static Command>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index: HashMap<String, &'static Command> = HashMap::new();
+            let mut text: Vec<(String, &'static Command)> = Vec::new();
+            for c in all() {
+                let key = |name: &str| match c.what {
+                    What::Character(_) => name.to_string(),
+                    _ => format!("\\{name}"),
+                };
+                match &c.what {
+                    What::Environment(_) => continue,
+                    What::Symbol(s) if s.write_only || s.typed => continue,
+                    What::Symbol(_) if c.mode == Mode::Text => {
+                        text.extend(c.names.iter().map(|n| (key(n), c)));
+                        continue;
+                    }
+                    _ => {}
+                }
+                for name in c.names {
+                    index.entry(key(name)).or_insert(c);
+                }
+            }
+            for (name, c) in text {
+                index.entry(name).or_insert(c);
+            }
+            index
+        })
+        .get(written)
+        .copied()
+}
+
+/// The symbol of a name as written (`\alpha`, `(`), the math one before the text one; also the symbols that only
+/// write a character back or stand for a typed character (a symbol atom of such a name is that symbol).
+pub fn symbol_named(written: &str) -> Option<&'static Symbol> {
+    static INDEX: OnceLock<HashMap<String, &'static Symbol>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index: HashMap<String, &'static Symbol> = HashMap::new();
+            for text in [false, true] {
+                for c in all() {
+                    let (What::Symbol(s) | What::Character(s)) = &c.what else {
+                        continue;
+                    };
+                    if (c.mode == Mode::Text) != text {
+                        continue;
+                    }
+                    for name in c.names {
+                        let key = match c.what {
+                            What::Character(_) => name.to_string(),
+                            _ => format!("\\{name}"),
+                        };
+                        index.entry(key).or_insert(s);
+                    }
+                }
+            }
+            index
+        })
+        .get(written)
+        .copied()
+}
+
+/// The environment entry of a name.
+pub fn environment_of(name: &str) -> Option<&'static Environment> {
+    static INDEX: OnceLock<HashMap<&'static str, &'static Environment>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index = HashMap::new();
+            for c in all() {
+                if let What::Environment(e) = &c.what {
+                    for &name in c.names {
+                        index.insert(name, e);
+                    }
+                }
+            }
+            index
+        })
+        .get(name)
+        .copied()
+}
+
+/// The name an entry's recorded data is looked up by: names[0] as written (with its backslash, a character as
+/// itself), or the symbol's own `recorded` name.
+pub fn recorded_name(c: &'static Command) -> &'static str {
+    static NAMES: OnceLock<HashMap<usize, String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        all()
+            .map(|c| {
+                let name = match c.what {
+                    What::Symbol(Symbol {
+                        recorded: Some(r), ..
+                    }) => format!("\\{r}"),
+                    What::Character(_) => c.names[0].to_string(),
+                    _ => format!("\\{}", c.names[0]),
+                };
+                (c as *const Command as usize, name)
+            })
+            .collect()
+    });
+    names
+        .get(&(c as *const Command as usize))
+        .map_or("", String::as_str)
+}
+
+/// The symbol entry drawn from outlines (`Draw::Outline`) whose character this is.
+pub fn outline_of_char(ch: &str) -> Option<&'static Symbol> {
+    all().find_map(|c| match &c.what {
+        What::Symbol(s)
+            if matches!(s.draw, Draw::Outline { .. })
+                && s.char.is_some_and(|x| ch.chars().eq([x])) =>
+        {
+            Some(s)
+        }
+        _ => None,
+    })
+}
+
+/// The alphabet entry an atom's style is written back as (its variant, or variant and variant style).
+pub fn alphabet_written(style: &str) -> Option<&'static Command> {
+    all().find(|c| {
+        matches!(c.what, What::Structure(Structure::Style { alphabet: Some(a), .. }) if a.written.contains(&style))
+    })
+}
+
+/// The alphabet entry of a family role, the first in table order.
+pub fn alphabet_of(family: kinds::Family) -> Option<&'static Command> {
+    all().find(|c| {
+        matches!(c.what, What::Structure(Structure::Style { alphabet: Some(a), .. }) if a.family == family)
+    })
+}
+
 /// The name TexType writes for the first entry of a structure kind (`\kernelmacroarg` for `Structure::Slot`).
 pub fn name_of(structure: Structure) -> &'static str {
     all()
@@ -317,6 +526,10 @@ const fn symbol_of(class: Class, char: char) -> Symbol {
         preferred: false,
         write_only: false,
         typed: false,
+        draw: Draw::Recorded,
+        recorded: None,
+        delimiter: None,
+        right_delim: false,
     }
 }
 
@@ -371,7 +584,13 @@ pub const fn definition(body: &'static str) -> Defined {
         without_last: None,
         expand: false,
         capture: false,
+        layout: None,
     }
+}
+
+/// An entry laid out from the profile's recorded data only.
+pub const fn recorded(package: Package, names: &'static [&'static str]) -> Command {
+    entry(package, names, What::Recorded)
 }
 
 /// A reading of a package, as a form of a command of several.
@@ -398,6 +617,7 @@ pub const fn definition_form(
             without_last,
             expand,
             capture,
+            layout: None,
         }),
     }
 }
@@ -450,6 +670,46 @@ impl Command {
     pub const fn expand(mut self) -> Command {
         if let What::Defined(d) = &mut self.what {
             d.expand = true;
+        }
+        self
+    }
+
+    /// The same definition, laid out as this kind (the package's own definition) rather than as its expansion.
+    pub const fn layout(mut self, kind: Structure) -> Command {
+        if let What::Defined(d) = &mut self.what {
+            d.layout = Some(kind);
+        }
+        self
+    }
+
+    /// The same symbol, drawn so beyond its recorded meaning.
+    pub const fn draw(mut self, draw: Draw) -> Command {
+        if let What::Symbol(s) | What::Character(s) = &mut self.what {
+            s.draw = draw;
+        }
+        self
+    }
+
+    /// The same symbol, its recorded meaning looked up by another name (without the backslash).
+    pub const fn recorded_as(mut self, name: &'static str) -> Command {
+        if let What::Symbol(s) = &mut self.what {
+            s.recorded = Some(name);
+        }
+        self
+    }
+
+    /// The same symbol, made so as a delimiter.
+    pub const fn delimiter(mut self, delimiter: Delimiter) -> Command {
+        if let What::Symbol(s) | What::Character(s) = &mut self.what {
+            s.delimiter = Some(delimiter);
+        }
+        self
+    }
+
+    /// The same symbol, one of amsmath's right delimiters.
+    pub const fn right_delim(mut self) -> Command {
+        if let What::Symbol(s) | What::Character(s) = &mut self.what {
+            s.right_delim = true;
         }
         self
     }

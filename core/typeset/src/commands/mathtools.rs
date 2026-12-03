@@ -2,9 +2,12 @@
 
 use super::kinds::{rows, Environment, Rows::Matrix};
 use super::Class::{Close, Open, Rel};
-use super::{environment, symbol, Command, Package};
+use super::{environment, symbol, Command, Delimiter, Package};
 
-use super::kinds::Structure::{self, *};
+use super::kinds::{
+    ext_arrow, fills, ArrowFill, ExtArrow, ExtArrows, LabelSpace,
+    Structure::{self, *},
+};
 use super::structure;
 use super::Mode::Both;
 
@@ -23,6 +26,7 @@ const fn e(names: &'static [&'static str], args: &'static str, env: Environment)
 const fn matrix(left: &'static str, right: &'static str) -> super::Rows {
     super::Rows::Matrix {
         delims: Some((left, right)),
+        starred: true,
     }
 }
 
@@ -35,14 +39,32 @@ const fn cases(right: bool, display: bool, text_column: bool) -> super::Rows {
     }
 }
 
+/// One arrow of mathtools' harpoon pairs.
+const fn arrow(kerns: [i64; 4], fill: ArrowFill) -> ExtArrow {
+    ExtArrow {
+        kerns,
+        fill,
+        space: LabelSpace::None,
+    }
+}
+
+/// An arrow whose labels mathtools passes a control space.
+const fn spaced(kerns: [i64; 4], fill: ArrowFill, space: LabelSpace) -> ExtArrows {
+    ExtArrows::One(ExtArrow { kerns, fill, space })
+}
+
 const fn d(names: &'static [&'static str], args: &'static str, body: &'static str) -> Command {
     super::defined(Package::Mathtools, names, args, body)
 }
 
 pub const COMMANDS: &[Command] = &[
     // `preferred`: the LaTeX of the code points of ( and ) (a typed ( or ) is still LaTeX's character)
-    s(&["lparen"], Open, '(').preferred(),
-    s(&["rparen"], Close, ')').preferred(),
+    s(&["lparen"], Open, '(')
+        .preferred()
+        .delimiter(Delimiter::Like("(")),
+    s(&["rparen"], Close, ')')
+        .preferred()
+        .delimiter(Delimiter::Like(")")),
     // typed characters; the names read as the definitions below
     s(&["coloneq"], Rel, '\u{2254}').typed(),
     s(&["coloneqq"], Rel, '\u{2254}').typed(),
@@ -60,7 +82,10 @@ pub const COMMANDS: &[Command] = &[
     e(
         &["smallmatrix*"],
         "o:colspec",
-        rows(Matrix { delims: None }),
+        rows(Matrix {
+            delims: None,
+            starred: true,
+        }),
     ),
     e(&["dcases"], "", rows(cases(false, true, false))),
     e(&["rcases"], "", rows(cases(true, false, false))),
@@ -77,6 +102,7 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "center",
             verbatim: true,
+            math: false,
         },
     )
     .mode(Both),
@@ -86,6 +112,7 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "right",
             verbatim: true,
+            math: true,
         },
     )
     .mode(Both),
@@ -95,6 +122,7 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "left",
             verbatim: true,
+            math: true,
         },
     )
     .mode(Both),
@@ -104,31 +132,123 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "center",
             verbatim: true,
+            math: true,
         },
     )
     .mode(Both),
     // \overbracket[rule thickness][bracket height]{arg}
-    f(&["overbracket"], "o:value o:value m", Bracket),
-    f(&["underbracket"], "o:value o:value m", Bracket),
-    f(&["shortintertext"], "m:text", Intertext),
-    f(&["xRightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLeftarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftharpoonup"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftharpoondown"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xrightharpoonup"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xrightharpoondown"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xtwoheadleftarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xtwoheadrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xLeftrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xrightleftharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xleftrightharpoons"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xhookleftarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xhookrightarrow"], "o m", ExtensibleArrow).mode(Both),
-    f(&["xmapsto"], "o m", ExtensibleArrow).mode(Both),
+    f(
+        &["overbracket"],
+        "o:value o:value m",
+        Bracket { under: false },
+    ),
+    f(
+        &["underbracket"],
+        "o:value o:value m",
+        Bracket { under: true },
+    ),
+    f(&["shortintertext"], "m:text", Intertext { short: true }),
+    f(
+        &["xRightarrow"],
+        "o m",
+        ExtensibleArrow(spaced([0, 0, 5, 5], fills::RIGHT2, LabelSpace::Post)),
+    )
+    .mode(Both),
+    f(
+        &["xLeftarrow"],
+        "o m",
+        ExtensibleArrow(spaced([0, 0, 5, 5], fills::LEFT2, LabelSpace::Pre)),
+    )
+    .mode(Both),
+    f(
+        &["xleftharpoonup"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::LHU)),
+    )
+    .mode(Both),
+    f(
+        &["xleftharpoondown"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::LHD)),
+    )
+    .mode(Both),
+    f(
+        &["xrightharpoonup"],
+        "o m",
+        ExtensibleArrow(ext_arrow([0, 3, 5, 9], fills::RHU)),
+    )
+    .mode(Both),
+    f(
+        &["xrightharpoondown"],
+        "o m",
+        ExtensibleArrow(ext_arrow([0, 3, 5, 9], fills::RHD)),
+    )
+    .mode(Both),
+    f(
+        &["xtwoheadleftarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([5, 0, 0, 40], fills::TWOHEADLEFT)),
+    )
+    .mode(Both),
+    f(
+        &["xtwoheadrightarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([0, 5, 40, 0], fills::TWOHEADRIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xleftrightarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::LEFTRIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xLeftrightarrow"],
+        "o m",
+        ExtensibleArrow(spaced([0, 0, 5, 5], fills::LEFTRIGHT2, LabelSpace::Both)),
+    )
+    .mode(Both),
+    f(
+        &["xrightleftharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::Pair(
+            arrow([0, 3, 5, 9], fills::RHU),
+            arrow([3, 0, 9, 5], fills::LHD),
+        )),
+    )
+    .mode(Both),
+    f(
+        &["xleftrightharpoons"],
+        "o m",
+        ExtensibleArrow(ExtArrows::Pair(
+            arrow([3, 0, 9, 5], fills::LHU),
+            arrow([0, 3, 5, 9], fills::RHD),
+        )),
+    )
+    .mode(Both),
+    f(
+        &["xhookleftarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::HOOKLEFT)),
+    )
+    .mode(Both),
+    f(
+        &["xhookrightarrow"],
+        "o m",
+        ExtensibleArrow(ext_arrow([3, 0, 9, 5], fills::HOOKRIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["xmapsto"],
+        "o m",
+        ExtensibleArrow(ext_arrow([0, 3, 9, 5], fills::MAPSTO)),
+    )
+    .mode(Both),
     d(&["prescript"], "m m m", "{}^{#1}_{#2}#3"),
     d(&["ordinarycolon"], "", ":").capture(),
-    d(&["vcentcolon"], "", "\\mathrel{\\mathop\\ordinarycolon}").capture(),
+    d(&["vcentcolon"], "", "\\mathrel{\\mathop\\ordinarycolon}")
+        .capture()
+        .layout(CenteredColon),
     d(
         &["dblcolon"],
         "",

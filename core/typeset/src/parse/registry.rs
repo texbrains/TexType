@@ -288,7 +288,7 @@ impl Registry {
                     }
                 }
             }
-            What::Defined(_) | What::Read(_) => {}
+            What::Defined(_) | What::Read(_) | What::Recorded => {}
             What::Environment(env) => {
                 let def = Arc::new(EnvironmentDef {
                     tabular: !matches!(env.rows, Rows::One { .. }),

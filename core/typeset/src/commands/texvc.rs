@@ -4,7 +4,6 @@ use super::Class::Rel;
 use super::{symbol, Command, Package};
 
 use super::kinds::{
-    style,
     Space::Value,
     Stack::Class,
     Structure::{self, *},
@@ -20,6 +19,7 @@ const fn over(under: bool) -> Structure {
     OverArrow {
         under,
         class: super::Class::Rel,
+        picture: super::kinds::OverPicture::None,
     }
 }
 
@@ -38,16 +38,23 @@ pub const COMMANDS: &[Command] = &[
     f(
         &["Bbb"],
         "m:math*",
-        style(
+        super::kinds::alphabet(
             None,
             &[("variant", "double-struck"), ("variantStyle", "up")],
+            super::kinds::Family::Bb,
+            &[],
         ),
     )
     .mode(Both),
     f(
         &["frak"],
         "m:math*",
-        style(None, &[("variant", "fraktur"), ("variantStyle", "up")]),
+        super::kinds::alphabet(
+            None,
+            &[("variant", "fraktur"), ("variantStyle", "up")],
+            super::kinds::Family::Frak,
+            &[],
+        ),
     )
     .mode(Both),
     // a class (MathJax \class, KaTeX \htmlClass), an id (\cssId, \htmlId), data (\htmlData), CSS (\style,
@@ -121,7 +128,7 @@ pub const COMMANDS: &[Command] = &[
     // the notations (comma or space separated, as menclose's), then an optional style
     f(&["enclose"], "m:string o:string m", Enclose).mode(Both),
     f(&["unicode"], "m:value", CharCode).mode(Both),
-    f(&["mspace"], "m:value", Space(Value)).mode(Both),
+    f(&["mspace"], "m:value", Space(Value { mu: true })).mode(Both),
     // \stackbin gives the class of the result
     f(&["stackbin"], "o m m", Stack(Class("bin"))).mode(Both),
     f(&["widecheck"], "m", WideAccent).mode(Both),

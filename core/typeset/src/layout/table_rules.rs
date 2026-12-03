@@ -5,6 +5,8 @@ use super::align::{glue5, AlignItem, AlignRow, RowPlace, VList};
 use super::tables::{tex_scale, PT};
 use super::{tg, Adapter};
 use crate::arith::MAX_DIMEN;
+use crate::commands::kinds::{Booktabs, TableRule};
+use crate::commands::Structure;
 use crate::nodes::{
     new_kern, new_null_box, GlueNode, Leader, Node, RuleNode, Tag, A_LEADERS, FIL, FILL, X_LEADERS,
 };
@@ -397,27 +399,26 @@ impl<'a> Adapter<'a> {
         let rm = self.text_roman();
         let em = |f: &str| tex_scale(f, rm.param(6));
         let ex = |f: &str| tex_scale(f, rm.param(5));
-        const BOOKTABS: [&str; 6] = [
-            "\\toprule",
-            "\\midrule",
-            "\\bottomrule",
-            "\\cmidrule",
-            "\\specialrule",
-            "\\addlinespace",
-        ];
+        // the rule a source starts with
+        let rule_of = |name: &str| match super::kind_of_name(name) {
+            Some(Structure::TableRule(rule)) => Some(rule),
+            _ => None,
+        };
         let mut last_class = 0; // booktabs' \@lastruleclass
         for (i, src) in rules.iter().enumerate() {
             let (name, args) = self.parse_rule(Some(src));
-            let next = self.parse_rule(rules.get(i + 1).map(String::as_str)).0;
+            let rule = rule_of(&name);
+            let next = rule_of(&self.parse_rule(rules.get(i + 1).map(String::as_str)).0);
             let opt = |kind: char, k: usize| {
                 args.iter()
                     .filter(|(c, _)| *c == kind)
                     .nth(k)
                     .map(|(_, v)| v.as_str())
             };
-            match name.as_str() {
-                "\\hline" | "\\hdashline" => {
-                    if name == "\\hline" {
+            let Some(rule) = rule else { continue };
+            match rule {
+                TableRule::Full { dashed } => {
+                    if !dashed {
                         items.push(self.hrule_noalign(rw, a, marks, false));
                     } else {
                         let dash = self.dash_line(opt('[', 0).unwrap_or(""), false, rw, a, 0);
@@ -425,11 +426,9 @@ impl<'a> Adapter<'a> {
                     }
                     // \vskip\doublerulesep before a \hline or \hdashline right after it
                     let tail: Vec<char> = src.chars().rev().take(2).collect();
-                    let spaced = name == "\\hdashline"
-                        && tail.len() == 2
-                        && tail[0].is_whitespace()
-                        && tail[1] == ']';
-                    if (next == "\\hline" || next == "\\hdashline") && !spaced {
+                    let spaced =
+                        dashed && tail.len() == 2 && tail[0].is_whitespace() && tail[1] == ']';
+                    if matches!(next, Some(TableRule::Full { .. })) && !spaced {
                         items.push(self.vskip_noalign(
                             self.double_rule_sep(),
                             a,
@@ -438,9 +437,9 @@ impl<'a> Adapter<'a> {
                         ));
                     }
                 }
-                "\\cline" | "\\cdashline" => {
+                TableRule::Columns { dashed } => {
                     let (from, span) = self.rule_columns(opt('{', 0), ncols);
-                    let list = if name == "\\cline" {
+                    let list = if !dashed {
                         vec![self.hfill_rule(rw, a)]
                     } else {
                         self.dash_line(opt('[', 0).unwrap_or(""), false, rw, a, 0)
@@ -448,40 +447,36 @@ impl<'a> Adapter<'a> {
                     items.push(AlignItem::Row(self.span_row(from, span, list, false, a)));
                     items.push(self.vskip_noalign(-rw, a, marks, None));
                 }
-                "\\toprule" | "\\midrule" | "\\bottomrule" | "\\specialrule" | "\\addlinespace" => {
-                    let special = name == "\\specialrule";
+                TableRule::Booktabs(which) => {
+                    let special = which == Booktabs::Special;
+                    let space = which == Booktabs::AddSpace;
                     let width = if special {
                         self.dimen(opt('{', 0)).unwrap_or(0)
                     } else {
-                        self.dimen(opt('[', 0))
-                            .unwrap_or_else(|| match name.as_str() {
-                                "\\midrule" => em(".05"),
-                                "\\addlinespace" => 0,
-                                _ => em(".08"),
-                            })
+                        self.dimen(opt('[', 0)).unwrap_or_else(|| match which {
+                            Booktabs::Mid => em(".05"),
+                            Booktabs::AddSpace => 0,
+                            _ => em(".08"),
+                        })
                     };
                     let above = if special {
                         self.dimen(opt('{', 1)).unwrap_or(0)
-                    } else if name == "\\toprule" {
+                    } else if which == Booktabs::Top {
                         0
                     } else {
                         ex(".4")
                     };
                     let below = if special {
                         self.dimen(opt('{', 2)).unwrap_or(0)
-                    } else if name == "\\bottomrule" {
+                    } else if which == Booktabs::Bottom {
                         0
-                    } else if name == "\\addlinespace" {
+                    } else if space {
                         self.dimen(opt('[', 0)).unwrap_or_else(|| em(".5"))
                     } else {
                         ex(".65")
                     };
-                    let this_class = if special || name == "\\addlinespace" {
-                        2
-                    } else {
-                        1
-                    };
-                    if name != "\\addlinespace" {
+                    let this_class = if special || space { 2 } else { 1 };
+                    if !space {
                         // \@BTrule
                         if this_class == 2 || last_class == 0 {
                             items.push(self.vskip_noalign(above, a, marks, Some(true)));
@@ -496,7 +491,7 @@ impl<'a> Adapter<'a> {
                         items.push(self.hrule_noalign(width, a, marks, true));
                     }
                     // \@BTendrule
-                    last_class = if BOOKTABS.contains(&next.as_str()) {
+                    last_class = if matches!(next, Some(TableRule::Booktabs(_) | TableRule::CMid)) {
                         this_class
                     } else {
                         0
@@ -505,7 +500,7 @@ impl<'a> Adapter<'a> {
                         items.push(self.vskip_noalign(below, a, marks, Some(true)));
                     }
                 }
-                "\\cmidrule" => {
+                TableRule::CMid => {
                     let width = self.dimen(opt('[', 0)).unwrap_or_else(|| em(".03"));
                     let (from, span) = self.rule_columns(opt('{', 0), ncols);
                     // \@setrulekerning: l and r trim by \cmidrulekern (.5em) or the length after them
@@ -535,10 +530,10 @@ impl<'a> Adapter<'a> {
                     ];
                     items.push(AlignItem::Row(self.span_row(from, span, list, false, a)));
                     // \@xcmidrule
-                    if next == "\\cmidrule" {
+                    if next == Some(TableRule::CMid) {
                         items.push(self.vskip_noalign(-width, a, marks, Some(true)));
                         last_class = 1;
-                    } else if next == "\\morecmidrules" {
+                    } else if next == Some(TableRule::MoreCMid) {
                         items.push(self.vskip_noalign(
                             self.double_rule_sep(),
                             a,
@@ -551,7 +546,7 @@ impl<'a> Adapter<'a> {
                         last_class = 0;
                     }
                 }
-                _ => {}
+                TableRule::MoreCMid => {}
             }
         }
     }

@@ -1,6 +1,10 @@
 //! booktabs: the rules of a table row, read by the parser (`\cmidrule(lr){1-2}`).
 
-use super::kinds::Structure::{self, TableRule};
+use super::kinds::{
+    Booktabs::{AddSpace, Bottom, Mid, Special, Top},
+    Structure::{self, TableRule},
+    TableRule::{Booktabs, CMid, MoreCMid},
+};
 use super::{structure, Command, Package};
 
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
@@ -8,11 +12,11 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
 }
 
 pub const COMMANDS: &[Command] = &[
-    f(&["toprule"], "o", TableRule),
-    f(&["midrule"], "o", TableRule),
-    f(&["bottomrule"], "o", TableRule),
-    f(&["cmidrule"], "o d() m", TableRule),
-    f(&["addlinespace"], "o", TableRule),
-    f(&["specialrule"], "m m m", TableRule),
-    f(&["morecmidrules"], "", TableRule),
+    f(&["toprule"], "o", TableRule(Booktabs(Top))),
+    f(&["midrule"], "o", TableRule(Booktabs(Mid))),
+    f(&["bottomrule"], "o", TableRule(Booktabs(Bottom))),
+    f(&["cmidrule"], "o d() m", TableRule(CMid)),
+    f(&["addlinespace"], "o", TableRule(Booktabs(AddSpace))),
+    f(&["specialrule"], "m m m", TableRule(Booktabs(Special))),
+    f(&["morecmidrules"], "", TableRule(MoreCMid)),
 ];

@@ -9,7 +9,7 @@ use crate::parse::atoms::{new_error, new_placeholder, new_prompt, new_text};
 use crate::parse::modes::create_atom;
 use crate::parse::registry::{get_definition, CreateAtomOptions, Definition};
 use crate::parse::serialize::{serialize_atoms, ToLatexOptions};
-use crate::parse::tokenizer::{join_latex, tokens_to_string};
+use crate::parse::tokenizer::join_latex;
 use crate::parse::types::{Argument, AtomType, ParseMode, RegisterValue};
 
 fn from_cp(cp: u32) -> String {
@@ -95,10 +95,7 @@ impl Parser {
                 self.skip_whitespace();
                 if self.peek() == Some("<{>") {
                     self.scan_literal_group();
-                    let verbatim = join_latex(&[
-                        command.clone(),
-                        tokens_to_string(&self.tokens[index..self.index]),
-                    ]);
+                    let verbatim = join_latex(&[command.clone(), self.source_from(index)]);
                     return Some(self.invisible_text(verbatim));
                 }
             }
@@ -119,10 +116,7 @@ impl Parser {
                     self.context
                         .set_register(&name, Some(RegisterValue::String(value)));
                 }
-                let verbatim = join_latex(&[
-                    command.clone(),
-                    tokens_to_string(&self.tokens[index..self.index]),
-                ]);
+                let verbatim = join_latex(&[command.clone(), self.source_from(index)]);
                 return Some(self.invisible_text(verbatim));
             }
         }
@@ -278,10 +272,7 @@ impl Parser {
         // the atom keeps the command's source, unless its kind says not (\llap, \class)
         let verbatim = structure.is_none_or(Structure::verbatim);
         if self.tree.atom(result).verbatim_latex.is_none() && verbatim {
-            let verbatim = join_latex(&[
-                command.clone(),
-                tokens_to_string(&self.tokens[initial..self.index]),
-            ]);
+            let verbatim = join_latex(&[command.clone(), self.source_from(initial)]);
             if !verbatim.is_empty() {
                 self.tree.atom_mut(result).verbatim_latex = Some(verbatim);
             }

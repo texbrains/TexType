@@ -5,6 +5,7 @@ use super::align::{glue, halign, AlignItem, AlignRow, VList, VParams};
 use super::table_rules::{ArrayMarks, Dash, Marks};
 use super::tables::{tex_scale, trim_spaces, ArrayPiece, Ctx, BASE_CTX, PT};
 use super::{noad_item, style_item, tg, Adapter};
+use crate::commands::{Mode, Rows};
 use crate::noads::{
     box_field, mlist_field, new_noad, MItem, Noad, DISPLAY_STYLE, INNER_NOAD, LEFT_NOAD, ORD_NOAD,
     RIGHT_NOAD, SCRIPT_STYLE, TEXT_STYLE, VCENTER_NOAD,
@@ -329,17 +330,12 @@ impl<'a> Adapter<'a> {
     pub fn array_env(&self, a: AtomId, ctx: Ctx) -> Vec<MItem> {
         let data = self.array_of(a);
         let env = data.map_or("matrix", |d| d.environment_name.as_str());
+        let environment = crate::commands::environment_of(env);
         let params = self.array_params.borrow().clone();
         let stretch = params.stretch.clone().unwrap_or_else(|| "1".into());
         let acs = scale_permille(params.colsep.unwrap_or(5 * PT), self.eng.array_col_sep); // \arraycolsep
-        let delims = |e: &str| match e {
-            "pmatrix" => Some(("(", ")")),
-            "bmatrix" => Some(("[", "]")),
-            "Bmatrix" => Some(("\\lbrace", "\\rbrace")),
-            "vmatrix" => Some(("\\lvert", "\\rvert")),
-            "Vmatrix" => Some(("\\lVert", "\\rVert")),
-            _ => None,
-        };
+                                                                                           // the matrix's delimiters (`.`: none)
+        let delims = |d: (&'static str, &'static str)| Some(d).filter(|d| *d != (".", "."));
         let matrix = |spec: &str, stretch: &str, d: Option<(&str, &str)>| {
             // \env@matrix: \hskip-\arraycolsep \array{*\c@MaxMatrixCols c} ... \endarray\hskip-\arraycolsep
             let body = vec![
@@ -352,11 +348,22 @@ impl<'a> Adapter<'a> {
                 None => body,
             }
         };
-        match env {
-            "matrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" => {
-                matrix("*{10}{c}", &stretch, delims(env))
-            }
-            "cases" => {
+        match environment.map(|e| (e.rows, e.cells)) {
+            Some((
+                Rows::Matrix {
+                    delims: Some(d),
+                    starred: false,
+                },
+                _,
+            )) => matrix("*{10}{c}", &stretch, delims(d)),
+            Some((
+                Rows::Cases {
+                    right: false,
+                    display: false,
+                    text_column: false,
+                },
+                _,
+            )) => {
                 // \left\lbrace \def\arraystretch{1.2} \array{@{}l@{\quad}l@{}} ... \right.
                 let arr = self.latex_array(a, "@{}l@{\\quad}l@{}", "1.2", ctx, None, false);
                 vec![noad_item(self.left_right_wrap(
@@ -366,10 +373,21 @@ impl<'a> Adapter<'a> {
                     vec![noad_item(arr)],
                 ))]
             }
-            "dcases" | "rcases" | "drcases" | "cases*" | "dcases*" | "rcases*" | "drcases*" => {
-                self.mathtools_cases(a, env, ctx)
-            }
-            "matrix*" | "pmatrix*" | "bmatrix*" | "Bmatrix*" | "vmatrix*" | "Vmatrix*" => {
+            Some((
+                Rows::Cases {
+                    right,
+                    display,
+                    text_column,
+                },
+                _,
+            )) => self.mathtools_cases(a, right, display, text_column, ctx),
+            Some((
+                Rows::Matrix {
+                    delims: Some(d),
+                    starred: true,
+                },
+                _,
+            )) => {
                 // mathtools \MT_matrix_begin:N: \hskip-\arraycolsep \array{*\c@MaxMatrixCols #1}
                 let args = data
                     .and_then(|d| d.environment_arguments.as_deref())
@@ -385,13 +403,9 @@ impl<'a> Adapter<'a> {
                     })
                     .filter(|(_, r)| r.trim_start().starts_with(']'))
                     .map_or('c', |(c, _)| c);
-                matrix(
-                    &format!("*{{10}}{{{align}}}"),
-                    "1",
-                    delims(&env[..env.len() - 1]),
-                )
+                matrix(&format!("*{{10}}{{{align}}}"), "1", delims(d))
             }
-            "subarray" => {
+            Some((Rows::Subarray, _)) => {
                 let left = data.is_some_and(|d| {
                     d.col_format.iter().find_map(|c| match c {
                         ColumnFormat::Align(s) if !s.is_empty() => Some(s == "l"),
@@ -404,12 +418,17 @@ impl<'a> Adapter<'a> {
                     if left { 'l' } else { 'c' },
                 ))]
             }
-            "align" | "align*" | "flalign" | "flalign*" | "alignat" | "alignat*" | "eqnarray"
-            | "eqnarray*" | "gather" | "gather*" | "multline" | "multline*" | "equation"
-            | "equation*" | "displaymath" => {
-                self.display_env(a, env.strip_suffix('*').unwrap_or(env), ctx)
-            }
-            "array" => {
+            // amsmath's top-level displays and LaTeX's eqnarray, equation and displaymath
+            Some((
+                rows @ (Rows::Align { inner: false, .. }
+                | Rows::Eqnarray
+                | Rows::Gather { inner: false }
+                | Rows::Multline
+                | Rows::Equation { display: true }
+                | Rows::One { display: true, .. }),
+                _,
+            )) => self.display_env(a, rows, ctx),
+            Some((Rows::Array, Mode::Math)) => {
                 // the column specification as written
                 let spec = data.and_then(|d| d.col_spec.clone()).unwrap_or_else(|| {
                     data.map(|d| {
@@ -434,10 +453,18 @@ impl<'a> Adapter<'a> {
                     self.latex_array(a, &spec, &stretch, ctx, None, false),
                 )]
             }
-            "tabular" => vec![noad_item(self.box_noad(self.tabular_box(a), tg(a)))],
-            "aligned" | "alignedat" | "split" => self.aligned_env(a, ctx, env == "alignedat"),
-            "gathered" => self.gathered_env(a, ctx),
-            "smallmatrix" => self.small_matrix_env(a, ctx),
+            Some((Rows::Array, _)) => vec![noad_item(self.box_noad(self.tabular_box(a), tg(a)))],
+            Some((Rows::Align { columns, .. }, _)) => self.aligned_env(a, ctx, columns),
+            Some((Rows::Split, _)) => self.aligned_env(a, ctx, false),
+            Some((Rows::Gather { .. }, _)) => self.gathered_env(a, ctx),
+            Some((
+                Rows::Matrix {
+                    delims: None,
+                    starred: false,
+                },
+                _,
+            )) => self.small_matrix_env(a, ctx),
+            // any other (`math`, `subequations`, `smallmatrix*`): a plain matrix
             _ => matrix("*{10}{c}", &stretch, None),
         }
     }

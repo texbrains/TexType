@@ -11,5 +11,6 @@ pub const COMMANDS: &[Command] = &[read(
     Style {
         plain: "\\mathbb{#}",
         starred: None,
+        bbm: true,
     },
 )];

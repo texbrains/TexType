@@ -2,6 +2,9 @@
 //! alignment pieces. Ported from ui/kernel/src/layout/adapter-tables.ts.
 
 use crate::arith::{decimal_to_scaled, nx_plus_y, xn_over_d};
+use crate::commands::kinds::Family;
+pub use crate::commands::kinds::{fills, ArrowFill, ExtArrow, FillPiece, LabelSpace};
+use crate::commands::Structure;
 use crate::parse::{AtomId, AtomType, ParseMode, Tree};
 
 /// Families as LaTeX allocates them with the Computer Modern preamble; a profile's own come from its data.
@@ -76,21 +79,21 @@ impl Roles {
         }
     }
 
-    /// The family a math alphabet command sets (\mathgroup), NONE when the profile has no such role.
-    pub fn alphabet(&self, cmd: &str) -> Option<i64> {
-        Some(match cmd {
-            "\\mathrm" => self.rm,
-            "\\mathnormal" => self.mi,
-            "\\mathcal" => self.cal,
-            "\\mathbb" => self.bb,
-            "\\mathscr" => self.scr,
-            "\\mathbf" => self.bf,
-            "\\mathsf" => self.sf,
-            "\\mathtt" => self.tt,
-            "\\mathit" => self.it,
-            "\\mathfrak" => self.frak,
-            _ => return None,
-        })
+    /// The family a math alphabet sets (\mathgroup), NONE when the profile has no such role.
+    pub fn family(&self, family: Family) -> i64 {
+        match family {
+            Family::Rm => self.rm,
+            Family::Mi => self.mi,
+            Family::Cal => self.cal,
+            Family::Bb => self.bb,
+            Family::Scr => self.scr,
+            Family::Bf => self.bf,
+            Family::Sf => self.sf,
+            Family::Tt => self.tt,
+            Family::It => self.it,
+            Family::Frak => self.frak,
+            Family::Bm => self.bm,
+        }
     }
 }
 
@@ -165,183 +168,20 @@ pub fn left_fence(r: &str) -> Option<&'static str> {
         .map(|(a, _)| *a)
 }
 
-/// A piece of an amsmath arrow fill: a command, or a braced group of commands.
-#[derive(Clone, Copy)]
-pub enum FillPiece {
-    One(&'static str),
-    Group(&'static [&'static str]),
-}
-
-/// amsmath arrow fills: [left piece, repeated piece, right piece].
-pub type ArrowFill = [FillPiece; 3];
-
-use FillPiece::{Group, One};
-
-const fn fill(a: &'static str, b: &'static str, c: &'static str) -> ArrowFill {
-    [One(a), One(b), One(c)]
-}
-
-pub const FILL_RIGHT: ArrowFill = fill("\\relbar", "\\relbar", "\\rightarrow");
-pub const FILL_LEFT: ArrowFill = fill("\\leftarrow", "\\relbar", "\\relbar");
-pub const FILL_LEFTRIGHT: ArrowFill = fill("\\leftarrow", "\\relbar", "\\rightarrow");
-const FILL_RIGHT2: ArrowFill = fill("\\Relbar", "\\Relbar", "\\Rightarrow");
-const FILL_LEFT2: ArrowFill = fill("\\Leftarrow", "\\Relbar", "\\Relbar");
-const FILL_LEFTRIGHT2: ArrowFill = fill("\\Leftarrow", "\\Relbar", "\\Rightarrow");
-const FILL_RHU: ArrowFill = fill("\\relbar", "\\relbar", "\\rightharpoonup");
-const FILL_RHD: ArrowFill = fill("\\relbar", "\\relbar", "\\rightharpoondown");
-const FILL_LHU: ArrowFill = fill("\\leftharpoonup", "\\relbar", "\\relbar");
-const FILL_LHD: ArrowFill = fill("\\leftharpoondown", "\\relbar", "\\relbar");
-const FILL_LONGRIGHT: ArrowFill = fill("\\relbar", "\\relbar", "\\longrightarrow");
-const FILL_LONGLEFT: ArrowFill = fill("\\longleftarrow", "\\relbar", "\\relbar");
-const FILL_HOOKLEFT: ArrowFill = [
-    One("\\leftarrow"),
-    One("\\relbar"),
-    Group(&["\\relbar", "\\joinrel", "\\rhook"]),
-];
-const FILL_HOOKRIGHT: ArrowFill = [
-    Group(&["\\lhook", "\\joinrel", "\\relbar"]),
-    One("\\relbar"),
-    One("\\rightarrow"),
-];
-const FILL_MAPSTO: ArrowFill = [
-    Group(&["\\mapstochar", "\\relbar"]),
-    One("\\relbar"),
-    One("\\rightarrow"),
-];
-const FILL_EQUAL: ArrowFill = fill("\\Relbar", "\\Relbar", "\\Relbar");
-const FILL_LONGLEFTRIGHT2: ArrowFill = fill("\\Longleftarrow", "\\Relbar", "\\Longrightarrow");
-const FILL_LONGLEFTRIGHT: ArrowFill = fill("\\longleftarrow", "\\relbar", "\\longrightarrow");
-const FILL_LONGLEFT2: ArrowFill = fill("\\Longleftarrow", "\\Relbar", "\\Relbar");
-const FILL_LONGRIGHT2: ArrowFill = fill("\\Relbar", "\\Relbar", "\\Longrightarrow");
-const FILL_TWOHEADRIGHT: ArrowFill = fill("\\relbar", "\\relbar", "\\twoheadrightarrow");
-const FILL_TWOHEADLEFT: ArrowFill = fill("\\twoheadleftarrow", "\\relbar", "\\relbar");
-
-/// amsmath \overrightarrow etc.: the fill and whether it is under the content.
-pub fn over_arrow(cmd: &str) -> Option<(ArrowFill, bool)> {
-    Some(match cmd {
-        "\\overrightarrow" => (FILL_RIGHT, false),
-        "\\overleftarrow" => (FILL_LEFT, false),
-        "\\overleftrightarrow" => (FILL_LEFTRIGHT, false),
-        "\\underrightarrow" => (FILL_RIGHT, true),
-        "\\underleftarrow" => (FILL_LEFT, true),
-        "\\underleftrightarrow" => (FILL_LEFTRIGHT, true),
-        _ => return None,
-    })
-}
-
-/// Where mathtools passes the labels a control space: before, after or on both sides of them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LabelSpace {
-    None,
-    Pre,
-    Post,
-    Both,
-}
-
-/// \ext@arrow #1#2#3#4 (script kerns, measuring kerns) and the fill.
-#[derive(Clone, Copy)]
-pub struct ExtArrow {
-    pub k: [i64; 4],
-    pub fill: ArrowFill,
-    pub space: LabelSpace,
-}
-
-const fn ext(k: [i64; 4], fill: ArrowFill) -> ExtArrow {
-    ExtArrow {
-        k,
-        fill,
-        space: LabelSpace::None,
-    }
-}
-
-pub fn ext_arrow(cmd: &str) -> Option<ExtArrow> {
-    Some(match cmd {
-        "\\xrightarrow" => ext([0, 3, 5, 9], FILL_RIGHT),
-        "\\xleftarrow" => ext([3, 0, 9, 5], FILL_LEFT),
-        "\\xleftrightarrow" => ext([3, 0, 9, 5], FILL_LEFTRIGHT),
-        "\\xRightarrow" => ExtArrow {
-            space: LabelSpace::Post,
-            ..ext([0, 0, 5, 5], FILL_RIGHT2)
-        },
-        "\\xLeftarrow" => ExtArrow {
-            space: LabelSpace::Pre,
-            ..ext([0, 0, 5, 5], FILL_LEFT2)
-        },
-        "\\xLeftrightarrow" => ExtArrow {
-            space: LabelSpace::Both,
-            ..ext([0, 0, 5, 5], FILL_LEFTRIGHT2)
-        },
-        "\\xrightharpoondown" => ext([0, 3, 5, 9], FILL_RHD),
-        "\\xrightharpoonup" => ext([0, 3, 5, 9], FILL_RHU),
-        "\\xleftharpoondown" => ext([3, 0, 9, 5], FILL_LHD),
-        "\\xleftharpoonup" => ext([3, 0, 9, 5], FILL_LHU),
-        "\\xlongrightarrow" => ext([0, 3, 5, 9], FILL_LONGRIGHT),
-        "\\xlongleftarrow" => ext([3, 0, 9, 5], FILL_LONGLEFT),
-        "\\xhookleftarrow" => ext([3, 0, 9, 5], FILL_HOOKLEFT),
-        "\\xhookrightarrow" => ext([3, 0, 9, 5], FILL_HOOKRIGHT),
-        "\\xmapsto" => ext([0, 3, 9, 5], FILL_MAPSTO),
-        "\\xlongequal" => ext([0, 0, 9, 9], FILL_EQUAL),
-        "\\xLongleftrightarrow" => ext([0, 0, 9, 9], FILL_LONGLEFTRIGHT2),
-        "\\xlongleftrightarrow" => ext([0, 0, 9, 9], FILL_LONGLEFTRIGHT),
-        "\\xLongleftarrow" => ext([0, 0, 9, 9], FILL_LONGLEFT2),
-        "\\xLongrightarrow" => ext([0, 0, 9, 9], FILL_LONGRIGHT2),
-        "\\xtwoheadrightarrow" => ext([0, 5, 40, 0], FILL_TWOHEADRIGHT),
-        "\\xtwoheadleftarrow" => ext([5, 0, 0, 40], FILL_TWOHEADLEFT),
-        _ => return None,
-    })
-}
-
-/// mathtools' harpoon pairs: the upper and the lower \ext@arrow.
-pub fn ext_harpoons(cmd: &str) -> Option<[ExtArrow; 2]> {
-    let pair = |a: &str, b: &str| Some([ext_arrow(a)?, ext_arrow(b)?]);
-    match cmd {
-        "\\xrightleftharpoons" => pair("\\xrightharpoonup", "\\xleftharpoondown"),
-        "\\xleftrightharpoons" => pair("\\xleftharpoonup", "\\xrightharpoondown"),
-        _ => None,
-    }
-}
-
-/// amsmath's dots commands: what each one is before it looks at the next token.
-pub fn smart_dots(cmd: &str) -> Option<&'static str> {
-    Some(match cmd {
-        "\\dots" => "dots",
-        "\\dotsc" => "dotsc",
-        "\\dotso" => "dotso",
-        "\\cdots" | "\\dotsb" | "\\dotsm" => "cdots",
-        "\\dotsi" => "dotsi",
-        _ => return None,
-    })
-}
-
-/// amsmath \rightdelim@
-pub const RIGHT_DELIM_TOKENS: &[&str] = &[
-    ")",
-    "]",
-    "\\rbrack",
-    "\\}",
-    "\\rbrace",
-    "\\rangle",
-    "\\rceil",
-    "\\rfloor",
-    "\\rgroup",
-    "\\rmoustache",
-    "\\right",
-    "\\bigr",
-    "\\biggr",
-    "\\Bigr",
-    "\\Biggr",
-];
-
 /// amsmath's \tag / \tag* atom.
 pub fn is_tag_atom(tree: &Tree, a: AtomId) -> bool {
-    let c = &tree.atom(a).command;
-    c == "\\tag" || c == "\\tag*"
+    matches!(
+        super::kind_of_name(&tree.atom(a).command),
+        Some(Structure::Tag { .. })
+    )
 }
 
 /// amsmath's \intertext, mathtools' \shortintertext.
 pub fn is_intertext_atom(tree: &Tree, a: AtomId) -> bool {
-    let c = &tree.atom(a).command;
-    c == "\\intertext" || c == "\\shortintertext"
+    matches!(
+        super::kind_of_name(&tree.atom(a).command),
+        Some(Structure::Intertext { .. })
+    )
 }
 
 fn value_of(tree: &Tree, a: AtomId) -> &str {

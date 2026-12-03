@@ -2,12 +2,11 @@
 //! and LaTeX's picture lines. Ported from ui/kernel/src/layout/adapter-text.ts.
 
 use super::align::{glue, glue5, halign, AlignItem, AlignRow, VList, VParams};
-use super::tables::{
-    ext_arrow, ext_harpoons, over_arrow, tex_scale, ArrowFill, Ctx, ExtArrow, FillPiece,
-    LabelSpace, BASE_CTX, PT,
-};
+use super::tables::{tex_scale, ArrowFill, Ctx, ExtArrow, FillPiece, LabelSpace, BASE_CTX, PT};
 use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, MAX_DIMEN};
+use crate::commands::kinds::{ExtArrows, OverPicture, Stack};
+use crate::commands::Structure;
 use crate::noads::{
     box_field, mlist_field, new_noad, Field, MItem, Noad, DISPLAY_STYLE, LIMITS, OP_NOAD, ORD_NOAD,
     REL_NOAD, SCRIPT_STYLE, TEXT_STYLE, VCENTER_NOAD,
@@ -22,12 +21,12 @@ use crate::parse::{AtomId, BranchName};
 
 impl<'a> Adapter<'a> {
     pub fn over_under(&self, a: AtomId, ctx: Ctx) -> Vec<MItem> {
-        let cmd = self.cmd(a);
+        let kind = self.kind_of(a);
         let tag = tg(a);
         let body = self.body(a);
         let above = self.branch(a, BranchName::Above).map(Vec::as_slice);
         let below = self.branch(a, BranchName::Below).map(Vec::as_slice);
-        if cmd == "\\stackrel" {
+        if kind == Some(Structure::Stack(Stack::Class("rel"))) {
             // \stackrel#1#2 = \mathrel{\mathop{#2}\limits^{#1}}
             let mut op = new_noad(OP_NOAD, tag);
             op.subtype = LIMITS;
@@ -37,7 +36,7 @@ impl<'a> Adapter<'a> {
             rel.nucleus = self.simplify(vec![noad_item(op)]);
             return vec![noad_item(rel)];
         }
-        if cmd == "\\overset" || cmd == "\\underset" || cmd == "\\overunderset" {
+        if let Some(Structure::Stack(form @ (Stack::Over | Stack::Under | Stack::Both))) = kind {
             // \binrel@{#2}\binrel@@{\mathop{\kern\z@#2}\limits^{#1}}
             let cls = self.binrel_class(&|| self.list(body, ctx), a);
             let mut op = new_noad(OP_NOAD, tag);
@@ -45,10 +44,10 @@ impl<'a> Adapter<'a> {
             let mut nucleus = vec![MItem::Node(new_kern(0, tag))];
             nucleus.extend(self.list(body, ctx));
             op.nucleus = self.simplify(nucleus);
-            if cmd != "\\underset" && self.non_empty(above) {
+            if form != Stack::Under && self.non_empty(above) {
                 op.sup = self.field(above, ctx);
             }
-            if cmd != "\\overset" && self.non_empty(below) {
+            if form != Stack::Over && self.non_empty(below) {
                 op.sub = self.field(below, ctx);
             }
             if cls == ORD_NOAD {
@@ -58,19 +57,25 @@ impl<'a> Adapter<'a> {
             w.nucleus = self.simplify(vec![noad_item(op)]);
             return vec![noad_item(w)];
         }
-        if cmd == "\\overbrace" || cmd == "\\underbrace" {
-            return vec![noad_item(self.brace(a, ctx, cmd == "\\overbrace"))];
+        match kind {
+            Some(Structure::OverArrow {
+                under,
+                picture: OverPicture::Brace,
+                ..
+            }) => vec![noad_item(self.brace(a, ctx, !under))],
+            Some(Structure::OverArrow {
+                under,
+                picture: OverPicture::Arrow(fill),
+                ..
+            }) => vec![self.over_arrow(a, ctx, fill, under)],
+            Some(Structure::ExtensibleArrow(ExtArrows::One(spec))) => {
+                vec![noad_item(self.ext_arrow(a, ctx, spec, None))]
+            }
+            Some(Structure::ExtensibleArrow(ExtArrows::Pair(upper, lower))) => {
+                vec![noad_item(self.ext_harpoons(a, ctx, [upper, lower]))]
+            }
+            _ => self.fallback(a, ctx),
         }
-        if let Some((fill, under)) = over_arrow(cmd) {
-            return vec![self.over_arrow(a, ctx, fill, under)];
-        }
-        if let Some(spec) = ext_arrow(cmd) {
-            return vec![noad_item(self.ext_arrow(a, ctx, spec, None))];
-        }
-        if let Some(pair) = ext_harpoons(cmd) {
-            return vec![noad_item(self.ext_harpoons(a, ctx, pair))];
-        }
-        self.fallback(a, ctx)
     }
 
     /// \cancel, \bcancel, \xcancel (the kernel's enclose notations); others keep their content.
@@ -462,12 +467,17 @@ impl<'a> Adapter<'a> {
                 tag,
             )
         };
-        let piece = |name: &str| -> Vec<MItem> {
-            if name == "\\Relbar" {
-                // amsmath: \Relbar = \mathrel=
-                return vec![self.math_char(0x303d, BASE_CTX, tag)];
-            }
-            if name == "\\relbar" {
+        let piece = |p: FillPiece| -> Vec<MItem> {
+            let name = match p {
+                FillPiece::One(name) => name,
+                FillPiece::Bar { double: true } => {
+                    // amsmath: \Relbar = \mathrel=
+                    return vec![self.math_char(0x303d, BASE_CTX, tag)];
+                }
+                FillPiece::Bar { double: false } => "",
+                FillPiece::Group(_) => return Vec::new(),
+            };
+            if name.is_empty() {
                 // amsmath: \relbar = \mathrel{\smash-}
                 let smashed = self.palette(a, &|st| {
                     let group = noad_item(self.group_noad(vec![minus()], tag));
@@ -487,11 +497,11 @@ impl<'a> Adapter<'a> {
             self.template(name, tag).unwrap_or_default()
         };
         let fill_piece = |p: FillPiece| match p {
-            FillPiece::One(name) => piece(name),
-            FillPiece::Group(names) => {
-                let list: Vec<MItem> = names.iter().flat_map(|n| piece(n)).collect();
+            FillPiece::Group(pieces) => {
+                let list: Vec<MItem> = pieces.iter().flat_map(|&p| piece(p)).collect();
                 vec![noad_item(self.group_noad(list, tag))]
             }
+            p => piece(p),
         };
         let ts = |mut items: Vec<MItem>| {
             let h = self.typeset(&mut items, TEXT_STYLE, &env);
@@ -505,9 +515,10 @@ impl<'a> Adapter<'a> {
             out.push(on());
             out
         };
-        let FillPiece::One(middle) = kind[1] else {
+        let middle = kind[1];
+        if let FillPiece::Group(_) = middle {
             return Vec::new();
-        };
+        }
         let mut fill_items = vec![style_item(style, tag), self.mu_kern(-2 * PT, tag)];
         fill_items.extend(piece(middle));
         fill_items.push(self.mu_kern(-2 * PT, tag));
@@ -563,7 +574,7 @@ impl<'a> Adapter<'a> {
     /// \phantom of itself (mathtools' harpoon pairs).
     pub fn ext_arrow(&self, a: AtomId, ctx: Ctx, spec: ExtArrow, phantom: Option<bool>) -> Noad {
         let tag = tg(a);
-        let [k1, k2, k3, k4] = spec.k;
+        let [k1, k2, k3, k4] = spec.kerns;
         let below = self.branch(a, BranchName::Below).map(Vec::as_slice);
         let above = self.branch(a, BranchName::Above).map(Vec::as_slice);
         // the label as the macro argument: \phantom{#}, and mathtools' control spaces around it

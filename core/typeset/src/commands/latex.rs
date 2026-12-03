@@ -2,20 +2,23 @@
 //! characters and commands text mode knows, and LaTeX's environments.
 
 use super::kinds::{
-    big_operator, integral, rows, style, AccentFallback,
+    big_operator, fills, integral, rows, style, Alphabet,
     Cell::Multicolumn,
-    Environment,
+    Environment, Family,
     Fraction::{Above, InfixDelims},
     Limits::{self, Adjacent, OverUnder},
+    MathStyle::{Display, Script, ScriptScript},
+    OverPicture,
     Rows::{Array, Eqnarray, Equation, One},
-    Space::{Named, Value},
+    Space::{Muskip, Named, NoBreak, Value},
     Stack::Class,
     Structure::{self, *},
+    TableRule::{Columns, Full},
     FUNCTION_NAME,
 };
 use super::Class::{Bin, Close, Inner, Open, Ord, Punct, Rel, Space};
 use super::{
-    character, environment, structure, symbol, Command,
+    character, environment, recorded, structure, symbol, Command, Delimiter, Draw,
     Mode::{self, Both, Text},
     Package,
 };
@@ -75,7 +78,20 @@ const fn fraction(
 }
 
 const fn infix(bar: bool, delims: Option<(&'static str, &'static str)>) -> Structure {
-    Fraction(super::kinds::Fraction::Infix { bar, delims })
+    Fraction(super::kinds::Fraction::Infix {
+        bar,
+        delims,
+        genfrac: false,
+    })
+}
+
+/// An infix fraction amsmath sets with `\genfrac`.
+const fn genfrac_infix(delims: (&'static str, &'static str)) -> Structure {
+    Fraction(super::kinds::Fraction::Infix {
+        bar: false,
+        delims: Some(delims),
+        genfrac: true,
+    })
 }
 
 const WITH_DELIMS: &str = "m m m:delim m:delim";
@@ -92,8 +108,25 @@ const fn text(set: &'static [(&'static str, &'static str)]) -> Structure {
     style(Some(Mode::Text), set)
 }
 
-const fn math(set: &'static [(&'static str, &'static str)]) -> Structure {
-    style(Some(Mode::Math), set)
+/// A math alphabet of math mode.
+const fn math_alphabet(
+    set: &'static [(&'static str, &'static str)],
+    family: Family,
+    written: &'static [&'static str],
+) -> Structure {
+    Style {
+        mode: Some(Mode::Math),
+        set,
+        alphabet: Some(Alphabet { family, written }),
+    }
+}
+
+/// The space of a named skip of TeX's math skips.
+const MUSKIP: Structure = Structure::Space(Muskip);
+
+/// fontmath.ltx's delimiter of a symbol, from the symbols (`false`) or largesymbols (`true`) family.
+const fn fontmath(small: (bool, u8), large: (bool, u8)) -> Delimiter {
+    Delimiter::Fontmath { small, large }
 }
 
 const IT: &[(&str, &str)] = &[
@@ -112,29 +145,19 @@ const fn phantom(width: bool, height: bool, depth: bool) -> Structure {
     }
 }
 
-const fn over(class: super::Class) -> Structure {
+const fn over(class: super::Class, picture: OverPicture) -> Structure {
     OverArrow {
         under: false,
         class,
+        picture,
     }
 }
 
-const fn under(class: super::Class) -> Structure {
-    OverArrow { under: true, class }
-}
-
-/// The letters the accents of plain.tex know.
-const VOWELS: &[&str] = &["a", "e", "i", "o", "u", "A", "E", "I", "O", "U"];
-
-const fn accent(
-    letters: &'static [&'static str],
-    accented: &'static [&'static str],
-    fallback: AccentFallback,
-) -> Structure {
-    TextAccent {
-        letters,
-        accented,
-        fallback,
+const fn under(class: super::Class, picture: OverPicture) -> Structure {
+    OverArrow {
+        under: true,
+        class,
+        picture,
     }
 }
 
@@ -232,10 +255,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["ell"], Ord, '\u{2113}'),
     s(&["hbar"], Ord, '\u{210f}'),
     s(&["pounds"], Ord, '\u{00a3}'),
-    s(&["rightarrow"], Rel, '\u{2192}'),
-    s(&["to"], Rel, '\u{2192}'),
-    s(&["leftarrow"], Rel, '\u{2190}'),
-    s(&["gets"], Rel, '\u{2190}'),
+    s(&["rightarrow", "to"], Rel, '\u{2192}'),
+    s(&["leftarrow", "gets"], Rel, '\u{2190}'),
     s(&["Rightarrow"], Rel, '\u{21d2}'),
     s(&["Leftarrow"], Rel, '\u{21d0}'),
     s(&["longrightarrow"], Rel, '\u{27f6}'),
@@ -265,32 +286,38 @@ pub const COMMANDS: &[Command] = &[
     s(&["bigtriangleup"], Bin, '\u{25b3}'),
     s(&["bigtriangledown"], Bin, '\u{25bd}'),
     // in text `\{` writes {, so it comes before `\lbrace`
-    s(&["{"], Open, '{').mode(Both),
-    s(&["}"], Close, '}').mode(Both),
+    s(&["{"], Open, '{')
+        .mode(Both)
+        .delimiter(Delimiter::Like("\\lbrace")),
+    s(&["}"], Close, '}')
+        .mode(Both)
+        .right_delim()
+        .delimiter(Delimiter::Like("\\rbrace")),
     s(&["lbrace"], Open, '{').mode(Both),
-    s(&["rbrace"], Close, '}').mode(Both),
+    s(&["rbrace"], Close, '}').mode(Both).right_delim(),
     s(&["langle"], Open, '\u{27e8}'),
-    s(&["rangle"], Close, '\u{27e9}'),
+    s(&["rangle"], Close, '\u{27e9}').right_delim(),
     s(&["lfloor"], Open, '\u{230a}'),
-    s(&["rfloor"], Close, '\u{230b}'),
+    s(&["rfloor"], Close, '\u{230b}').right_delim(),
     s(&["lceil"], Open, '\u{2308}'),
-    s(&["rceil"], Close, '\u{2309}'),
+    s(&["rceil"], Close, '\u{2309}').right_delim(),
     s(&["vert"], Ord, '\u{2223}'),
-    s(&["|"], Ord, '\u{2225}'),
+    // LaTeX's `\|` is `\Vert`
+    s(&["|"], Ord, '\u{2225}').recorded_as("Vert"),
     s(&["Vert"], Ord, '\u{2225}'),
     s(&["lbrack"], Open, '[').mode(Both),
-    s(&["rbrack"], Close, ']').mode(Both),
+    s(&["rbrack"], Close, ']').mode(Both).right_delim(),
     c(&["("], Open, '('),
-    c(&[")"], Close, ')'),
+    c(&[")"], Close, ')').right_delim(),
     c(&["["], Open, '['),
-    c(&["]"], Close, ']'),
+    c(&["]"], Close, ']').right_delim(),
     s(&["lgroup"], Open, '\u{27ee}'),
-    s(&["rgroup"], Close, '\u{27ef}'),
+    s(&["rgroup"], Close, '\u{27ef}').right_delim(),
     s(&["lmoustache"], Open, '\u{23b0}'),
-    s(&["rmoustache"], Close, '\u{23b1}'),
-    s(&["arrowvert"], Ord, '\u{23d0}'),
-    s(&["Arrowvert"], Ord, '\u{2016}'),
-    s(&["bracevert"], Ord, '\u{23aa}'),
+    s(&["rmoustache"], Close, '\u{23b1}').right_delim(),
+    s(&["arrowvert"], Ord, '\u{23d0}').delimiter(fontmath((false, 0x6a), (true, 0x3c))),
+    s(&["Arrowvert"], Ord, '\u{2016}').delimiter(fontmath((false, 0x6b), (true, 0x3d))),
+    s(&["bracevert"], Ord, '\u{23aa}').delimiter(fontmath((true, 0x3e), (true, 0x3e))),
     c(&["+"], Bin, '+'),
     c(&["-"], Bin, '\u{2212}'),
     c(&["\u{2212}"], Bin, '\u{2212}'),
@@ -303,10 +330,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["cap"], Bin, '\u{2229}'),
     s(&["cup"], Bin, '\u{222a}'),
     s(&["setminus"], Bin, '\u{2216}'),
-    s(&["land"], Bin, '\u{2227}'),
-    s(&["wedge"], Bin, '\u{2227}'),
-    s(&["lor"], Bin, '\u{2228}'),
-    s(&["vee"], Bin, '\u{2228}'),
+    s(&["land", "wedge"], Bin, '\u{2227}'),
+    s(&["lor", "vee"], Bin, '\u{2228}'),
     s(&["circ"], Bin, '\u{2218}'),
     s(&["bigcirc"], Bin, '\u{25ef}'),
     s(&["bullet"], Bin, '\u{2219}'),
@@ -377,10 +402,8 @@ pub const COMMANDS: &[Command] = &[
     c(&["="], Rel, '='),
     c(&["<"], Rel, '<'),
     c(&[">"], Rel, '>'),
-    s(&["le"], Rel, '\u{2264}'),
-    s(&["leq"], Rel, '\u{2264}'),
-    s(&["ge"], Rel, '\u{2265}'),
-    s(&["geq"], Rel, '\u{2265}'),
+    s(&["le", "leq"], Rel, '\u{2264}'),
+    s(&["ge", "geq"], Rel, '\u{2265}'),
     s(&["ll"], Rel, '\u{226a}'),
     s(&["gg"], Rel, '\u{226b}'),
     c(&[":"], Rel, ':'),
@@ -408,16 +431,14 @@ pub const COMMANDS: &[Command] = &[
     s(&["dashv"], Rel, '\u{22a3}'),
     s(&["in"], Rel, '\u{2208}'),
     s(&["notin"], Rel, '\u{2209}'),
-    s(&["ni"], Rel, '\u{220b}'),
-    s(&["owns"], Rel, '\u{220b}'),
+    s(&["ni", "owns"], Rel, '\u{220b}'),
     s(&["subset"], Rel, '\u{2282}'),
     s(&["supset"], Rel, '\u{2283}'),
     s(&["subseteq"], Rel, '\u{2286}'),
     s(&["supseteq"], Rel, '\u{2287}'),
     s(&["parallel"], Rel, '\u{2225}'),
     s(&["simeq"], Rel, '\u{2243}'),
-    s(&["lnot"], Rel, '\u{00ac}').ams(),
-    s(&["neg"], Rel, '\u{00ac}').ams(),
+    s(&["lnot", "neg"], Rel, '\u{00ac}').ams(),
     s(&["triangle"], Rel, '\u{25b3}').ams(),
     s(&["wp"], Ord, '\u{2118}'),
     s(&["aleph"], Ord, '\u{2135}'),
@@ -429,7 +450,7 @@ pub const COMMANDS: &[Command] = &[
     s(&["ldotp"], Punct, '.'),
     c(&[","], Punct, ','),
     c(&[";"], Punct, ';'),
-    s(&["cdots"], Inner, '\u{22ef}'),
+    s(&["cdots"], Inner, '\u{22ef}').draw(Draw::Dots(super::kinds::Dots::Centered)),
     s(&["ddots"], Inner, '\u{22f1}'),
     s(&["ldots"], Inner, '\u{2026}').mode(Both),
     s(&["mathellipsis"], Inner, '\u{2026}'),
@@ -479,11 +500,35 @@ pub const COMMANDS: &[Command] = &[
     c(&["\""], Ord, '\u{201d}').mode(Both),
     // environments
     // the older \(...\) and \[...\]
-    e(&["math"], "", rows(One { center: false }).root()),
-    e(&["displaymath"], "", rows(One { center: false }).root()),
+    e(
+        &["math"],
+        "",
+        rows(One {
+            center: false,
+            display: false,
+        })
+        .root(),
+    ),
+    e(
+        &["displaymath"],
+        "",
+        rows(One {
+            center: false,
+            display: true,
+        })
+        .root(),
+    ),
     // a text environment, here with math content too
-    e(&["center"], "", rows(One { center: true }).root()),
-    e(&["equation"], "", rows(Equation)),
+    e(
+        &["center"],
+        "",
+        rows(One {
+            center: true,
+            display: false,
+        })
+        .root(),
+    ),
+    e(&["equation"], "", rows(Equation { display: true })),
     e(&["eqnarray"], "", rows(Eqnarray).root().lines()),
     e(&["eqnarray*"], "", rows(Eqnarray).root().lines()),
     e(&["array"], "m:colspec", rows(Array)),
@@ -555,8 +600,8 @@ pub const COMMANDS: &[Command] = &[
     f(&["over"], "", infix(true, None)).mode(Both),
     f(&["atop"], "", infix(false, None)).mode(Both),
     f(&["choose"], "", infix(false, Some(("(", ")")))).mode(Both),
-    f(&["brace"], "", infix(false, Some(("\\lbrace", "\\rbrace")))).mode(Both),
-    f(&["brack"], "", infix(false, Some(("\\lbrack", "\\rbrack")))).mode(Both),
+    f(&["brace"], "", genfrac_infix(("\\lbrace", "\\rbrace"))).mode(Both),
+    f(&["brack"], "", genfrac_infix(("\\lbrack", "\\rbrack"))).mode(Both),
     f(
         &["overwithdelims"],
         WITH_DELIMS,
@@ -595,10 +640,10 @@ pub const COMMANDS: &[Command] = &[
     f(&["bigg"], "m:delim", sized(Ord, 3)).mode(Both),
     f(&["Bigg"], "m:delim", sized(Ord, 4)).mode(Both),
     // spaces
-    f(&["!"], "", Structure::Space(Named)).mode(Both),
-    f(&[","], "", Structure::Space(Named)).mode(Both),
-    f(&[":"], "", Structure::Space(Named)).mode(Both),
-    f(&[";"], "", Structure::Space(Named)).mode(Both),
+    f(&["!"], "", MUSKIP).mode(Both),
+    f(&[","], "", MUSKIP).mode(Both),
+    f(&[":"], "", MUSKIP).mode(Both),
+    f(&[";"], "", MUSKIP).mode(Both),
     f(&[">"], "", Structure::Space(Named)).mode(Both),
     f(&["enskip"], "", Structure::Space(Named)).mode(Both),
     f(&["enspace"], "", Structure::Space(Named)).mode(Both),
@@ -606,21 +651,36 @@ pub const COMMANDS: &[Command] = &[
     f(&["qquad"], "", Structure::Space(Named)).mode(Both),
     f(&["space"], "", Structure::Space(Named)).mode(Both),
     // \nobreak (\penalty10000): nothing visible
-    f(&["nobreak"], "", Structure::Space(Named)).mode(Both),
+    f(&["nobreak"], "", Structure::Space(NoBreak)).mode(Both),
     // in any units, braced or not; \hspace* is the same without line breaking
-    f(&["hspace"], "m:value", Structure::Space(Value)).mode(Both),
-    f(&["hspace*"], "m:value", Structure::Space(Value)).mode(Both),
-    f(&["kern"], "m:value", Structure::Space(Value)).mode(Both),
-    f(&["mkern"], "m:value", Structure::Space(Value)).mode(Both),
-    f(&["mskip"], "m:value", Structure::Space(Value)).mode(Both),
-    f(&["hskip"], "m:value", Structure::Space(Value)).mode(Both),
+    f(
+        &["hspace"],
+        "m:value",
+        Structure::Space(Value { mu: false }),
+    )
+    .mode(Both),
+    f(
+        &["hspace*"],
+        "m:value",
+        Structure::Space(Value { mu: false }),
+    )
+    .mode(Both),
+    f(&["kern"], "m:value", Structure::Space(Value { mu: false })).mode(Both),
+    f(&["mkern"], "m:value", Structure::Space(Value { mu: true })).mode(Both),
+    f(&["mskip"], "m:value", Structure::Space(Value { mu: true })).mode(Both),
+    f(&["hskip"], "m:value", Structure::Space(Value { mu: false })).mode(Both),
     f(&["not"], "m:math", Negation { equals: false }).mode(Both),
     f(&["ne", "neq"], "", Negation { equals: true }).mode(Both),
     // math styles: \displaystyle and \textstyle keep the size but change the layout
-    f(&["displaystyle"], "m:rest", MathStyle).mode(Both),
-    f(&["textstyle"], "m:rest", MathStyle).mode(Both),
-    f(&["scriptstyle"], "m:rest", MathStyle).mode(Both),
-    f(&["scriptscriptstyle"], "m:rest", MathStyle).mode(Both),
+    f(&["displaystyle"], "m:rest", MathStyle(Display)).mode(Both),
+    f(
+        &["textstyle"],
+        "m:rest",
+        MathStyle(super::kinds::MathStyle::Text),
+    )
+    .mode(Both),
+    f(&["scriptstyle"], "m:rest", MathStyle(Script)).mode(Both),
+    f(&["scriptscriptstyle"], "m:rest", MathStyle(ScriptScript)).mode(Both),
     f(&["mathchoice"], "m:math m:math m:math m:math", MathChoice).mode(Both),
     // the sizes are absolute: \Large\Large x is not twice as large; allowed in math and text mode
     f(&["tiny"], "", Size(1)).mode(Both),
@@ -703,57 +763,110 @@ pub const COMMANDS: &[Command] = &[
     f(
         &["mathbf"],
         "m:math*",
-        math(&[("variant", "normal"), ("variantStyle", "bold")]),
+        math_alphabet(
+            &[("variant", "normal"), ("variantStyle", "bold")],
+            Family::Bf,
+            &[],
+        ),
     )
     .mode(Both),
     f(
         &["mathit"],
         "m:math*",
-        math(&[("variant", "main"), ("variantStyle", "italic")]),
+        math_alphabet(
+            &[("variant", "main"), ("variantStyle", "italic")],
+            Family::It,
+            &["ams-italic", "main-italic"],
+        ),
     )
     .mode(Both),
     f(
         &["mathnormal"],
         "m:math*",
-        math(&[("variant", "normal"), ("variantStyle", "italic")]),
+        math_alphabet(
+            &[("variant", "normal"), ("variantStyle", "italic")],
+            Family::Mi,
+            &["normal-italic"],
+        ),
     )
     .mode(Both),
     f(
         &["mathrm"],
         "m:math*",
-        math(&[("variant", "normal"), ("variantStyle", "up")]),
+        math_alphabet(
+            &[("variant", "normal"), ("variantStyle", "up")],
+            Family::Rm,
+            &["normal-up", "ams-up", "main-up"],
+        ),
     )
     .mode(Both),
     f(
         &["mathsf"],
         "m:math*",
-        math(&[("variant", "sans-serif"), ("variantStyle", "up")]),
+        math_alphabet(
+            &[("variant", "sans-serif"), ("variantStyle", "up")],
+            Family::Sf,
+            &["sans-serif", "sans-serif-uo"],
+        ),
     )
     .mode(Both),
     f(
         &["mathtt"],
         "m:math*",
-        math(&[("variant", "monospace"), ("variantStyle", "up")]),
+        math_alphabet(
+            &[("variant", "monospace"), ("variantStyle", "up")],
+            Family::Tt,
+            &["monospace", "monospace-uo"],
+        ),
     )
     .mode(Both),
     // \mathcal is upright in LaTeX (it does nothing in text mode); \bm makes it bold
     f(
         &["mathcal"],
         "m:math*",
-        style(None, &[("variant", "calligraphic"), ("variantStyle", "up")]),
+        super::kinds::alphabet(
+            None,
+            &[("variant", "calligraphic"), ("variantStyle", "up")],
+            Family::Cal,
+            &["calligraphic", "calligraphic-uo"],
+        ),
     )
     .mode(Both),
     f(&["em"], "m:rest", Emphasis { switch: true }).mode(Both),
     f(&["emph"], "m", Emphasis { switch: false }).mode(Both),
     f(&["ensuremath"], "m:math", Wrapped { math: true }).mode(Both),
     // boxes: \mbox is a rough synonym of \text, the font of the running text
-    f(&["mbox"], "m:text", TextBox { options: false }),
-    f(&["fbox"], "m:text", TextBox { options: false }),
-    f(&["hbox"], "m:text", TextBox { options: false }),
+    f(
+        &["mbox"],
+        "m:text",
+        TextBox {
+            options: false,
+            frame: false,
+        },
+    ),
+    f(
+        &["fbox"],
+        "m:text",
+        TextBox {
+            options: false,
+            frame: true,
+        },
+    ),
+    f(
+        &["hbox"],
+        "m:text",
+        TextBox {
+            options: false,
+            frame: false,
+        },
+    ),
     f(
         &["framebox"],
         "o:value o:string m:text",
-        TextBox { options: true },
+        TextBox {
+            options: true,
+            frame: true,
+        },
     ),
     f(&["raisebox"], "m:value m:text", Raise { lower: false }).mode(Both),
     f(&["raise"], "m:value m", Raise { lower: false }).mode(Both),
@@ -765,6 +878,7 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "right",
             verbatim: false,
+            math: false,
         },
     )
     .mode(Both),
@@ -774,6 +888,7 @@ pub const COMMANDS: &[Command] = &[
         Lap {
             align: "left",
             verbatim: false,
+            math: false,
         },
     )
     .mode(Both),
@@ -785,13 +900,23 @@ pub const COMMANDS: &[Command] = &[
     f(&["char"], "m:value", CharCode).mode(Both),
     f(&["the"], "m:value", Register).mode(Both),
     // over and under the body
-    f(&["overline"], "m", Line).mode(Both),
-    f(&["underline"], "m", Line).mode(Both),
+    f(&["overline"], "m", Line { under: false }).mode(Both),
+    f(&["underline"], "m", Line { under: true }).mode(Both),
     f(&["stackrel"], "o m m", Stack(Class("rel"))).mode(Both),
-    f(&["overrightarrow"], "m", over(Rel)).mode(Both),
-    f(&["overleftarrow"], "m", over(Rel)).mode(Both),
-    f(&["overbrace"], "m", over(Ord)).mode(Both),
-    f(&["underbrace"], "m", under(Ord)).mode(Both),
+    f(
+        &["overrightarrow"],
+        "m",
+        over(Rel, OverPicture::Arrow(fills::RIGHT)),
+    )
+    .mode(Both),
+    f(
+        &["overleftarrow"],
+        "m",
+        over(Rel, OverPicture::Arrow(fills::LEFT)),
+    )
+    .mode(Both),
+    f(&["overbrace"], "m", over(Ord, OverPicture::Brace)).mode(Both),
+    f(&["underbrace"], "m", under(Ord, OverPicture::Brace)).mode(Both),
     // accents
     f(&["acute"], "m", Accent { char: '\u{02ca}' }).mode(Both),
     f(&["grave"], "m", Accent { char: '\u{02cb}' }).mode(Both),
@@ -806,112 +931,6 @@ pub const COMMANDS: &[Command] = &[
     f(&["vec"], "m", Accent { char: '\u{20d7}' }).mode(Both),
     f(&["widehat"], "m", WideAccent).mode(Both),
     f(&["widetilde"], "m", WideAccent).mode(Both),
-    // the text accents of plain.tex
-    f(
-        &["^"],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{e2}", "\u{ea}", "\u{ee}", "\u{f4}", "\u{fb}", "\u{c2}", "\u{ca}", "\u{ce}",
-                "\u{d4}", "\u{db}",
-            ],
-            AccentFallback::Text("^"),
-        ),
-    )
-    .mode(Both),
-    f(
-        &["`"],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{e0}", "\u{e8}", "\u{ec}", "\u{f2}", "\u{f9}", "\u{c0}", "\u{c8}", "\u{cc}",
-                "\u{d2}", "\u{d9}",
-            ],
-            AccentFallback::Text("`"),
-        ),
-    )
-    .mode(Both),
-    f(
-        &["'"],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{e1}", "\u{e9}", "\u{ed}", "\u{f3}", "\u{fa}", "\u{c1}", "\u{c9}", "\u{cd}",
-                "\u{d3}", "\u{da}",
-            ],
-            AccentFallback::Text("'"),
-        ),
-    )
-    .mode(Both),
-    // (the original has \"I give \"E's letter)
-    f(
-        &["\""],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{e4}", "\u{eb}", "\u{ef}", "\u{f6}", "\u{fc}", "\u{c4}", "\u{cb}", "\u{cb}",
-                "\u{d6}", "\u{dc}",
-            ],
-            AccentFallback::Before("\""),
-        ),
-    )
-    .mode(Both),
-    // a single dot above; i, u and U take a combining dot before the letter
-    f(
-        &["."],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{227}",
-                "\u{117}",
-                "\u{307}\u{69}",
-                "\u{22f}",
-                "\u{307}\u{75}",
-                "\u{226}",
-                "\u{116}",
-                "\u{130}",
-                "\u{22e}",
-                "\u{307}\u{55}",
-            ],
-            AccentFallback::Before("."),
-        ),
-    )
-    .mode(Both),
-    // a macron
-    f(
-        &["="],
-        "m:string",
-        accent(
-            VOWELS,
-            &[
-                "\u{101}", "\u{113}", "\u{12b}", "\u{14d}", "\u{16b}", "\u{100}", "\u{112}",
-                "\u{12a}", "\u{14c}", "\u{16a}",
-            ],
-            AccentFallback::Before("="),
-        ),
-    )
-    .mode(Both),
-    f(
-        &["~"],
-        "m:string",
-        accent(
-            &["n", "N", "a", "o", "A", "O"],
-            &["\u{f1}", "\u{d1}", "\u{e3}", "\u{f5}", "\u{c3}", "\u{d5}"],
-            AccentFallback::Text("\u{b4}"),
-        ),
-    )
-    .mode(Both),
-    f(
-        &["c"],
-        "m:string",
-        accent(&["c", "C"], &["\u{e7}", "\u{c7}"], AccentFallback::Text("")),
-    )
-    .mode(Both),
     // plain TeX's \displaylines: its content as the rows of one column
     f(&["displaylines"], "", DisplayLines).mode(Both),
     f(&["label"], "m:string", Label),
@@ -933,8 +952,8 @@ pub const COMMANDS: &[Command] = &[
         .expand()
         .capture(),
     // read by the parser: table rules and cells, settings kept as written
-    f(&["hline"], "", TableRule),
-    f(&["cline"], "m", TableRule),
+    f(&["hline"], "", TableRule(Full { dashed: false })),
+    f(&["cline"], "m", TableRule(Columns { dashed: false })),
     f(&["multicolumn"], "m m", Cell(Multicolumn)),
     f(
         &["setlength"],
@@ -953,4 +972,26 @@ pub const COMMANDS: &[Command] = &[
     f(&["newcommand"], "m m", MacroDefinition { lengths: &[] }),
     f(&["renewcommand"], "m m", MacroDefinition { lengths: &[] }),
     f(&["providecommand"], "m m", MacroDefinition { lengths: &[] }),
+    // drawn only from the recorded data (fontmath.ltx's pieces and symbols, latex.ltx's \mathsterling ...)
+    r(&["relbar"]),
+    r(&["Relbar"]),
+    r(&["joinrel"]),
+    r(&["lhook"]),
+    r(&["rhook"]),
+    r(&["mapstochar"]),
+    r(&["braceld"]),
+    r(&["bracelu"]),
+    r(&["bracerd"]),
+    r(&["braceru"]),
+    r(&["ointop"]),
+    r(&["sqrtsign"]),
+    r(&["mathdollar"]),
+    r(&["mathparagraph"]),
+    r(&["mathsection"]),
+    r(&["mathsterling"]),
+    r(&["mathunderscore"]),
 ];
+
+const fn r(names: &'static [&'static str]) -> Command {
+    recorded(Package::Latex, names)
+}

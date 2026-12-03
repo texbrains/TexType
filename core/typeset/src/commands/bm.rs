@@ -8,4 +8,4 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
     structure(Package::Bm, names, args, s)
 }
 
-pub const COMMANDS: &[Command] = &[f(&["bm"], "m:math*", Bold).mode(Both)];
+pub const COMMANDS: &[Command] = &[f(&["bm"], "m:math*", Bold { written: true }).mode(Both)];

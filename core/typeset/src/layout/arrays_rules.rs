@@ -5,6 +5,8 @@ use super::align::{glue, glue5};
 use super::tables::{spec_tokens, tex_scale, ArrayColumn, ArrayPiece, Ctx, BASE_CTX, PT};
 use super::{glue_item, style_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, scan_dimen, Units};
+use crate::commands::kinds::MathStyle;
+use crate::commands::Structure;
 use crate::noads::{MItem, DISPLAY_STYLE, SCRIPT_SCRIPT_STYLE, SCRIPT_STYLE, TEXT_STYLE};
 use crate::nodes::{
     new_null_box, BoxNode, GlueNode, Leader, Node, RuleNode, FIL, FILL, NORMAL, X_LEADERS,
@@ -307,11 +309,13 @@ impl<'a> Adapter<'a> {
         static RE: OnceLock<Regex> = OnceLock::new();
         re(&RE, r"\\[a-zA-Z]+")
             .find_iter(decl)
-            .filter_map(|m| match m.as_str() {
-                "\\displaystyle" => Some(DISPLAY_STYLE),
-                "\\textstyle" => Some(TEXT_STYLE),
-                "\\scriptstyle" => Some(SCRIPT_STYLE),
-                "\\scriptscriptstyle" => Some(SCRIPT_SCRIPT_STYLE),
+            .filter_map(|m| match super::kind_of_name(m.as_str()) {
+                Some(Structure::MathStyle(style)) => Some(match style {
+                    MathStyle::Display => DISPLAY_STYLE,
+                    MathStyle::Text => TEXT_STYLE,
+                    MathStyle::Script => SCRIPT_STYLE,
+                    MathStyle::ScriptScript => SCRIPT_SCRIPT_STYLE,
+                }),
                 _ => None,
             })
             .map(|s| style_item(s, tg(a)))

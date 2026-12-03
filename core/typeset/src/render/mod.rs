@@ -241,9 +241,7 @@ fn with_layout<R>(
         let at = tree.atom(a);
         let name = match at.type_ {
             Some(AtomType::Latex) => at.value.clone().unwrap_or_default(),
-            Some(AtomType::Error)
-                if at.command.is_empty() || !adapter.knows_command(&at.command) =>
-            {
+            Some(AtomType::Error) if !adapter.recorded(&at.command) => {
                 if at.command.is_empty() {
                     at.value.clone().unwrap_or_default()
                 } else {
