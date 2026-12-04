@@ -10,9 +10,20 @@ const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> 
 
 pub const COMMANDS: &[Command] = &[
     // \textcolor does not set text mode
-    f(&["color"], "m:value", Color { argument: false }).mode(Both),
-    f(&["textcolor"], "m:value m:auto*", Color { argument: true }).mode(Both),
+    // each with xcolor's colour model first (`[rgb]{1,0,0}`)
+    f(&["color"], "o:string m:string", Color { argument: false }).mode(Both),
+    f(
+        &["textcolor"],
+        "o:string m:string m:auto*",
+        Color { argument: true },
+    )
+    .mode(Both),
     // the background as a style, so that the background menu edits it
-    f(&["colorbox"], "m:value m:text*", ColorBox).mode(Both),
-    f(&["fcolorbox"], "m:value m:value m:text", FrameColorBox).mode(Both),
+    f(&["colorbox"], "o:string m:string m:text*", ColorBox).mode(Both),
+    f(
+        &["fcolorbox"],
+        "o:string m:string m:string m:text",
+        FrameColorBox,
+    )
+    .mode(Both),
 ];

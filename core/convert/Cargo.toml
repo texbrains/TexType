@@ -24,3 +24,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 
 [dev-dependencies]
 serde_json = "1"
+# tests/mathml.rs: LaTeX -> MathML (typeset) -> Word and MathType equations against the frozen results
+typeset = { path = "../typeset" }

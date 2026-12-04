@@ -148,9 +148,9 @@ fn each_atom(tree: &Tree, roots: &[AtomId], visit: &mut dyn FnMut(AtomId)) {
 
 /// What the layout gives the drawing: the formula's atoms, the adapter that laid them out, the packed box and
 /// its shipped glyphs and rules.
-struct Laid<'a> {
-    tree: &'a Tree,
-    adapter: &'a Adapter<'a>,
+pub(crate) struct Laid<'a> {
+    pub tree: &'a Tree,
+    pub adapter: &'a Adapter<'a>,
     b: &'a crate::nodes::BoxNode,
     ship: &'a crate::shipout::ShipResult<'a>,
 }
@@ -186,7 +186,7 @@ pub fn render_engine_svg(latex: &str, opts: &EngineSvgOptions) -> Result<SvgForm
 }
 
 /// Lay out `latex` and hand the result to `then`; the layout's errors come first.
-fn with_layout<R>(
+pub(crate) fn with_layout<R>(
     latex: &str,
     opts: &EngineSvgOptions,
     then: impl FnOnce(&Laid) -> Result<R, String>,

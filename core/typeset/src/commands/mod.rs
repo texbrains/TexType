@@ -11,6 +11,7 @@
 
 pub mod args;
 pub mod kinds;
+mod mathml;
 
 mod amsmath;
 mod amssymb;
@@ -43,6 +44,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 pub use kinds::{Environment, Reading, Rows, Structure};
+pub use mathml::{mi, mo, mtext, named_operator, MathMl, Token};
 
 use kinds::Dots;
 
@@ -273,10 +275,6 @@ pub enum Latex {
     /// names[0]
     Canonical,
 }
-
-/// LaTeX -> MathML of an entry (phase 2).
-#[derive(Clone, Copy, Debug)]
-pub enum MathMl {}
 
 /// Word's own form of an entry (phase 3).
 #[derive(Clone, Copy, Debug)]
@@ -748,6 +746,12 @@ impl Command {
             d.inline = true;
             d.expand = true;
         }
+        self
+    }
+
+    /// The same entry with a MathML of its own (`MathMl`).
+    pub const fn mathml(mut self, mathml: MathMl) -> Command {
+        self.mathml = Some(mathml);
         self
     }
 

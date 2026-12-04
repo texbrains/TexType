@@ -464,6 +464,7 @@ dependencies = [
  "resvg",
  "serde_json",
  "skrifa",
+ "typeset",
  "unicode-segmentation",
  "uuid",
  "windows-sys 0.61.2",

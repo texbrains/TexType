@@ -5,7 +5,7 @@ use super::kinds::{
     Rows::{Equation, Gather, Matrix, Multline, Split, Subarray},
 };
 use super::Class::{Bin, Close, Open, Rel};
-use super::{environment, recorded, symbol, Command, Package};
+use super::{environment, mo, mtext, named_operator, recorded, symbol, Command, MathMl, Package};
 
 use super::kinds::{
     ext_arrow, fills, integral, Dots,
@@ -248,10 +248,12 @@ pub const COMMANDS: &[Command] = &[
         .capture(),
     d(&["injlim"], "", "\\operatorname*{inj\\,lim}")
         .expand()
-        .capture(),
+        .capture()
+        .mathml(named_operator("inj\u{2006}lim")),
     d(&["projlim"], "", "\\operatorname*{proj\\,lim}")
         .expand()
-        .capture(),
+        .capture()
+        .mathml(named_operator("proj\u{2006}lim")),
     d(&["varlimsup"], "", "\\operatorname*{\\overline{lim}}")
         .expand()
         .capture(),
@@ -293,10 +295,12 @@ pub const COMMANDS: &[Command] = &[
             parens: false,
             word: true,
         }),
-    d(&["bmod"], "", "\\;\\mathbin{\\operatorname{mod }}").capture(),
+    d(&["bmod"], "", "\\;\\mathbin{\\operatorname{mod }}")
+        .capture()
+        .mathml(mo("mod")),
     // read by the parser: a cell of dots across columns
     f(&["hdotsfor"], "o m", Cell(super::kinds::Cell::Hdotsfor)),
     // drawn only from the recorded data
-    recorded(Package::Amsmath, &["AmS"]),
-    recorded(Package::Amsmath, &["idotsint"]),
+    recorded(Package::Amsmath, &["AmS"]).mathml(mtext("AmS")),
+    recorded(Package::Amsmath, &["idotsint"]).mathml(MathMl::As("\\int\\!\\cdots\\!\\int")),
 ];

@@ -6,7 +6,8 @@
 //! - math lists in the JSON form of TeX's \showlists (mlist_json), for LaTeX templates and the comparison with LaTeX;
 //! - the command table, one entry per command (commands; so far the symbols and environments);
 //! - the formula's atoms -> noads with LaTeX's semantics (layout), and the whole picture path LaTeX -> SVG
-//!   (render::render_engine_svg), with the engine's data built in (render::data).
+//!   (render::render_engine_svg), with the engine's data built in (render::data);
+//! - the same atoms as MathML for Word and MathType equations (mathml::latex_to_mathml).
 //!
 //! In and out: a math list -> boxes -> placed glyphs and rules.
 //!
@@ -17,6 +18,7 @@ pub mod commands;
 pub mod latex;
 pub mod layout;
 pub mod math_subroutines;
+pub mod mathml;
 pub mod mhchem;
 pub mod mlist;
 pub mod mlist_json;

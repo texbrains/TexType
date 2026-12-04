@@ -87,18 +87,16 @@ pub(super) fn frame_color_box() -> Function {
         .create_atom(|p, o| {
             let value = |i: usize, default: &str| {
                 Some(
-                    o.arg(i)
-                        .and_then(Argument::as_value)
-                        .cloned()
+                    super::styles::color_arg(&o.args, i)
                         .unwrap_or_else(|| LatexValue::string(default)),
                 )
             };
             let d = BoxData {
-                framecolor: value(0, "blue"),
-                backgroundcolor: value(1, "yellow"),
+                framecolor: value(1, "blue"),
+                backgroundcolor: value(2, "yellow"),
                 ..Default::default()
             };
-            let body = arg(&o, 2);
+            let body = arg(&o, 3);
             boxed(p, &o, body, d)
         })
         .serialize(|tree, id, options| {

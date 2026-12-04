@@ -18,7 +18,8 @@ use super::kinds::{
 };
 use super::Class::{Bin, Close, Inner, Open, Ord, Punct, Rel, Space};
 use super::{
-    character, environment, recorded, structure, symbol, Command, Delimiter, Draw,
+    character, environment, mi, mo, named_operator, recorded, structure, symbol, Command,
+    Delimiter, Draw, MathMl,
     Mode::{self, Both, Text},
     Package,
 };
@@ -919,10 +920,12 @@ pub const COMMANDS: &[Command] = &[
     d(&["mathstrut"], "", "\\vphantom{(}").expand().capture(),
     d(&["liminf"], "", "\\operatorname*{lim\\,inf}")
         .expand()
-        .capture(),
+        .capture()
+        .mathml(named_operator("lim\u{2006}inf")),
     d(&["limsup"], "", "\\operatorname*{lim\\,sup}")
         .expand()
-        .capture(),
+        .capture()
+        .mathml(named_operator("lim\u{2006}sup")),
     // read by the parser: table rules and cells, settings kept as written
     f(&["hline"], "", TableRule(Full { dashed: false })),
     f(&["cline"], "m", TableRule(Columns { dashed: false })),
@@ -945,25 +948,26 @@ pub const COMMANDS: &[Command] = &[
     f(&["renewcommand"], "m m", MacroDefinition { lengths: &[] }),
     f(&["providecommand"], "m m", MacroDefinition { lengths: &[] }),
     // drawn only from the recorded data (fontmath.ltx's pieces and symbols, latex.ltx's \mathsterling ...)
-    r(&["relbar"]),
-    r(&["Relbar"]),
-    r(&["joinrel"]),
-    r(&["lhook"]),
-    r(&["rhook"]),
-    r(&["mapstochar"]),
-    r(&["braceld"]),
-    r(&["bracelu"]),
-    r(&["bracerd"]),
-    r(&["braceru"]),
-    r(&["ointop"]),
-    r(&["sqrtsign"]),
-    r(&["mathdollar"]),
-    r(&["mathparagraph"]),
-    r(&["mathsection"]),
-    r(&["mathsterling"]),
-    r(&["mathunderscore"]),
+    r(&["relbar"], mo("−")),
+    r(&["Relbar"], mo("=")),
+    r(&["joinrel"], MathMl::As("\\mkern-3mu")),
+    r(&["lhook"], mo("↪")),
+    r(&["rhook"], mo("↩")),
+    r(&["mapstochar"], mo("|")),
+    r(&["braceld"], mo("⎩")),
+    r(&["bracelu"], mo("⎧")),
+    r(&["bracerd"], mo("⎭")),
+    r(&["braceru"], mo("⎫")),
+    r(&["ointop"], mo("∮")),
+    r(&["sqrtsign"], mo("√")),
+    r(&["mathdollar"], mi("$")),
+    r(&["mathparagraph"], mi("¶")),
+    r(&["mathsection"], mi("§")),
+    r(&["mathsterling"], mi("£")),
+    r(&["mathunderscore"], mi("_")),
 ];
 
-const fn r(names: &'static [&'static str]) -> Command {
-    recorded(Package::Latex, names)
+/// A command only the recorded data draws, with its MathML.
+const fn r(names: &'static [&'static str], mathml: MathMl) -> Command {
+    recorded(Package::Latex, names).mathml(mathml)
 }

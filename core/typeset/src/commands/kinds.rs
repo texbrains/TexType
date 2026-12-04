@@ -549,8 +549,6 @@ pub enum ExtArrows {
     One(ExtArrow),
     /// mathtools' harpoon pairs: the upper and the lower arrow
     Pair(ExtArrow, ExtArrow),
-    /// not drawn: its body alone
-    None,
 }
 
 /// Where mathtools passes the labels a control space: before, after or on both sides of them.

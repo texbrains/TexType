@@ -1,7 +1,7 @@
 //! stmaryrd: the symbols of the St Mary Road font.
 
 use super::Class::{Bin, Close, Op, Open, Ord, Rel};
-use super::{recorded, symbol, Command, Draw, Font::Stmaryrd, Package, Part};
+use super::{mo, recorded, symbol, Command, Draw, Font::Stmaryrd, Package, Part};
 
 /// A glyph of stmaryrd's font: its class and position (\DeclareMathSymbol).
 const fn glyph(class: u8, code: u8) -> Draw {
@@ -123,6 +123,6 @@ pub const COMMANDS: &[Command] = &[
     s(&["rrceil"], Close, '\u{2309}').draw(glyph(0x5, 0x57)),
     s(&["bigsqcap"], Op, '\u{2a05}').draw(glyph(0x1, 0x64)),
     // drawn only from the recorded data
-    recorded(Package::Stmaryrd, &["varbigtriangledown"]),
-    recorded(Package::Stmaryrd, &["varbigtriangleup"]),
+    recorded(Package::Stmaryrd, &["varbigtriangledown"]).mathml(mo("▽")),
+    recorded(Package::Stmaryrd, &["varbigtriangleup"]).mathml(mo("△")),
 ];

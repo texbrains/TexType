@@ -16,6 +16,23 @@ const fn one(kerns: [i64; 4], fill: super::kinds::ArrowFill) -> ExtArrows {
     super::kinds::ext_arrow(kerns, fill)
 }
 
+/// An arrow with labels of two arrows, the upper one pointing right (the kerns of mathtools' harpoon pairs).
+const fn pair(upper: super::kinds::ArrowFill, lower: super::kinds::ArrowFill) -> ExtArrows {
+    use super::kinds::{ExtArrow, LabelSpace};
+    ExtArrows::Pair(
+        ExtArrow {
+            kerns: [0, 3, 5, 9],
+            fill: upper,
+            space: LabelSpace::None,
+        },
+        ExtArrow {
+            kerns: [3, 0, 9, 5],
+            fill: lower,
+            space: LabelSpace::None,
+        },
+    )
+}
+
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
     structure(Package::Input, names, args, s)
 }
@@ -77,48 +94,53 @@ pub const COMMANDS: &[Command] = &[
         ExtensibleArrow(one([0, 0, 9, 9], fills::EQUAL)),
     )
     .mode(Both),
-    // the label above may be left out
-    f(&["xtofrom"], "o m", ExtensibleArrow(ExtArrows::None)).mode(Both),
+    // extpfeil's and mhchem's arrow pairs: the label above may be left out
+    f(
+        &["xtofrom"],
+        "o m",
+        ExtensibleArrow(pair(fills::RIGHT, fills::LEFT)),
+    )
+    .mode(Both),
     f(
         &["longrightleftharpoons"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::RHU, fills::LHD)),
     )
     .mode(Both),
     f(
         &["xleftrightarrows"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::LEFT, fills::RIGHT)),
     )
     .mode(Both),
     f(
         &["longleftrightarrows"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::LEFT, fills::RIGHT)),
     )
     .mode(Both),
     f(
         &["xRightleftharpoons"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::RHU, fills::LHD)),
     )
     .mode(Both),
     f(
         &["longRightleftharpoons"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::RHU, fills::LHD)),
     )
     .mode(Both),
     f(
         &["xLeftrightharpoons"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::LHU, fills::RHD)),
     )
     .mode(Both),
     f(
         &["longLeftrightharpoons"],
         "o m",
-        ExtensibleArrow(ExtArrows::None),
+        ExtensibleArrow(pair(fills::LHU, fills::RHD)),
     )
     .mode(Both),
     f(
