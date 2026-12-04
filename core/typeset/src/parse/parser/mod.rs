@@ -375,6 +375,36 @@ impl Parser {
         }
     }
 
+    /// Replace a run of Unicode superscript (or subscript) characters by one script, as unicode-math reads them
+    /// (`x²³` is `x^{23}`, `x₁²` is `x_{1}^{2}`), so that they attach to the atom before them (math mode).
+    pub fn expand_unicode_scripts(&mut self) {
+        if self.parse_mode() != ParseMode::Math {
+            return;
+        }
+        let script = |t: Option<&String>| -> Option<(char, String)> {
+            let mut chars = t?.chars();
+            let c = chars.next().filter(|_| chars.next().is_none())?;
+            let latex = super::unicode::unicode_to_latex(c as u32)?;
+            let mark = latex.chars().next().filter(|m| *m == '^' || *m == '_')?;
+            let inner = latex.get(2..latex.len() - 1)?;
+            Some((mark, inner.to_string()))
+        };
+        let Some((mark, first)) = script(self.tokens.get(self.index)) else {
+            return;
+        };
+        let mut inner = first;
+        let mut end = self.index + 1;
+        while let Some((m, more)) = script(self.tokens.get(end)) {
+            if m != mark {
+                break;
+            }
+            inner.push_str(&more);
+            end += 1;
+        }
+        let tokens = tokenize(&format!("{mark}{{{inner}}}"), None);
+        self.tokens.splice(self.index..end, tokens);
+    }
+
     /// Replace a typed character whose meaning is a defined command (≔ is `\coloneq`) by the command (math mode).
     pub fn expand_typed(&mut self) {
         if self.parse_mode() != ParseMode::Math {
@@ -583,6 +613,7 @@ impl Parser {
             result = self.scan_left_right().map(|a| vec![a]);
         }
         if result.is_none() {
+            self.expand_unicode_scripts();
             if self.parse_sup_sub() {
                 return true;
             }

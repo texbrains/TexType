@@ -410,3 +410,60 @@ pub fn default_background_color_map(s: &str) -> Option<String> {
         .map(str::to_string)
         .or_else(|| default_color_map(s))
 }
+
+/// A colour in one of xcolor's models (`rgb`, `RGB`, `HTML`, `gray`, `cmyk`, `cmy`) as `#rrggbb`; None for a model
+/// or a specification it cannot read.
+pub fn model_color(model: &str, spec: &str) -> Option<String> {
+    let numbers = || -> Option<Vec<f64>> {
+        spec.split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|p| !p.is_empty())
+            .map(|p| p.parse::<f64>().ok())
+            .collect()
+    };
+    let unit = |v: f64| v.clamp(0.0, 1.0);
+    let rgb: [f64; 3] = match model {
+        "rgb" => match numbers()?.as_slice() {
+            [r, g, b] => [unit(*r), unit(*g), unit(*b)],
+            _ => return None,
+        },
+        "RGB" => match numbers()?.as_slice() {
+            [r, g, b] => [unit(r / 255.0), unit(g / 255.0), unit(b / 255.0)],
+            _ => return None,
+        },
+        "HTML" => {
+            let hex = spec.trim();
+            if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let part = |i: usize| {
+                u8::from_str_radix(&hex[i..i + 2], 16)
+                    .ok()
+                    .map(|v| f64::from(v) / 255.0)
+            };
+            [part(0)?, part(2)?, part(4)?]
+        }
+        "gray" => match numbers()?.as_slice() {
+            [g] => [unit(*g); 3],
+            _ => return None,
+        },
+        "cmyk" => match numbers()?.as_slice() {
+            [c, m, y, k] => [
+                unit((1.0 - c) * (1.0 - k)),
+                unit((1.0 - m) * (1.0 - k)),
+                unit((1.0 - y) * (1.0 - k)),
+            ],
+            _ => return None,
+        },
+        "cmy" => match numbers()?.as_slice() {
+            [c, m, y] => [unit(1.0 - c), unit(1.0 - m), unit(1.0 - y)],
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(format!(
+        "#{:02x}{:02x}{:02x}",
+        (rgb[0] * 255.0).round() as u8,
+        (rgb[1] * 255.0).round() as u8,
+        (rgb[2] * 255.0).round() as u8
+    ))
+}

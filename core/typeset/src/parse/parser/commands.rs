@@ -104,7 +104,13 @@ impl Parser {
 
         if let Some(Structure::MacroDefinition { .. }) = structure {
             let index = self.index;
-            let cmd = self.scan_literal_group();
+            // the name in braces, or as one token (`\renewcommand\arraystretch{2}`, as LaTeX reads it)
+            self.skip_whitespace();
+            let cmd = if self.peek().is_some_and(|t| t.starts_with('\\')) {
+                self.get()
+            } else {
+                self.scan_literal_group()
+            };
             if cmd.is_empty() {
                 // (the original reads `next()`, which returns nothing)
                 self.next();
@@ -208,7 +214,9 @@ impl Parser {
                     && def.apply_style.is_none()
                     && def.create_atom.is_none()
                 {
-                    return Some(arg_atoms(args.first().and_then(Option::as_ref)));
+                    let atoms = arg_atoms(args.first().and_then(Option::as_ref));
+                    self.tree.mark_argument(&atoms);
+                    return Some(atoms);
                 }
                 if def.infix {
                     self.on_error("too-many-infix-commands", Some(&command));
@@ -250,6 +258,7 @@ impl Parser {
                         self.set_style(save_style);
                         self.set_parse_mode(saved_mode);
                         let result = arg_atoms(atoms.as_ref());
+                        self.tree.mark_argument(&result);
                         return Some(match &def.apply_style_to_argument {
                             Some(f) => f(&mut self.tree, result),
                             None => result,
@@ -295,10 +304,20 @@ impl Parser {
         if token.is_empty() {
             return None;
         }
+        // `~` in text is TeX's no-break space (written back as `~`)
+        if token == "~" && self.parse_mode() == ParseMode::Text {
+            let style = self.style();
+            let id = new_text(&mut self.tree, "~", "\u{a0}", &style);
+            self.tree.atom_mut(id).verbatim_latex = Some(token);
+            return Some(vec![id]);
+        }
         if is_literal(Some(&token)) {
             let mode = self.parse_mode();
             let style = self.style();
             let result = create_atom(&mut self.tree, mode, &token, style)?;
+            if !token.is_ascii() {
+                self.tree.typed.insert(result);
+            }
             if self.tree.atom(result).is_function && self.smart_fence {
                 if let Some(fence) = self.scan_smart_fence() {
                     return Some(vec![result, fence]);

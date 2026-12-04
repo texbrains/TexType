@@ -11,10 +11,37 @@ use crate::parse::tokenizer::join_latex;
 use crate::parse::types::{Argument, LatexValue, ParseMode, SVal};
 
 /// The value argument `i` of applyStyle's arguments.
-fn value_arg(args: &[Option<Argument>], i: usize) -> Option<&LatexValue> {
-    args.get(i)
-        .and_then(Option::as_ref)
-        .and_then(Argument::as_value)
+/// A specification that is a number or a dimension (`1pt`): a value, which is no colour (as a value argument reads
+/// it).
+fn dimension(text: &str) -> Option<LatexValue> {
+    let split = text
+        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+'))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let value: f64 = number.parse().ok()?;
+    let unit = unit.trim();
+    if !(unit.is_empty() || unit.len() == 2 && unit.chars().all(|c| c.is_ascii_lowercase())) {
+        return None;
+    }
+    Some(LatexValue::dimension(crate::parse::types::Dimension {
+        dimension: value,
+        unit: (!unit.is_empty()).then(|| unit.to_string()),
+    }))
+}
+
+/// Argument `i` of an xcolor command as a colour: with a colour model in the first argument (`[rgb]{1,0,0}`), the
+/// colour that model gives (as `#rrggbb`), else the colour as written.
+pub(super) fn color_arg(args: &[Option<Argument>], i: usize) -> Option<LatexValue> {
+    let spec = match args.get(i).and_then(Option::as_ref)? {
+        Argument::String(s) => dimension(s.trim()).unwrap_or_else(|| LatexValue::string(s.trim())),
+        other => other.as_value()?.clone(),
+    };
+    let model = match args.first().and_then(Option::as_ref) {
+        Some(Argument::String(m)) if !m.trim().is_empty() => m.trim(),
+        _ => return Some(spec),
+    };
+    let text = serialize_latex_value(Some(&spec)).unwrap_or_default();
+    Some(crate::parse::color::model_color(model, &text).map_or(spec, |c| LatexValue::string(&c)))
 }
 
 fn str_or_undefined(s: Option<String>) -> SVal {
@@ -139,7 +166,8 @@ pub(super) fn bold() -> Function {
 /// \color, and xcolor's \textcolor (which does not set text mode).
 pub(super) fn color() -> Function {
     Function::new().apply_style(|style, _, args, ctx| {
-        let v = value_arg(args, 0);
+        let v = color_arg(args, 1);
+        let v = v.as_ref();
         let mut s = style.clone();
         s.set("verbatimColor", str_or_undefined(serialize_latex_value(v)));
         let red = LatexValue::string("red");
@@ -151,7 +179,8 @@ pub(super) fn color() -> Function {
 /// The background as a style, so that the background menu edits it.
 pub(super) fn color_box() -> Function {
     Function::new().apply_style(|style, _, args, ctx| {
-        let v = value_arg(args, 0);
+        let v = color_arg(args, 1);
+        let v = v.as_ref();
         let mut s = style.clone();
         s.set(
             "verbatimBackgroundColor",

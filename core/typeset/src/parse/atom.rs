@@ -252,11 +252,24 @@ pub struct Tree {
     pub root: AtomId,
     /// the wrappers (\multicolumn, \multirow, \hdotsfor) of array cells, by the cell's `first` atom
     pub cell_wrappers: HashMap<AtomId, Vec<CellWrapper>>,
+    /// the argument of a style or mode command (`\mathbf{AB}`, `\text{..}`) each atom was read in, numbered: the
+    /// atoms keep the style, the group of the source is kept here (MathML writes one group per argument)
+    pub arguments: HashMap<AtomId, u32>,
+    /// the atoms read from a character typed as itself (`∂`, not `\partial`): MathML writes what was typed
+    pub typed: std::collections::HashSet<AtomId>,
 }
 
 impl Tree {
     pub fn new() -> Tree {
         Tree::default()
+    }
+
+    /// Mark atoms as one argument of a style or mode command (`arguments`).
+    pub fn mark_argument(&mut self, atoms: &[AtomId]) {
+        let group = self.arguments.values().max().map_or(0, |g| g + 1);
+        for &a in atoms {
+            self.arguments.insert(a, group);
+        }
     }
 
     pub fn atom(&self, id: AtomId) -> &Atom {
