@@ -136,7 +136,8 @@ impl<'a> Adapter<'a> {
 
     /// \hbox of a text run in its font at a size (0, 1, 2: the text, script and scriptscript sizes).
     pub fn text_run_box(&self, run: &[AtomId], size_index: usize) -> BoxNode {
-        // Collapse consecutive spaces as TeX's input reader would; a tabular in the text is a box between its words.
+        // Collapse consecutive spaces as TeX's input reader would (a no-break space is a fixed space, never
+        // folded); a tabular in the text is a box between its words.
         let mut parts: Vec<Result<Vec<TextToken>, BoxNode>> = vec![Ok(Vec::new())];
         let mut last_space = false;
         for &a in run {
@@ -150,7 +151,10 @@ impl<'a> Adapter<'a> {
                 continue;
             };
             for ch in self.value(a).unwrap_or("").chars() {
-                if ch == ' ' || ch == '\u{a0}' {
+                if ch == '\u{a0}' {
+                    tokens.push(TextToken::FixedSpace { tag: tg(a) });
+                    last_space = false;
+                } else if ch == ' ' {
                     if !last_space {
                         tokens.push(TextToken::Space { tag: tg(a) });
                     }

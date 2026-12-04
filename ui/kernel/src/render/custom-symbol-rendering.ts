@@ -499,10 +499,6 @@ export function expandCustomSymbolsForSvg(source: string) {
   return replaceRegisteredCommands(source, customSymbolSvgMacro);
 }
 
-export function expandCustomSymbolsForMathMl(source: string) {
-  return replaceRegisteredCommands(source, (symbol) => symbol.ommlFallback || null);
-}
-
 function markerPattern(className: string) {
   return new RegExp(
     `<g\\b([^>]*\\bclass=["'][^"']*\\b${className}\\b[^"']*["'][^>]*)>` +

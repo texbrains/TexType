@@ -15,12 +15,7 @@ use protocol::{
 use tauri::AppHandle;
 
 /// The answer to `convertEquations`.
-pub async fn convert_equations(
-    app: &AppHandle,
-    host: Host,
-    request: ConvertEquations,
-) -> ResponseBody {
-    let app = app.clone();
+pub async fn convert_equations(host: Host, request: ConvertEquations) -> ResponseBody {
     blocking(move || {
         let equations = request
             .equations
@@ -29,7 +24,6 @@ pub async fn convert_equations(
                 converted(|| {
                     let (latex, size, display) = source_latex(equation)?;
                     written(
-                        &app,
                         host,
                         &latex,
                         display,
@@ -65,7 +59,6 @@ pub async fn latex_to_equations(
         EquationFormat::WordEquation => ConvertTarget::WordEquation,
         EquationFormat::MathType => ConvertTarget::MathType,
     };
-    let app = app.clone();
     blocking(move || {
         let paragraphs = request
             .paragraphs
@@ -81,7 +74,6 @@ pub async fn latex_to_equations(
                         display: found.display,
                         result: converted(|| {
                             written(
-                                &app,
                                 host,
                                 &found.latex,
                                 found.display,
@@ -153,9 +145,7 @@ fn source_latex(equation: &ConvertEquation) -> Result<(String, f64, bool)> {
 
 /// LaTeX as an equation of the target format (or as text), as the editor's insert writes it; a Word equation
 /// numbered when `number` says so (text has no number).
-#[allow(clippy::too_many_arguments)]
 fn written(
-    app: &AppHandle,
     host: Host,
     latex: &str,
     display: bool,
@@ -184,7 +174,7 @@ fn written(
         host,
     };
     Ok(Converted::Formula {
-        formula: produce(app, &wanted)?,
+        formula: produce(&wanted)?,
     })
 }
 
@@ -194,7 +184,7 @@ fn converted(conversion: impl FnOnce() -> Result<Converted>) -> Converted {
     })
 }
 
-/// Runs a conversion off the async runtime (it waits for the render page and draws pictures).
+/// Runs a conversion off the async runtime (the engine lays out formulas and draws pictures).
 async fn blocking(work: impl FnOnce() -> ResponseBody + Send + 'static) -> ResponseBody {
     tauri::async_runtime::spawn_blocking(work)
         .await

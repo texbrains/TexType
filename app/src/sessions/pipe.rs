@@ -130,7 +130,7 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
             RequestBody::GetSettings => settings(app),
             RequestBody::SetInsertFormat { format } => set_insert_format(app, format),
             RequestBody::SetNumberFormat { format } => set_number_format(app, format),
-            RequestBody::ConvertEquations(request) => convert_equations(app, host, request).await,
+            RequestBody::ConvertEquations(request) => convert_equations(host, request).await,
             RequestBody::LatexToEquations(request) => latex_to_equations(app, host, request).await,
             RequestBody::NumberEquations(request) => number_equations(request).await,
             RequestBody::EditEquation(edit) => {

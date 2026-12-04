@@ -24,7 +24,7 @@ impl MacroArgs {
 fn is_space_char(s: &str) -> bool {
     matches!(
         s,
-        " " | "\u{c}" | "\n" | "\r" | "\t" | "\u{b}" | "\u{a0}" | "\u{2028}" | "\u{2029}"
+        " " | "\u{c}" | "\n" | "\r" | "\t" | "\u{b}" | "\u{2028}" | "\u{2029}"
     )
 }
 

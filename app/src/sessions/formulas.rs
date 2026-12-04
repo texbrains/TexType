@@ -10,7 +10,6 @@ use convert::omml::EquationNumber;
 use protocol::{EquationFormat, EquationNumbering, Formula, Host, NumberFormat};
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use tauri::AppHandle;
 
 /// What to make: the LaTeX, inline or display, the size in points, the format, the document's math font (named on
 /// every run of a Word equation), for an edited MathType equation the object it replaces (its records the edit does
@@ -28,14 +27,14 @@ pub(super) struct Wanted<'a> {
     pub host: Host,
 }
 
-/// The formula an add-in writes for `wanted`. Waits for the render page (LaTeX to MathML).
-pub(super) fn produce(app: &AppHandle, wanted: &Wanted) -> Result<Formula> {
+/// The formula an add-in writes for `wanted`.
+pub(super) fn produce(wanted: &Wanted) -> Result<Formula> {
     let slide = matches!(wanted.host, Host::PowerPoint | Host::WpsPresentation);
     // a MathType object on a slide is a shape of its own, never in a line of text: a new one is a display equation
     // (an edited one keeps its own form)
     let display = wanted.display
         || (slide && wanted.format == EquationFormat::MathType && wanted.original.is_none());
-    let mathml = crate::render::mathml(app, wanted.latex, display)?;
+    let mathml = crate::render::mathml(wanted.latex, display)?;
     match wanted.format {
         EquationFormat::WordEquation => {
             let mut omml =

@@ -11,6 +11,7 @@ import { useEditorStore } from "../stores/editorStore";
 import type { FormulaLine } from "../types/formula";
 import { CHINESE_FONT_SIZES, pointSizes, wordFontSize } from "./fontSizes";
 import { onApplyShortcut } from "./applyShortcut";
+import { isSingleCompleteLatexEnvironment } from "@app/kernel/latex/environment.ts";
 import { insertFailure } from "./messages";
 import type { EditorBridge, EditorInput } from "./bridge";
 import { Button } from "../controls/Button";
@@ -28,12 +29,13 @@ const SPECS = {
   actions: { id: "actions", kind: "tool", removable: false, place: { edge: "bottom", half: "end", order: 20 } },
 } satisfies Record<string, ModuleSpec>;
 
-/** The rows as the LaTeX the app converts: one non-empty row per line. */
+/** The rows as the one formula the app converts: several rows anchored on their left edge, as the editor stacks
+ * them (one environment written over several rows stays as written). */
 function latexOf(lines: readonly FormulaLine[]): string {
-  return lines
-    .map((line) => line.latex.trim())
-    .filter(Boolean)
-    .join("\n");
+  const rows = lines.map((line) => line.latex.trim()).filter(Boolean);
+  const joined = rows.join("\n");
+  if (rows.length <= 1 || isSingleCompleteLatexEnvironment(joined)) return joined;
+  return `\\begin{aligned}${rows.map((row) => `&${row}`).join("\\\\")}\\end{aligned}`;
 }
 
 export function EditorWindow({ bridge }: { bridge: EditorBridge }) {

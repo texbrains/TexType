@@ -73,10 +73,10 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
     };
     // the inserted formula is converted while the editor is open: a formula that does not convert stays there
     let convert = |latex: String, font_size_pt: f64| {
-        let (app, request) = (app.clone(), request.clone());
+        let request = request.clone();
         async move {
             tauri::async_runtime::spawn_blocking(move || {
-                inserted(&app, host, &request, format, &latex, font_size_pt)
+                inserted(host, &request, format, &latex, font_size_pt)
             })
             .await
             .map_err(|error| format!("the conversion stopped: {error}"))?
@@ -99,7 +99,6 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
 
 /// The answer for the inserted LaTeX: the formula to write (an edited MathType equation keeps its other records).
 fn inserted(
-    app: &AppHandle,
     host: Host,
     request: &EditEquation,
     format: EquationFormat,
@@ -117,19 +116,16 @@ fn inserted(
         ),
         _ => None,
     };
-    let formula = produce(
-        app,
-        &Wanted {
-            latex,
-            display: request.display,
-            size_pt: font_size_pt,
-            format,
-            math_font: &request.math_font,
-            original: original.as_deref(),
-            number: request.number.as_ref(),
-            host,
-        },
-    )?;
+    let formula = produce(&Wanted {
+        latex,
+        display: request.display,
+        size_pt: font_size_pt,
+        format,
+        math_font: &request.math_font,
+        original: original.as_deref(),
+        number: request.number.as_ref(),
+        host,
+    })?;
     Ok(ResponseBody::FormulaEdited { formula })
 }
 
@@ -222,47 +218,44 @@ pub fn command(args: &[String]) -> Result<bool> {
             unknown => return Err(anyhow!("unknown option {unknown}\n{USAGE}")),
         }
     }
-    crate::shell::run_task(move |app| {
-        let (format, size) = match mathtype {
-            Some((size, _)) => (EquationFormat::MathType, size),
-            None => (EquationFormat::WordEquation, 12.0),
-        };
-        let wanted = Wanted {
-            latex: &latex,
-            display,
-            size_pt: size,
-            format,
-            math_font: &math_font,
-            original: None,
-            number: None,
-            host: Host::Word,
-        };
-        match produce(app, &wanted)? {
-            Formula::WordEquation { omml, .. } => println!("{omml}"),
-            Formula::MathType {
-                object,
-                picture,
-                width_pt,
-                height_pt,
-                depth_pt,
-                ..
-            } => {
-                let stem = mathtype
-                    .as_ref()
-                    .map(|(_, stem)| stem)
-                    .ok_or_else(|| anyhow!(USAGE))?;
-                let object = convert::base64::decode(&object).map_err(|error| anyhow!(error))?;
-                let picture = convert::base64::decode(&picture).map_err(|error| anyhow!(error))?;
-                std::fs::write(stem.with_extension("bin"), &object)?;
-                std::fs::write(stem.with_extension("wmf"), &picture)?;
-                println!(
-                    "object {} bytes, picture {} bytes, {width_pt} x {height_pt} pt, depth {depth_pt} pt",
-                    object.len(),
-                    picture.len(),
-                );
-            }
+    let (format, size) = match mathtype {
+        Some((size, _)) => (EquationFormat::MathType, size),
+        None => (EquationFormat::WordEquation, 12.0),
+    };
+    let wanted = Wanted {
+        latex: &latex,
+        display,
+        size_pt: size,
+        format,
+        math_font: &math_font,
+        original: None,
+        number: None,
+        host: Host::Word,
+    };
+    match produce(&wanted)? {
+        Formula::WordEquation { omml, .. } => println!("{omml}"),
+        Formula::MathType {
+            object,
+            picture,
+            width_pt,
+            height_pt,
+            depth_pt,
+            ..
+        } => {
+            let stem = mathtype
+                .as_ref()
+                .map(|(_, stem)| stem)
+                .ok_or_else(|| anyhow!(USAGE))?;
+            let object = convert::base64::decode(&object).map_err(|error| anyhow!(error))?;
+            let picture = convert::base64::decode(&picture).map_err(|error| anyhow!(error))?;
+            std::fs::write(stem.with_extension("bin"), &object)?;
+            std::fs::write(stem.with_extension("wmf"), &picture)?;
+            println!(
+                "object {} bytes, picture {} bytes, {width_pt} x {height_pt} pt, depth {depth_pt} pt",
+                object.len(),
+                picture.len(),
+            );
         }
-        Ok(())
-    })?;
+    }
     Ok(true)
 }

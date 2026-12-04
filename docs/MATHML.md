@@ -206,9 +206,34 @@ not ending in a space (10), n-ary objects of operators with empty or odd scripts
 (`\text{a~~b}` gives Word two U+00A0; the picture folds them into one space, as it folds typed U+00A0). Counts:
 `meaning` 766, `fixed` 51, `accepted` 211, `accepted-shape` 122, `refused` 12.
 
+Done (M3, 2026-12-04): the owner approved every reviewed difference. `word.jsonl` holds the Rust path's results now
+(same row format; the 40 formulas the engine refuses, the 12 `refused` among them, store the engine's error), and
+`core/convert/tests/mathml.rs` fails on any change to a row; `MATHML_STORE=1` stores them after a review.
+`differences.json` and the MathJax results are gone from the tree (git history, 36a31f9, keeps both).
+
+Space fixes (2026-12-04, owner-approved): a typed U+00A0 is a fixed space, as `~` (never folded with the white
+space beside it, in math and text), and `\ ` in text is a space, as in LaTeX (it drew a backslash); a fixed space
+in text takes no space factor, as TeX's `\ `. Changed: 156 Word rows (150 of them stress strings with U+00A0 in
+`\text`), no earlier stored picture; 7 formulas per profile added to `svg-extra-*.jsonl` and 14 rows to
+`word.jsonl` (`space:*`) as their test. Review page `claude-work\TexType-review\space-fixes.html`.
+
+Done (M4, 2026-12-04): `produce` (app/src/sessions/formulas.rs) takes its MathML from `render::mathml`, which calls
+`typeset::mathml::latex_to_mathml` with the pictures' options (`app render`'s defaults: Computer Modern letters,
+system Chinese font) and the app's measuring of installed fonts; an error is the engine's
+(`Unsupported LaTeX: \name`). `app equation` runs without starting the windows. The editor window joins several rows
+into one `aligned` itself (`latexOf`), which the MathJax path did. The app reads no font profile from the settings
+yet (pictures neither); when it does, both take it from the same request.
+
+Done (M5, 2026-12-04): removed the render page (`ui/kernel/src/render/page.ts`, `ui/app-ui/render.html` and
+`src/render.ts`, the page code and commands in `app/src/render.rs` and `shell.rs`, `app/capabilities/render.json`),
+`ui/kernel/src/mathml`, the MathJax macro maps and passes (`parity-macros.generated.ts`, `tensor-index.ts`, the
+macro maps, rewrite passes and checks of `compatibility.ts`, the MathML and SVG maps of `extended-integrals.ts`,
+`unwrapSingleLatexDisplayMath`, `expandCustomSymbolsForMathMl`), `mathjax-full`, `tools/mathml-truth`,
+`latex-mathml.test.mjs` and `testing/corpus/omml/latex-to-mathml.jsonl` (superseded by `word.jsonl`).
 Kept until the GPUI editor replaces the TypeScript one: `physics-macros.ts`, `package-macros.ts`, `kernel-macros.ts`
-(the live editor and its clipboard checks read them) and `mathml-cm.jsonl`; after that the Rust writer also serves
-copy-as-MathML.
+with `compatibility.ts`'s `\braket` reading (the live editor and its clipboard checks read them) and
+`mathml-cm.jsonl` (the editor's copy as MathML, MathLive's writer); after that the Rust writer also serves
+copy-as-MathML. The editor's own display is not changed by the space fixes (it is the TypeScript engine).
 
 ## 7. Owner decisions
 

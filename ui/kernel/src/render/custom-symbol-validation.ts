@@ -44,7 +44,7 @@ const limitsBehaviors = new Set<CustomSymbolLimitsBehavior>([
 ]);
 const lineCaps = new Set(["butt", "round", "square"] as const);
 const lineJoins = new Set(["miter", "round", "bevel"] as const);
-/** The control words of the command catalogue, when the editor has handed it in (the render page has none). */
+/** The control words of the command catalogue, when the editor has handed it in. */
 let catalogueWords: { size: number; words: Set<string> } | null = null;
 function catalogueControlWords(): Set<string> {
   if (catalogueWords?.size !== kernelCompletionCatalogData.length) {

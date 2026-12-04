@@ -2,8 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
-// Built into dist/, which app/tauri.conf.json embeds into the program: the main window (index.html), the editor
-// window (editor.html) and the hidden render page (render.html).
+// Built into dist/, which app/tauri.conf.json embeds into the program: the main window (index.html) and the editor
+// window (editor.html).
 export default defineConfig({
   base: "./",
   plugins: [react()],
@@ -14,6 +14,6 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: { input: { main: "index.html", editor: "editor.html", render: "render.html" } },
+    rollupOptions: { input: { main: "index.html", editor: "editor.html" } },
   },
 });
