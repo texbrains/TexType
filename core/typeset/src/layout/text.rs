@@ -37,6 +37,11 @@ pub enum TextToken {
     Space {
         tag: Tag,
     },
+    /// TeX's control space (`\ `, `~`, a typed no-break space): the font's space, never folded, without the space
+    /// factor
+    FixedSpace {
+        tag: Tag,
+    },
     Accent {
         accent: i64,
         code: i64,
@@ -132,6 +137,10 @@ pub fn typeset_text(
         match &tokens[i] {
             TextToken::Space { tag } => {
                 out.push(Node::Glue(new_glue(space_glue(f, space_factor), *tag)));
+                i += 1;
+            }
+            TextToken::FixedSpace { tag } => {
+                out.push(Node::Glue(new_glue(space_glue(f, 1000), *tag)));
                 i += 1;
             }
             TextToken::Accent {

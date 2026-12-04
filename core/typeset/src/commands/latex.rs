@@ -465,6 +465,7 @@ pub const COMMANDS: &[Command] = &[
     s(&["textbraceleft"], Ord, '{').mode(Text),
     s(&["textbraceright"], Ord, '}').mode(Text),
     s(&["nobreakspace"], Ord, '\u{00a0}').mode(Text),
+    s(&[" "], Ord, '\u{00a0}').mode(Text),
     s(&["textellipsis"], Ord, '\u{2026}').mode(Text),
     c(&["'"], Ord, '\u{2019}').mode(Text),
     c(&["``"], Ord, '\u{201c}').mode(Text),

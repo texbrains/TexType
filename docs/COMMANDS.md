@@ -44,7 +44,7 @@ Outside `core/typeset`:
 
 | Place | Knows commands as | Count |
 |---|---|---|
-| `ui/kernel/src/mathml` + `src/latex/compatibility.ts` (MathJax, Word and MathType go through it) | MathJax macros: generated parity list (its generator is not in the repository) + handwritten; six rewrite passes (derivatives, matrix quantities, `\qty`, siunitx, braket, delimiters), extended integrals, tensor indices, 5 upright constants | 177 + 148 macros |
+| (removed in phase 2) `ui/kernel/src/mathml` + `src/latex/compatibility.ts` (MathJax; Word and MathType went through it; `core/typeset/src/mathml` writes their MathML from the table now) | MathJax macros: generated parity list + handwritten; six rewrite passes (derivatives, matrix quantities, `\qty`, siunitx, braket, delimiters), extended integrals, tensor indices, 5 upright constants | 177 + 148 macros |
 | `resources/symbols/command-catalogue.json` (toolbar, completion, source colours) | rows: tab, template, preview, names, words, priority | 494 rows, 439 commands; 447 frequencies, 360 previews |
 | `ui/kernel/src/kernel/latex-commands/completion.ts` | the catalogue + the TypeScript registry + own name sets | 12 delimiters, 9 operators, `\partial` |
 | `ui/kernel` (TypeScript registry, `data/kernel/default-macros.json`) | the live editor's own copy (MathLive-derived) | as the Rust port |
@@ -188,7 +188,7 @@ TeX is only needed to record; the tests read the stored files.
 | newtxmath `\not=` -> `\ne`, `<`, `>` | recorded with the ntx profile |
 | `\|` = `\Vert` in `meaning()` | alias |
 | `knows_command` (32 cm / 62 ntx recorded-only names) | explicit `Recorded` or `Symbol` entries |
-| MathJax macros and rewrite passes | `mathml` (phase 2); until then generated from the table |
+| MathJax macros and rewrite passes | `mathml` (phase 2, done: removed) |
 | catalogue rows | `editor`; until the editor reads the table, the catalogue file is generated from it |
 | command frequencies | stay measured data keyed by name |
 
@@ -721,8 +721,8 @@ conflicts with none.
 - The live editor keeps the TypeScript registry until the GPUI editor reads the table. Names changed in step 7, and
   new commands, look different there (new commands show as text) until then. For the rewritten names the editor and
   the picture already differ today.
-- Until phase 2 a new command reaches Word and MathType only through the generated MathJax macros (step 9); the
-  generator of today's parity list is not in the repository and is replaced, not run.
+- Since phase 2 a new command reaches Word and MathType through the table itself (`core/typeset/src/mathml`); a new
+  structure kind does not compile without its MathML.
 - `tools/latex-record` must be written from scratch (the recording tools were Python and stayed outside). TeX Live
   2025 may record different numbers than the data was made with, so it records only new names, after it has
   reproduced existing cases exactly.

@@ -285,8 +285,9 @@ impl<'a> Writer<'a> {
         for &a in run {
             self.text_of(a, &mut values);
         }
-        // MathJax's text: a space takes the white space after it; white space at either end is one no-break space
-        let space = crate::parse::js::is_js_space;
+        // MathJax's text: a space takes the white space after it; white space at either end is one no-break space;
+        // a no-break space (`~`, `\ `) is fixed and stays
+        let space = |c: char| c != '\u{a0}' && crate::parse::js::is_js_space(c);
         let mut text = String::new();
         let mut chars = values.chars().peekable();
         while let Some(ch) = chars.next() {

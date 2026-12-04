@@ -1,5 +1,5 @@
 {
-  // The app's pages (main window, editor window, render page); `npm run typecheck:ui` checks them strictly.
+  // The app's pages (main window, editor window); `npm run typecheck:ui` checks them strictly.
   "compilerOptions": {
     "target": "ES2020",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
