@@ -328,6 +328,34 @@ impl<'a> Adapter<'a> {
         self.text_font(&self.text_id(&t.rm, "m", "n", &t.sizes[0]))
     }
 
+    /// What the editor's caret is measured from (geometry::caret_metrics): the roman "d", amsmath's \Mathstrut@
+    /// parenthesis and the math italic "x".
+    pub fn caret_fonts(&self) -> crate::geometry::CaretFonts {
+        let rm = self.text_roman();
+        let of = |ch: &str| {
+            let mc = self
+                .eng
+                .data
+                .meanings
+                .mathcode
+                .get(ch)
+                .copied()
+                .unwrap_or(0);
+            let f =
+                (self.eng.env.fam_fnt)((mc >> 8) & 15, 0).expect("the profile has the math fonts");
+            let i = f.char_info(mc & 255);
+            (f, i)
+        };
+        let (pf, pi) = of("(");
+        let (xf, xi) = of("x");
+        crate::geometry::CaretFonts {
+            d_height: rm.char_height(&rm.char_info(0x64)) as f64,
+            paren_height: pf.char_height(&pi) as f64,
+            paren_depth: pf.char_depth(&pi) as f64,
+            x_width: xf.char_width(&xi) as f64,
+        }
+    }
+
     /// An \hbox of plain text in one font (unknown symbols, errors).
     pub fn text_box(&self, text: &str, nfss_id: &str, tag: Tag) -> BoxNode {
         let tokens: Vec<TextToken> = text
@@ -350,13 +378,18 @@ impl<'a> Adapter<'a> {
 
     /// \mathpalette: one variant per style, as a \mathchoice.
     pub fn palette(&self, a: AtomId, make: &dyn Fn(i64) -> Vec<MItem>) -> MItem {
-        MItem::Choice(Box::new(ChoiceItem {
+        // every variant is typeset ahead, but only the one for the style TeX meets is kept: the atom scales the
+        // editor records come from that one alone
+        let scales = self.eng.env.atom_scales.borrow_mut().take();
+        let choice = MItem::Choice(Box::new(ChoiceItem {
             display: make(DISPLAY_STYLE),
             text: make(TEXT_STYLE),
             script: make(SCRIPT_STYLE),
             script_script: make(SCRIPT_SCRIPT_STYLE),
             tag: tg(a),
-        }))
+        }));
+        *self.eng.env.atom_scales.borrow_mut() = scales;
+        choice
     }
 
     /// The material in a style, grouped, as a box (\setbox\z@\hbox{$\m@th#1{#2}$}).

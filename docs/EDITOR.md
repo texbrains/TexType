@@ -137,9 +137,11 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
 - **Icons.** The 20 icons' path data is copied once from `icons.tsx` into `ui/window/assets/icons/*.svg` (24-unit
   viewBox, one solid fill), compiled into the program as Qt resources and drawn with `QSvgRenderer`, tinted by a
   role. A colour icon's bar is a second shape tinted with the colour it applies.
-- **Formula field.** A `QWidget` that paints the core's display list in `paintEvent`: `QPainter::drawGlyphRun`
-  with `QRawFont`s made from our OTF files' bytes (so Windows' font names play no part; no hinting, positions as
-  the engine gives them), rules with `fillRect`, outlines with `QPainterPath`; caret geometry from `core/typeset`.
+- **Formula field.** A `QWidget` that paints the core's view (`core/typeset/src/view.rs`, the list the SVG pictures
+  are written from too) in `paintEvent`: every glyph as its outline from the engine's outline tables (a
+  `QPainterPath` per outline, read once), rules with `fillRect`, Chinese and other system-font text with `QFont`,
+  contour ovals; caret geometry from `core/typeset/src/geometry.rs`. Outlines rather than font files: the field and
+  the pictures are one drawing, and no font file or font name is involved.
   Keys and input methods through `keyPressEvent`, `inputMethodEvent` and `inputMethodQuery` (the candidate window
   follows the caret rectangle). On a focus change Qt commits the composition on Windows; on the Mac it drops it,
   so the Mac build adds the commit.

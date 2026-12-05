@@ -57,5 +57,10 @@ jobs:
         if: runner.os == 'Windows' && steps.qt.outputs.cache-hit != 'true'
         run: powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1
 
+      # writes the C header of the app's interface for the Qt windows
+      - name: cbindgen
+        if: runner.os == 'Windows'
+        run: cargo install cbindgen --locked --version 0.29.4
+
       - name: Structure, Qt windows, Rust tests, build without legacy-import
         run: npm run check

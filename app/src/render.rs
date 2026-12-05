@@ -67,25 +67,30 @@ thread_local! {
     static MEASURING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The engine on this thread measures text in system fonts (Chinese in `\text`) with the installed fonts, and names
+/// fonts as the system does.
+pub fn measure_installed_fonts() {
+    if MEASURING.with(Cell::get) {
+        return;
+    }
+    typeset::render::set_macos_font_names(cfg!(target_os = "macos"));
+    typeset::render::set_native_measure(Some(Rc::new(|family: &str, text: &str, style: &str| {
+        text_metrics()
+            .measure(family, text, style)
+            .map(|m| typeset::tfm::NativeMetrics {
+                width: m.width,
+                ascent: m.ascent,
+                descent: m.descent,
+                italic: m.italic,
+                left: m.left,
+            })
+    })));
+    MEASURING.with(|m| m.set(true));
+}
+
 /// The engine's options for `request`, its measuring of installed fonts set on this thread.
 fn engine_options(request: &RenderRequest) -> EngineSvgOptions {
-    if !MEASURING.with(Cell::get) {
-        typeset::render::set_macos_font_names(cfg!(target_os = "macos"));
-        typeset::render::set_native_measure(Some(Rc::new(
-            |family: &str, text: &str, style: &str| {
-                text_metrics()
-                    .measure(family, text, style)
-                    .map(|m| typeset::tfm::NativeMetrics {
-                        width: m.width,
-                        ascent: m.ascent,
-                        descent: m.descent,
-                        italic: m.italic,
-                        left: m.left,
-                    })
-            },
-        )));
-        MEASURING.with(|m| m.set(true));
-    }
+    measure_installed_fonts();
     EngineSvgOptions {
         display_mode: request.display,
         font_size_px: request.font_size_px,
