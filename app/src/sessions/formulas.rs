@@ -3,6 +3,7 @@
 //! LaTeX in a document's text and the `app equation` command all make their formulas here, so the same LaTeX gives
 //! the same formula whichever command wrote it.
 
+use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use convert::mathtype::equation;
 use convert::mathtype::picture::Fonts;
@@ -12,15 +13,16 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// What to make: the LaTeX, inline or display, the size in points, the format, the document's math font (named on
-/// every run of a Word equation), for an edited MathType equation the object it replaces (its records the edit does
-/// not change are kept), and for a numbered Word equation its number (a MathType object's number is fields the add-in
-/// writes beside it).
+/// every run of a Word equation), the formula fonts it is read with (the user's style), for an edited MathType
+/// equation the object it replaces (its records the edit does not change are kept), and for a numbered Word equation
+/// its number (a MathType object's number is fields the add-in writes beside it).
 pub(super) struct Wanted<'a> {
     pub latex: &'a str,
     pub display: bool,
     pub size_pt: f64,
     pub format: EquationFormat,
     pub math_font: &'a str,
+    pub fonts: FormulaFonts,
     pub original: Option<&'a [u8]>,
     pub number: Option<&'a EquationNumbering>,
     /// The add-in it is for: a slide's equation is written in PowerPoint's form.
@@ -34,7 +36,7 @@ pub(super) fn produce(wanted: &Wanted) -> Result<Formula> {
     // (an edited one keeps its own form)
     let display = wanted.display
         || (slide && wanted.format == EquationFormat::MathType && wanted.original.is_none());
-    let mathml = crate::render::mathml(wanted.latex, display)?;
+    let mathml = crate::render::mathml(wanted.latex, display, wanted.fonts)?;
     match wanted.format {
         EquationFormat::WordEquation => {
             let mut omml =
