@@ -1,6 +1,7 @@
-// A formula being edited (docs/EDITOR.md step 2: moving and selecting; typing follows): the engine's drawing of it,
-// the empty slots' markers, the selection and the caret (AxMath's L-shaped caret), all from core/editing through the
-// app's C interface. Keys move the caret (arrows, Home/End, Tab; Shift selects); the mouse places it, double and
+// A formula being edited: the engine's drawing of it, the empty slots' markers, the selection and the caret (AxMath's
+// L-shaped caret), all from core/editing through the app's C interface. Keys move the caret (arrows, Home/End, Tab;
+// Shift selects) and type (characters, Backspace, Delete, Enter, Escape, Ctrl+Z/Ctrl+Y); an input method's text is
+// typed when it is committed, its preedit shown at the caret until then. The mouse places the caret, double and
 // triple clicks select the item and the slot, a drag selects.
 #pragma once
 
@@ -28,7 +29,10 @@ public:
     void setFontSize(double px);
 
     QString error() const { return error_; }
+    // The formula's LaTeX now.
+    QString latex() const;
     QSize sizeHint() const override;
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -39,6 +43,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
     bool focusNextPrevChild(bool next) override;
 
 private:
@@ -47,6 +52,10 @@ private:
     QPointF formulaPoint(const QPointF &point) const;
     QPointF origin() const;
     void caretMoved();
+    // After an edit: the formula's size may have changed.
+    void edited();
+    // The caret's box in the widget (for the input method's candidate window).
+    QRectF caretRect() const;
 
     QString latex_;
     Letter letter_ = Letter::ComputerModern;
@@ -60,6 +69,8 @@ private:
     bool caretOn_ = true;
     // a third click soon after a double click selects the slot
     QElapsedTimer sinceDouble_;
+    // what the input method is composing, not typed yet
+    QString preedit_;
 };
 
 } // namespace formula

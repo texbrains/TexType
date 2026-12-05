@@ -74,18 +74,19 @@ fn serialize_mode_run(tree: &Tree, run: &[AtomId], options: &ToLatexOptions) -> 
     match tree.atom(run[0]).mode {
         ParseMode::Math => math_serialize(tree, run, options),
         ParseMode::Text => text_serialize(tree, run, options),
+        // an editor's source wrapper (a command group typed in the LaTeX box) is kept whole
         ParseMode::Latex => run
             .iter()
-            .filter(|&&x| {
-                matches!(
-                    tree.atom(x).kind,
-                    AtomKind::Latex {
-                        is_suggestion: false,
-                        ..
-                    }
-                )
+            .filter_map(|&x| match tree.atom(x).kind {
+                AtomKind::Latex {
+                    is_suggestion: false,
+                    ..
+                } => Some(tree.atom(x).value.clone().unwrap_or_default()),
+                AtomKind::LatexGroup {
+                    source_wrapper: true,
+                } => Some(atom_serialize(tree, x, options)),
+                _ => None,
             })
-            .map(|&x| tree.atom(x).value.clone().unwrap_or_default())
             .collect(),
     }
 }
@@ -680,7 +681,7 @@ pub fn atom_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> Stri
             }
             format!("{{{}}}", body_to_latex(tree, id, options))
         }
-        AtomKind::LatexGroup => tree
+        AtomKind::LatexGroup { .. } => tree
             .branch(id, BranchName::Body)
             .map(|b| {
                 b.iter()

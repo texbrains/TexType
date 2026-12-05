@@ -1,4 +1,5 @@
-// The editor field: the caret shows and moves with the keys and the mouse, a selection and empty slots are drawn.
+// The editor field: the caret shows and moves with the keys and the mouse, a selection and empty slots are drawn;
+// keys and an input method type, Ctrl+Z undoes.
 // Runs without a screen (QT_QPA_PLATFORM=offscreen). With WINDOW_TEST_PICTURES set to a folder, the pictures it looks
 // at are saved there (for a review page).
 
@@ -7,6 +8,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QInputMethodEvent>
 #include <QTest>
 
 using namespace formula;
@@ -100,6 +102,48 @@ private slots:
         const QImage atEnd = picture(s.field, "click-before");
         QTest::mouseClick(&s.field, Qt::LeftButton, {}, QPoint(14, s.field.height() / 2));
         QVERIFY(atEnd != picture(s.field, "click-after"));
+    }
+
+    void keysType()
+    {
+        Shown s("");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClicks(&s.field, QStringLiteral("x^2+1"));
+        QCOMPARE(s.field.latex(), QStringLiteral("x^2+1"));
+        // a function name is set upright when the word is finished
+        QTest::keyClicks(&s.field, QStringLiteral("sinx+"));
+        QCOMPARE(s.field.latex(), QStringLiteral("x^2+1\\sin x+"));
+    }
+
+    void backspaceDeletesAndCtrlZUndoes()
+    {
+        Shown s("a+b");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClick(&s.field, Qt::Key_Backspace);
+        QCOMPARE(s.field.latex(), QStringLiteral("a+"));
+        QTest::keyClick(&s.field, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(s.field.latex(), QStringLiteral("a+b"));
+        QTest::keyClick(&s.field, Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(s.field.latex(), QStringLiteral("a+"));
+    }
+
+    void anInputMethodTypesWhatItCommits()
+    {
+        Shown s(R"(\text{ab})");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QVERIFY(s.field.testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(s.field.inputMethodQuery(Qt::ImCursorRectangle).toRectF().isValid());
+        // between the two letters of the text
+        QTest::keyClick(&s.field, Qt::Key_Left);
+        const QImage before = picture(s.field, "ime-before");
+        QInputMethodEvent composing(QStringLiteral("shu"), {});
+        QApplication::sendEvent(&s.field, &composing);
+        QCOMPARE(s.field.latex(), QStringLiteral("\\text{ab}"));
+        QVERIFY(before != picture(s.field, "ime-preedit"));
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("数学"));
+        QApplication::sendEvent(&s.field, &commit);
+        QCOMPARE(s.field.latex(), QStringLiteral("\\text{a数学b}"));
     }
 };
 

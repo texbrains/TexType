@@ -2,6 +2,7 @@
 //! ui/kernel/src/kernel/atoms/.
 
 pub mod array;
+pub mod array_edit;
 pub mod macro_atom;
 pub mod placeholder;
 pub mod simple;
