@@ -2,10 +2,11 @@
 //! equations. Every conversion passes through LaTeX the way the editor does (the equation read as the editor opens
 //! it, written as the editor's insert writes it), so a converted equation is the one the user would get by opening
 //! it in the editor and inserting it, whatever format it came from. One equation that does not convert is reported
-//! and left as it is; the others are converted.
+//! and left as it is, with the reason worded for the user (`reasons`); the others are converted.
 
 use super::formulas::{self, equation_latex, mathtype_latex, produce, Wanted};
-use super::read_settings;
+use super::{read_settings, reasons, user_fonts};
+use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use convert::latex_text;
 use protocol::{
@@ -15,23 +16,34 @@ use protocol::{
 use tauri::AppHandle;
 
 /// The answer to `convertEquations`.
-pub async fn convert_equations(host: Host, request: ConvertEquations) -> ResponseBody {
+pub async fn convert_equations(
+    app: &AppHandle,
+    host: Host,
+    request: ConvertEquations,
+) -> ResponseBody {
+    let fonts = match read_settings(app) {
+        Ok(settings) => user_fonts(&settings),
+        Err(message) => {
+            return ResponseBody::Error {
+                code: ErrorCode::SettingsUnreadable,
+                message,
+            }
+        }
+    };
     blocking(move || {
+        let writing = Writing {
+            host,
+            target: request.target,
+            math_font: &request.math_font,
+            fonts,
+        };
         let equations = request
             .equations
             .iter()
             .map(|equation| {
                 converted(|| {
                     let (latex, size, display) = source_latex(equation)?;
-                    written(
-                        host,
-                        &latex,
-                        display,
-                        size,
-                        request.target,
-                        &request.math_font,
-                        equation.number.as_ref(),
-                    )
+                    written(&writing, &latex, display, size, equation.number.as_ref())
                 })
             })
             .collect();
@@ -46,8 +58,8 @@ pub async fn latex_to_equations(
     host: Host,
     request: LatexToEquations,
 ) -> ResponseBody {
-    let format = match read_settings(app) {
-        Ok(settings) => settings.insert_format,
+    let (format, fonts) = match read_settings(app) {
+        Ok(settings) => (settings.insert_format, user_fonts(&settings)),
         Err(message) => {
             return ResponseBody::Error {
                 code: ErrorCode::SettingsUnreadable,
@@ -60,6 +72,12 @@ pub async fn latex_to_equations(
         EquationFormat::MathType => ConvertTarget::MathType,
     };
     blocking(move || {
+        let writing = Writing {
+            host,
+            target,
+            math_font: &request.math_font,
+            fonts,
+        };
         let paragraphs = request
             .paragraphs
             .iter()
@@ -74,12 +92,10 @@ pub async fn latex_to_equations(
                         display: found.display,
                         result: converted(|| {
                             written(
-                                host,
+                                &writing,
                                 &found.latex,
                                 found.display,
                                 paragraph.font_size_pt,
-                                target,
-                                &request.math_font,
                                 None,
                             )
                         }),
@@ -143,18 +159,25 @@ fn source_latex(equation: &ConvertEquation) -> Result<(String, f64, bool)> {
     .map_err(|error| anyhow!(error))
 }
 
+/// What every formula of one request is written as: for which add-in, in which format, with the document's math font
+/// and the user's formula fonts.
+struct Writing<'a> {
+    host: Host,
+    target: ConvertTarget,
+    math_font: &'a str,
+    fonts: FormulaFonts,
+}
+
 /// LaTeX as an equation of the target format (or as text), as the editor's insert writes it; a Word equation
 /// numbered when `number` says so (text has no number).
 fn written(
-    host: Host,
+    writing: &Writing,
     latex: &str,
     display: bool,
     size_pt: f64,
-    target: ConvertTarget,
-    math_font: &str,
     number: Option<&EquationNumbering>,
 ) -> Result<Converted> {
-    let format = match target {
+    let format = match writing.target {
         ConvertTarget::Latex => {
             return Ok(Converted::Latex {
                 text: latex_text::written(latex, display),
@@ -168,10 +191,11 @@ fn written(
         display,
         size_pt,
         format,
-        math_font,
+        math_font: writing.math_font,
+        fonts: writing.fonts,
         original: None,
         number,
-        host,
+        host: writing.host,
     };
     Ok(Converted::Formula {
         formula: produce(&wanted)?,
@@ -180,7 +204,7 @@ fn written(
 
 fn converted(conversion: impl FnOnce() -> Result<Converted>) -> Converted {
     conversion().unwrap_or_else(|error| Converted::Failed {
-        message: format!("{error:#}"),
+        message: reasons::worded(&format!("{error:#}")),
     })
 }
 

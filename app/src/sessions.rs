@@ -16,6 +16,7 @@ mod conversions;
 mod formulas;
 #[cfg(windows)]
 mod pipe;
+mod reasons;
 
 #[cfg(windows)]
 pub use conversions::{convert_equations, latex_to_equations, number_equations};
@@ -23,6 +24,7 @@ pub use conversions::{convert_equations, latex_to_equations, number_equations};
 pub use pipe::start;
 
 use crate::editor_window::{self, EditError, EditorInput};
+use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
 use protocol::{
@@ -40,13 +42,12 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
             "an existing equation was sent without its format".into(),
         );
     }
-    let format = match request.format {
-        Some(format) => format,
-        None => match read_settings(app) {
-            Ok(settings) => settings.insert_format,
-            Err(message) => return error(ErrorCode::SettingsUnreadable, message),
-        },
+    let settings = match read_settings(app) {
+        Ok(settings) => settings,
+        Err(message) => return error(ErrorCode::SettingsUnreadable, message),
     };
+    let format = request.format.unwrap_or(settings.insert_format);
+    let fonts = user_fonts(&settings);
     let object = request.math_type_object.as_deref();
     let xml = request.word_open_xml.as_deref().unwrap_or_default();
     let (latex, font_size_pt) = match format {
@@ -76,11 +77,11 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
         let request = request.clone();
         async move {
             tauri::async_runtime::spawn_blocking(move || {
-                inserted(host, &request, format, &latex, font_size_pt)
+                inserted(host, &request, format, fonts, &latex, font_size_pt)
             })
             .await
             .map_err(|error| format!("the conversion stopped: {error}"))?
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| reasons::worded(&format!("{error:#}")))
         }
     };
     match editor_window::edit(app, input, convert).await {
@@ -102,6 +103,7 @@ fn inserted(
     host: Host,
     request: &EditEquation,
     format: EquationFormat,
+    fonts: FormulaFonts,
     latex: &str,
     font_size_pt: f64,
 ) -> Result<ResponseBody> {
@@ -122,6 +124,7 @@ fn inserted(
         size_pt: font_size_pt,
         format,
         math_font: &request.math_font,
+        fonts,
         original: original.as_deref(),
         number: request.number.as_ref(),
         host,
@@ -173,6 +176,12 @@ fn settings_answer(settings: Result<settings::UserSettings, String>) -> Response
         Ok(settings) => ResponseBody::Settings { settings },
         Err(message) => error(ErrorCode::SettingsUnreadable, message),
     }
+}
+
+/// The fonts the user's style names. A Word equation follows the document and a MathType object holds no style of
+/// ours, so no narrower scope reaches the formulas the add-ins write.
+fn user_fonts(settings: &settings::UserSettings) -> FormulaFonts {
+    FormulaFonts::of(&settings.style.font_profile, &settings.style.cjk_font)
 }
 
 pub(crate) fn read_settings(app: &AppHandle) -> Result<settings::UserSettings, String> {
@@ -228,6 +237,7 @@ pub fn command(args: &[String]) -> Result<bool> {
         size_pt: size,
         format,
         math_font: &math_font,
+        fonts: FormulaFonts::default(),
         original: None,
         number: None,
         host: Host::Word,

@@ -12,7 +12,6 @@ import type { FormulaLine } from "../types/formula";
 import { CHINESE_FONT_SIZES, pointSizes, wordFontSize } from "./fontSizes";
 import { onApplyShortcut } from "./applyShortcut";
 import { isSingleCompleteLatexEnvironment } from "@app/kernel/latex/environment.ts";
-import { insertFailure } from "./messages";
 import type { EditorBridge, EditorInput } from "./bridge";
 import { Button } from "../controls/Button";
 import { Box } from "../controls/Box";
@@ -89,9 +88,9 @@ export function EditorWindow({ bridge }: { bridge: EditorBridge }) {
     try {
       await bridge.done({ kind: "inserted", latex, fontSizePt });
     } catch (reason) {
-      // the app could not convert it: the formula stays for the user to correct
+      // the app could not convert it (its reason is worded for the user): the formula stays for the user to correct
       finishing.current = false;
-      setToast(insertFailure(String(reason), isEn));
+      setToast(String(reason));
     }
     setInserting(false);
   };

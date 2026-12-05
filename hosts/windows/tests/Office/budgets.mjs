@@ -52,6 +52,9 @@ let current = doc;
 async function timed(name, file, what, trigger, extra = {}, always = false) {
   if (only && !always && !only.test(name)) return null;
   const budget = BUDGETS[HOST][name];
+  // what must happen before the click (opening the editor), done before the watch starts: the watch takes any change
+  // after it is ready for the command's
+  await trigger.prepare?.();
   // a dialog of the add-in: until its window is listed (a poll is one popups.ps1 run, about 0.3 s, so the time is that much
   // too long at most); the document watch cannot see it, as the host is held by the dialog
   if (what === "dialog") {
@@ -81,6 +84,7 @@ async function timed(name, file, what, trigger, extra = {}, always = false) {
   const shown = (await popupList()).filter((p) => !/插入公式引用/.test(p.title));
   if (shown.length) throw new Error(`${name}: a message box: ${JSON.stringify(shown)}`);
   if (!done) throw new Error(`${name}: the host did not finish (${seen.trim()})`);
+  if (done < t0) throw new Error(`${name}: the watch saw a change ${t0 - done} ms before the click`);
   return record(name, done - t0, budget);
 }
 function record(name, ms, budget) {
@@ -102,16 +106,20 @@ const confirmed = (run) => async () => {
   const pressed = await waitFor("confirmation", async () => (await popupList("确定")).find((p) => p.pressed), 20000);
   return pressed.at;
 };
-// an editor write: the editor opened with `opener` and given `latex` (an edit: "+1" added to the formula), timed from
-// its Insert
-const editor = (opener, latex) => async () => {
-  await openEditor(opener);
-  await setLatex(latex);
-  await sleep(300);
+// an editor write: the editor opened with `opener` and given `latex` (an edit: "+1" added to the formula) before the
+// watch starts (a change while it opened ended the watch before the click: the MathType edit read about -2 s), timed
+// from its Insert
+const editor = (opener, latex) => Object.assign(async () => {
   const t0 = Date.now();
   check(await page.button(INSERT), "pressed insert");
   return t0;
-};
+}, {
+  prepare: async () => {
+    await openEditor(opener);
+    await setLatex(latex);
+    await sleep(300);
+  },
+});
 
 export async function budgets() {
   try { await measure(); }

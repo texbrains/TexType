@@ -19,8 +19,30 @@ pub struct RenderRequest {
     pub display: bool,
     pub font_size_px: f64,
     pub color: String,
-    pub letter_font: String,
-    pub chinese_font: String,
+    pub fonts: FormulaFonts,
+}
+
+/// The fonts a formula is drawn with: the letter font (Computer Modern or Times) and the Chinese font.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FormulaFonts {
+    pub letter: LetterFont,
+    pub chinese: ChineseFont,
+}
+
+impl FormulaFonts {
+    /// The fonts a style names (`fontProfile` "cm" or "ntx" and `cjkFont` of core/settings and core/formula-format);
+    /// a name the engine does not know gets its default.
+    pub fn of(font_profile: &str, cjk_font: &str) -> FormulaFonts {
+        let letter = match font_profile {
+            "cm" => LetterFont::Katex,
+            "ntx" => LetterFont::Times,
+            other => LetterFont::parse(other).unwrap_or_default(),
+        };
+        FormulaFonts {
+            letter,
+            chinese: ChineseFont::parse(cjk_font).unwrap_or_default(),
+        }
+    }
 }
 
 /// The picture: SVG `<defs>` and drawing in px around the formula's reference point (the left end of its
@@ -69,21 +91,20 @@ fn engine_options(request: &RenderRequest) -> EngineSvgOptions {
         font_size_px: request.font_size_px,
         color: request.color.clone(),
         id_prefix: None,
-        letter: LetterFont::parse(&request.letter_font).unwrap_or(LetterFont::Katex),
-        chinese: ChineseFont::parse(&request.chinese_font).unwrap_or(ChineseFont::System),
+        letter: request.fonts.letter,
+        chinese: request.fonts.chinese,
         spacing: None,
     }
 }
 
-/// A formula in the pictures' default style (16 px, black, the default fonts), as `app render` draws it.
-fn default_request(latex: String, display: bool, letter_font: &str) -> RenderRequest {
+/// A formula in the pictures' default style (16 px, black) in `fonts`, as `app render` draws it.
+fn default_request(latex: String, display: bool, fonts: FormulaFonts) -> RenderRequest {
     RenderRequest {
         latex,
         display,
         font_size_px: 16.0,
         color: "#000000".into(),
-        letter_font: letter_font.into(),
-        chinese_font: "system".into(),
+        fonts,
     }
 }
 
@@ -100,10 +121,10 @@ pub fn render(request: &RenderRequest) -> Result<Rendered> {
     })
 }
 
-/// One formula as Presentation MathML for a Word or MathType equation, read with the options of its picture in the
-/// default style; the engine's error when it cannot draw the formula.
-pub fn mathml(latex: &str, display: bool) -> Result<String> {
-    let request = default_request(latex.to_owned(), display, "katex");
+/// One formula as Presentation MathML for a Word or MathType equation, read with the options of its picture in
+/// `fonts`; the engine's error when it cannot draw the formula.
+pub fn mathml(latex: &str, display: bool, fonts: FormulaFonts) -> Result<String> {
+    let request = default_request(latex.to_owned(), display, fonts);
     typeset::mathml::latex_to_mathml(latex, &engine_options(&request))
         .map_err(|message| anyhow!(message))
 }
@@ -128,7 +149,15 @@ pub fn command(args: &[String]) -> Result<bool> {
             unknown => bail!("unknown option {unknown}\n{USAGE}"),
         }
     }
-    let request = default_request(latex, display, if times { "times" } else { "katex" });
+    let fonts = FormulaFonts {
+        letter: if times {
+            LetterFont::Times
+        } else {
+            LetterFont::Katex
+        },
+        ..FormulaFonts::default()
+    };
+    let request = default_request(latex, display, fonts);
     let r = render(&request)?;
     let svg = svg_document(&r.body, r.left, r.right, r.ascent, r.descent);
     println!("{svg}");
@@ -144,4 +173,41 @@ pub fn command(args: &[String]) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fonts_follow_the_names_in_the_settings() {
+        let defaults = settings::StyleDefaults::default();
+        assert_eq!(
+            FormulaFonts::of(&defaults.font_profile, &defaults.cjk_font),
+            FormulaFonts::default()
+        );
+        assert_eq!(
+            FormulaFonts::of("ntx", "kaiti"),
+            FormulaFonts {
+                letter: LetterFont::Times,
+                chinese: ChineseFont::Kaiti
+            }
+        );
+        assert_eq!(
+            FormulaFonts::of("times", "songti").letter,
+            LetterFont::Times
+        );
+        assert_eq!(FormulaFonts::of("", "?"), FormulaFonts::default());
+    }
+
+    #[test]
+    fn the_fonts_reach_the_picture() {
+        let draw = |font_profile| {
+            let fonts = FormulaFonts::of(font_profile, "system");
+            render(&default_request("x+1".into(), false, fonts))
+                .unwrap()
+                .body
+        };
+        assert_ne!(draw("cm"), draw("ntx"));
+    }
 }
