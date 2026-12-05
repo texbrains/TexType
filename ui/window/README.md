@@ -3,8 +3,9 @@
 **Owns**
 
 - the app's windows, written in C++ on Qt Widgets (docs/EDITOR.md): today the theme, the shared controls, the icons,
-  the texts and the formula field (read only: it draws the engine's view, `src/formula`); the editor window, the
-  module layout and the program follow
+  the texts, the formula field (read only: it draws the engine's view) and the editor field (moving and selecting
+  with core/editing: caret, markers, selection; `src/formula`); the editor window, the module layout and the
+  program follow
 - the look, in layers (tools/check-structure.mjs, rule 11): `src/theme/palette.h` (the only literal colours),
   `src/theme/roles.h` (what each colour, pattern, line and size is for), the shared controls in `src/controls`
   (`Button`, `FloatingBox`, `MenuItem`, the icons), then the windows, which read roles and use the controls only.

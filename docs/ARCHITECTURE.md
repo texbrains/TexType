@@ -16,6 +16,8 @@ core/                 Rust. What both platforms need. No windows, no Office call
   settings              the one settings store; three scopes; presets
   protocol              messages between app and add-ins; product identifiers
   mathcraft             OCR engine and model downloads (the partner's engine, unchanged)
+  editing               the editing core: the formula being edited, caret stops, moves, selection, clicks, restore
+                        (ui/kernel/EDITING.md; ported from ui/kernel/src, proven by recorded sessions)
   typeset               the formula engine: LaTeX -> atoms -> TeX's math typesetting -> the list of things to draw
                         (view: SVG pictures and the Qt windows draw it), LaTeX -> MathML for Word and MathType
                         equations, and the editor's geometry (caret stops, markers, regions)

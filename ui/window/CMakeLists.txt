@@ -15,7 +15,9 @@ qt_add_library(window STATIC
     src/controls/menu_item.h src/controls/menu_item.cpp
     src/texts.h src/texts.cpp
     src/language.h src/language.cpp
+    src/formula/paint.h src/formula/paint.cpp
     src/formula/formula_field.h src/formula/formula_field.cpp
+    src/formula/editor_field.h src/formula/editor_field.cpp
 )
 target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg app_ffi)
 
@@ -36,5 +38,12 @@ target_link_libraries(tst_controls PRIVATE window Qt6::Test)
 add_test(NAME controls COMMAND tst_controls)
 # without a screen, with the system's fonts, and Qt's libraries found where they were built
 set_tests_properties(controls PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_editor tests/tst_editor.cpp)
+target_link_libraries(tst_editor PRIVATE window Qt6::Test)
+add_test(NAME editor COMMAND tst_editor)
+set_tests_properties(editor PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

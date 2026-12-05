@@ -7,6 +7,7 @@ members = [
     "core/protocol",
     "core/mathcraft",
     "core/typeset",
+    "core/editing",
     "legacy-import",
     "app",
 ]
