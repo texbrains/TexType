@@ -36,7 +36,7 @@ let wppMathType = false;
 // a WPS Presentation control's place on the tab, as the insert format leaves it
 const wppPlace = (place, button) => (wppMathType && button !== "插入公式" && place > 1 ? place - 1 : place);
 // Ribbon clicks posted in WPS: the window they reached (Writer's Ribbon host, a presentation's frame)
-const WPS_RIBBON = /bosa_sdm|PP12FrameClass/;
+const WPS_RIBBON = /bosa_sdm|PP12FrameClass|PPTFrameClass/;
 export const PORT = 9341;
 export const kit = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(kit, "..", "..", "..", "..");
