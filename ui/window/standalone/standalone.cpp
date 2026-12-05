@@ -1,5 +1,6 @@
 // The editor window on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one). Step 1:
-// a box to type any LaTeX, the letter font and the size, and the formula drawn read only.
+// a box to type any LaTeX, the letter font and the size, and the formula to move and select in (arrows, Home/End,
+// Tab, Shift, clicks, double and triple clicks, drags).
 //   standalone                                   the window
 //   standalone --pictures <list.txt> --out <dir> [--letter cm|times] [--size <px>]
 //                                                every line of the list drawn into <dir>\<line number>.png and
@@ -8,6 +9,7 @@
 // The captions are for trying the build and are not texts of the product.
 
 #include "../src/controls/button.h"
+#include "../src/formula/editor_field.h"
 #include "../src/formula/formula_field.h"
 #include "../src/language.h"
 #include "../src/theme/roles.h"
@@ -56,7 +58,7 @@ public:
         choices->addStretch();
         column->addLayout(choices);
 
-        field_ = new FormulaField;
+        field_ = new EditorField;
         column->addWidget(field_, 0, Qt::AlignLeft);
         error_ = new QLabel;
         error_->setFont(theme::uiFont(QFont::Normal, theme::TextSizeSmall));
@@ -65,6 +67,7 @@ public:
         column->addStretch();
 
         connect(source_, &QLineEdit::textChanged, this, [this] { refresh(); });
+        connect(source_, &QLineEdit::returnPressed, this, [this] { field_->setFocus(); });
         connect(cm_, &QAbstractButton::clicked, this, [this] { letter_ = Letter::ComputerModern; refresh(); });
         connect(times_, &QAbstractButton::clicked, this, [this] { letter_ = Letter::Times; refresh(); });
         for (const auto &[button, size] : sizes_) {
@@ -95,7 +98,7 @@ private:
     Button *cm_;
     Button *times_;
     QList<std::pair<Button *, int>> sizes_;
-    FormulaField *field_;
+    EditorField *field_;
     QLabel *error_;
     Letter letter_ = Letter::ComputerModern;
     int size_ = 24;

@@ -348,6 +348,8 @@ pub struct EditorGeometry {
     pub stops: Vec<Option<CaretGeometry>>,
     /// empty-slot markers, by placeholder atom
     pub markers: HashMap<AtomId, Rect>,
+    /// each atom's region: its own material and its descendants'
+    pub regions: Regions,
 }
 
 /// The formula's atoms in offset order (the editing model's): `at(offset)`.
@@ -915,6 +917,7 @@ pub fn build_editor_geometry(
         right,
         stops,
         markers,
+        regions: regions.clone(),
     }
 }
 

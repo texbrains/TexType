@@ -208,7 +208,17 @@ pub fn editor_layout<R>(
     opts: &EngineSvgOptions,
     then: impl FnOnce(&EditorLaid) -> R,
 ) -> Result<R, String> {
-    lay_out(latex, opts, true, |l| {
+    let tree = parse_for_editor(latex)?;
+    editor_layout_tree(&tree, opts, then)
+}
+
+/// editor_layout of a formula already read (the editing model's).
+pub fn editor_layout_tree<R>(
+    tree: &Tree,
+    opts: &EngineSvgOptions,
+    then: impl FnOnce(&EditorLaid) -> R,
+) -> Result<R, String> {
+    lay_out_tree(tree, opts, true, |l| {
         let caret = caret_metrics(l.adapter.caret_fonts());
         let mut regions = compute_regions(l.ship, caret.strut_height, caret.strut_depth);
         let root = l.tree.root;
@@ -245,7 +255,23 @@ pub fn editor_layout<R>(
             .map(|&a| regions.get(a.0).map_or(0.0, |r| r.x0))
             .collect();
         let scales = l.scales.clone().unwrap_or_default();
+        // what the editor draws: placeholders hidden (the window draws their markers)
+        let parts = Parts::of(l, opts);
+        let glyphs = |tfm: &str| data::glyph_table(parts.ntx, tfm);
+        let view = view_of(
+            l.b,
+            l.ship,
+            &ViewOptions {
+                px_per_em: opts.font_size_px,
+                glyphs: &glyphs,
+                atom_color: Some(&parts.atom_color),
+                hide_glyph: Some(&parts.hide),
+                ovals: &parts.ovals,
+                color: Some(&opts.color),
+            },
+        );
         Ok(then(&EditorLaid {
+            view,
             tree: l.tree,
             geometry: GeometryLaid {
                 tree: l.tree,
@@ -265,6 +291,8 @@ pub fn editor_layout<R>(
 /// What an editor layout gives: the atoms, what the geometry reads, the caret's metrics and the x of the explicit
 /// alignment markers of the main row.
 pub struct EditorLaid<'l> {
+    /// what to draw (px around the reference point)
+    pub view: View,
     pub tree: &'l Tree,
     pub geometry: GeometryLaid<'l>,
     pub caret: CaretMetrics,
@@ -277,12 +305,20 @@ fn lay_out<R>(
     editor: bool,
     then: impl FnOnce(&Laid) -> Result<R, String>,
 ) -> Result<R, String> {
+    // an editor's formula is read as its field reads it, in display style; the layout sets an in-line one
+    let display = opts.display_mode || editor;
+    let tree = parse(latex, display)?;
+    lay_out_tree(&tree, opts, editor, then)
+}
+
+/// Read a formula as the layout reads it (custom symbols expanded); an mhchem error fails it.
+fn parse(latex: &str, display: bool) -> Result<Tree, String> {
     let expanded = match EXPAND.with(|e| e.borrow().clone()) {
         Some(f) => f(latex),
         None => latex.to_string(),
     };
     let parse_options = ParseOptions {
-        default_mode: if opts.display_mode {
+        default_mode: if display {
             DefaultMode::Math
         } else {
             DefaultMode::InlineMath
@@ -293,11 +329,29 @@ fn lay_out<R>(
     if let Some(e) = errors.iter().find(|e| e.code == "mhchem") {
         return Err(mhchem_message(e.arg.as_deref().unwrap_or("")));
     }
-    // the root's body, its `first` atom included (as the original's root.body)
-    let atoms: Vec<AtomId> = tree
-        .branch(tree.root, BranchName::Body)
-        .cloned()
-        .unwrap_or_default();
+    Ok(tree)
+}
+
+/// Read a formula as an editor's field reads it (display style; the layout decides in-line or display).
+pub fn parse_for_editor(latex: &str) -> Result<Tree, String> {
+    parse(latex, true)
+}
+
+fn lay_out_tree<R>(
+    tree: &Tree,
+    opts: &EngineSvgOptions,
+    editor: bool,
+    then: impl FnOnce(&Laid) -> Result<R, String>,
+) -> Result<R, String> {
+    // the root's body, its `first` atom included (as the original's root.body); a root environment is itself
+    let atoms: Vec<AtomId> = if tree.atom(tree.root).is_root && !tree.is(tree.root, AtomType::Root)
+    {
+        vec![tree.root]
+    } else {
+        tree.branch(tree.root, BranchName::Body)
+            .cloned()
+            .unwrap_or_default()
+    };
     let eng_cell = engine(opts.letter)?;
     let mut eng = eng_cell.borrow_mut();
     eng.set_spacing(opts.spacing.as_ref());
@@ -306,7 +360,7 @@ fn lay_out<R>(
     eng.env.editor_bin_spacing = editor;
     *eng.env.atom_scales.borrow_mut() = editor.then(HashMap::new);
     let eng = &*eng;
-    let mut adapter = Adapter::new(eng, &tree);
+    let mut adapter = Adapter::new(eng, tree);
     adapter.editor = editor;
     let mut mlist = adapter.formula(&atoms, opts.display_mode);
     let hl = Typesetter::new(&eng.env).mlist_to_hlist(&mut mlist, crate::noads::TEXT_STYLE, false);
@@ -327,7 +381,7 @@ fn lay_out<R>(
     let ship = ship_out(&b);
     // what the engine could not typeset: unknown commands, raw LaTeX (a picture refuses them; the editor shows them)
     let mut unknown: Vec<String> = Vec::new();
-    each_atom(&tree, &atoms, &mut |a| {
+    each_atom(tree, &atoms, &mut |a| {
         let at = tree.atom(a);
         let name = match at.type_ {
             Some(AtomType::Latex) => at.value.clone().unwrap_or_default(),
@@ -349,7 +403,7 @@ fn lay_out<R>(
         return Err(format!("Unsupported LaTeX: {}", first.join(", ")));
     }
     then(&Laid {
-        tree: &tree,
+        tree,
         adapter: &adapter,
         b: &b,
         ship: &ship,

@@ -1,0 +1,13 @@
+[package]
+name = "editing"
+description = "The editing core: the formula being edited, its caret stops, moves, selection, clicks and restore."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+typeset = { path = "../typeset" }
+
+[dev-dependencies]
+serde_json = "1"

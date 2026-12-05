@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 use typeset::render::{layout_view, ChineseFont, EngineSvgOptions, LetterFont};
-use typeset::view::{outline_commands, Item, OutlineId, PathCommand};
+use typeset::view::{outline_commands, Item, OutlineId, PathCommand, View};
 
 /// The letter font of a formula.
 #[repr(C)]
@@ -118,21 +118,29 @@ fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', "")).expect("no NUL is left")
 }
 
+fn engine_options(display: bool, font_size_px: f64, letter: TtLetter) -> EngineSvgOptions {
+    EngineSvgOptions {
+        display_mode: display,
+        font_size_px,
+        letter: match letter {
+            TtLetter::Cm => LetterFont::Katex,
+            TtLetter::Times => LetterFont::Times,
+        },
+        chinese: ChineseFont::System,
+        ..EngineSvgOptions::default()
+    }
+}
+
 fn view(latex: &str, options: TtViewOptions) -> Result<TtView, String> {
     measure_installed_fonts();
     let view = layout_view(
         latex,
-        &EngineSvgOptions {
-            display_mode: options.display,
-            font_size_px: options.font_size_px,
-            letter: match options.letter {
-                TtLetter::Cm => LetterFont::Katex,
-                TtLetter::Times => LetterFont::Times,
-            },
-            chinese: ChineseFont::System,
-            ..EngineSvgOptions::default()
-        },
+        &engine_options(options.display, options.font_size_px, options.letter),
     )?;
+    Ok(tt_view_of(&view))
+}
+
+fn tt_view_of(view: &View) -> TtView {
     let mut strings = Vec::new();
     let mut keep = |text: Option<&str>| -> *const c_char {
         match text {
@@ -228,7 +236,7 @@ fn view(latex: &str, options: TtViewOptions) -> Result<TtView, String> {
             },
         });
     }
-    Ok(TtView {
+    TtView {
         extent: TtExtent {
             left: view.left,
             right: view.right,
@@ -237,7 +245,7 @@ fn view(latex: &str, options: TtViewOptions) -> Result<TtView, String> {
         },
         items,
         _strings: strings,
-    })
+    }
 }
 
 /// Lays out `latex` (UTF-8). On success a view to free with `tt_view_free`; on failure null, and `*error` (when
@@ -355,5 +363,373 @@ pub unsafe extern "C" fn tt_string_free(text: *mut c_char) {
     if !text.is_null() {
         // SAFETY: made by CString::into_raw here, freed once (above)
         drop(unsafe { CString::from_raw(text) });
+    }
+}
+
+// ------------------------------------------------------------------ the editor --
+
+/// How an editor's formula is laid out and where it is drawn.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TtEditorOptions {
+    pub display: bool,
+    pub font_size_px: f64,
+    pub letter: TtLetter,
+    /// device pixels per logical pixel (clicks are counted in device pixels, as AxMath counts them)
+    pub device_pixel_ratio: f64,
+}
+
+/// A key the editor moves with.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum TtKey {
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Tab,
+}
+
+/// The caret to draw, px from the formula's reference point: the bar at x from top to bottom (`left`: it stands left
+/// of x, against an empty slot's marker, else centred on it), as wide as `scale` of the formula's caret, and with
+/// `line` a line from line_x0 to line_x1 along the bar's foot.
+#[repr(C)]
+pub struct TtCaret {
+    pub x: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub scale: f64,
+    pub left: bool,
+    pub line: bool,
+    pub line_x0: f64,
+    pub line_x1: f64,
+}
+
+/// A rectangle, px from the formula's reference point; `selected`: an empty slot's marker the caret is in.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TtRect {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub selected: bool,
+}
+
+/// A formula being edited (opaque to C).
+pub struct TtEditor {
+    model: editing::Model,
+    options: TtEditorOptions,
+    view: TtView,
+    /// the stop a mouse press anchored at, while the button is held
+    pressed: Option<usize>,
+    markers: Vec<TtRect>,
+    selection: Vec<TtRect>,
+}
+
+const TEN_PT: f64 = 10.0 * 65536.0;
+
+impl TtEditor {
+    fn px(&self) -> f64 {
+        self.options.font_size_px / TEN_PT
+    }
+
+    fn lay_out(&mut self) -> Result<(), String> {
+        let o = self.options;
+        self.model
+            .lay_out(&engine_options(o.display, o.font_size_px, o.letter))?;
+        self.view = tt_view_of(self.model.view.as_ref().expect("laid out"));
+        Ok(())
+    }
+
+    /// Where the formula is drawn for a click: its reference point at (0, 0), its row its drawn box.
+    fn frame(&self) -> editing::pointer::Frame {
+        let px = self.px();
+        let g = self.model.geometry.as_ref().expect("laid out");
+        editing::pointer::Frame {
+            left: 0.0,
+            baseline_top: 0.0,
+            px_per_sp: px,
+            band_top: -g.height * px,
+            band_bottom: g.depth * px,
+            scale: self.options.device_pixel_ratio,
+            font_px: self.options.font_size_px,
+        }
+    }
+
+    fn rect(&self, r: typeset::geometry::Rect, selected: bool) -> TtRect {
+        let px = self.px();
+        TtRect {
+            x0: r.x0 * px,
+            y0: r.y0 * px,
+            x1: r.x1 * px,
+            y1: r.y1 * px,
+            selected,
+        }
+    }
+}
+
+fn editor(latex: &str, options: TtEditorOptions) -> Result<TtEditor, String> {
+    measure_installed_fonts();
+    let model = editing::Model::from_latex(latex, editing::structures::FractionOrder::default())?;
+    let mut editor = TtEditor {
+        model,
+        options,
+        view: tt_view_of(&View {
+            left: 0.0,
+            right: 0.0,
+            ascent: 0.0,
+            descent: 0.0,
+            items: Vec::new(),
+            missing: Vec::new(),
+        }),
+        pressed: None,
+        markers: Vec::new(),
+        selection: Vec::new(),
+    };
+    editor.lay_out()?;
+    // the caret at the formula's end, as an opened formula has it
+    let stops = editing::stops::allowed_stops(&editor.model);
+    if let Some(&last) = stops.last() {
+        editing::navigation::go_to_stop(&mut editor.model, last);
+    }
+    Ok(editor)
+}
+
+/// A formula to edit (UTF-8 LaTeX), laid out; null on failure with `*error` as in `tt_view_new`.
+///
+/// # Safety
+/// `latex` is a NUL-terminated string; `error` is null or points to a writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_new(
+    latex: *const c_char,
+    options: TtEditorOptions,
+    error: *mut *mut c_char,
+) -> *mut TtEditor {
+    // SAFETY: the caller hands a NUL-terminated string (above)
+    let latex = unsafe { CStr::from_ptr(latex) }.to_string_lossy();
+    match editor(&latex, options) {
+        Ok(e) => Box::into_raw(Box::new(e)),
+        Err(message) => {
+            if !error.is_null() {
+                // SAFETY: the caller hands a writable pointer (above)
+                unsafe { *error = c_string(&message).into_raw() };
+            }
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Frees an editor from `tt_editor_new` (null is allowed).
+///
+/// # Safety
+/// `editor` came from `tt_editor_new` and is not used after.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_free(editor: *mut TtEditor) {
+    if !editor.is_null() {
+        // SAFETY: made by Box::into_raw in tt_editor_new, freed once (above)
+        drop(unsafe { Box::from_raw(editor) });
+    }
+}
+
+/// What the editor's formula draws (placeholders left out: their markers are `tt_editor_markers`); valid until the
+/// formula changes.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_view(editor: *const TtEditor) -> *const TtView {
+    // SAFETY: a live editor (above)
+    unsafe { &(*editor).view }
+}
+
+/// A key: Left/Right (Shift: the selection grows), Up/Down (Shift too), Home/End, Tab (Shift: back). True when the
+/// caret or the selection changed.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_key(editor: *mut TtEditor, key: TtKey, shift: bool) -> bool {
+    use editing::navigation::{move_horizontal, move_to_slot_edge, tab, vertical, Direction};
+    // SAFETY: a live editor (above)
+    let e = unsafe { &mut *editor };
+    let m = &mut e.model;
+    let before = (m.anchor(), m.position(), m.caret_level());
+    let dir = |forward: bool| {
+        if forward {
+            Direction::Forward
+        } else {
+            Direction::Back
+        }
+    };
+    match key {
+        TtKey::Left | TtKey::Right => {
+            let d = dir(matches!(key, TtKey::Right));
+            if shift {
+                editing::selection::extend(m, d);
+            } else {
+                move_horizontal(m, d);
+            }
+        }
+        TtKey::Up | TtKey::Down => {
+            vertical(m, dir(matches!(key, TtKey::Down)), shift);
+        }
+        TtKey::Home | TtKey::End => {
+            move_to_slot_edge(m, dir(matches!(key, TtKey::End)), true);
+        }
+        TtKey::Tab => {
+            tab(m, dir(!shift), &mut |_| false);
+        }
+    }
+    (m.anchor(), m.position(), m.caret_level()) != before
+}
+
+/// A mouse press at (x, y), px from the formula's reference point: one click places the caret (Shift: the selection
+/// grows to the point), two select the item there, three the slot there. The button is held until `tt_editor_release`.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_press(
+    editor: *mut TtEditor,
+    x: f64,
+    y: f64,
+    count: u32,
+    shift: bool,
+) {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &mut *editor };
+    let frame = e.frame();
+    let Some(stop) = editing::pointer::hit_test(&e.model, &frame, x, y) else {
+        return;
+    };
+    match count {
+        1 if shift => {
+            editing::selection::extend_to(&mut e.model, stop);
+        }
+        1 => {
+            editing::navigation::go_to_stop(&mut e.model, stop);
+            e.pressed = Some(stop);
+        }
+        2 => {
+            if let Some(item) = editing::pointer::item_at(&e.model, frame.to_formula(x, y)) {
+                editing::selection::select_item(&mut e.model, item);
+            }
+        }
+        _ => {
+            editing::selection::select_slot(&mut e.model, stop);
+        }
+    }
+}
+
+/// The mouse moved to (x, y) with the button held: the selection runs from the press to the stop there.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_drag(editor: *mut TtEditor, x: f64, y: f64) {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &mut *editor };
+    let Some(anchor) = e.pressed else { return };
+    let frame = e.frame();
+    if let Some(stop) = editing::pointer::hit_test(&e.model, &frame, x, y) {
+        editing::selection::select(&mut e.model, anchor, stop);
+    }
+}
+
+/// The button was let go.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_release(editor: *mut TtEditor) {
+    // SAFETY: a live editor (above)
+    unsafe { (*editor).pressed = None };
+}
+
+/// The caret into `*caret`; false when none is shown (a range is selected).
+///
+/// # Safety
+/// `editor` is a live editor; `caret` points to a writable TtCaret.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_caret(editor: *const TtEditor, caret: *mut TtCaret) -> bool {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &*editor };
+    let Some(c) = editing::shapes::caret(&e.model) else {
+        return false;
+    };
+    let px = e.px();
+    let (x0, x1) = c.line.unwrap_or((0.0, 0.0));
+    // SAFETY: a writable TtCaret (above)
+    unsafe {
+        *caret = TtCaret {
+            x: c.x * px,
+            top: c.top * px,
+            bottom: c.bottom * px,
+            scale: c.scale,
+            left: c.left,
+            line: c.line.is_some(),
+            line_x0: x0 * px,
+            line_x1: x1 * px,
+        };
+    }
+    true
+}
+
+/// The empty slots' markers; `*count` gets their number. Valid until the next call.
+///
+/// # Safety
+/// `editor` is a live editor; `count` points to a writable size.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_markers(
+    editor: *mut TtEditor,
+    count: *mut usize,
+) -> *const TtRect {
+    // SAFETY: a live editor and a writable count (above)
+    let e = unsafe { &mut *editor };
+    e.markers = editing::shapes::markers(&e.model)
+        .into_iter()
+        .map(|m| e.rect(m.rect, m.selected))
+        .collect();
+    unsafe { *count = e.markers.len() };
+    e.markers.as_ptr()
+}
+
+/// The boxes of the selection; `*count` gets their number. Valid until the next call.
+///
+/// # Safety
+/// `editor` is a live editor; `count` points to a writable size.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_selection(
+    editor: *mut TtEditor,
+    count: *mut usize,
+) -> *const TtRect {
+    // SAFETY: a live editor and a writable count (above)
+    let e = unsafe { &mut *editor };
+    e.selection = editing::shapes::selection_boxes(&e.model)
+        .into_iter()
+        .map(|r| e.rect(r, false))
+        .collect();
+    unsafe { *count = e.selection.len() };
+    e.selection.as_ptr()
+}
+
+/// The drawn box of the editor's formula, px: room for every caret and marker (left 0).
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_extent(editor: *const TtEditor) -> TtExtent {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &*editor };
+    let g = e.model.geometry.as_ref().expect("laid out");
+    let px = e.px();
+    TtExtent {
+        left: e.view.extent.left,
+        right: e.view.extent.right.max((g.width + g.right) * px),
+        ascent: e.view.extent.ascent.max(g.height * px),
+        descent: e.view.extent.descent.max(g.depth * px),
     }
 }

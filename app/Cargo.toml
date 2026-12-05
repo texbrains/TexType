@@ -28,6 +28,7 @@ tauri = { version = "2", features = ["custom-protocol"] }
 convert = { path = "../core/convert" }
 settings = { path = "../core/settings" }
 typeset = { path = "../core/typeset" }
+editing = { path = "../core/editing" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]

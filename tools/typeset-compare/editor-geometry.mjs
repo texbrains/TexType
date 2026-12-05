@@ -24,6 +24,8 @@ await build({
   },
   ssr: { noExternal: true },
 });
+// the kernel's editor element is defined when its module loads; Node has no DOM, so a bare class stands in
+globalThis.HTMLElement ??= class {};
 const kernel = await import(pathToFileURL(`${outDir}/geometry.mjs`).href);
 kernel.installTexLayout();
 

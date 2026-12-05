@@ -19,6 +19,11 @@ struct Roles {
     QColor primary;   // the primary action and a solid chosen one
     QColor onPrimary; // what stands on it
     QColor boxFrame;  // a floating box's frame
+    // in a formula being edited
+    QColor caret;
+    QColor selection;      // behind what is selected
+    QColor marker;         // an empty slot
+    QColor markerCurrent;  // the empty slot the caret is in
 };
 
 // The roles of the one colour scheme.
