@@ -52,9 +52,12 @@ impl Tokenizer {
         self.s.get(self.pos).map(String::as_str)
     }
 
-    /// The rest of the input, joined (what the regular expressions of the original see).
-    fn rest(&self) -> String {
-        self.s[self.pos.min(self.s.len())..].concat()
+    /// The characters of the rest of the input (what the regular expressions of the original see), read lazily:
+    /// joining the whole rest for every token made tokenizing quadratic.
+    fn rest_chars(&self) -> impl Iterator<Item = char> + '_ {
+        self.s[self.pos.min(self.s.len())..]
+            .iter()
+            .flat_map(|g| g.chars())
     }
 
     /// Advance past a match of `len` UTF-16 units (the original adds the match length to its grapheme index).
@@ -64,35 +67,33 @@ impl Tokenizer {
     }
 
     fn match_spaces(&mut self, many: bool) -> bool {
-        let rest = self.rest();
-        let mut end = 0;
-        for c in rest.chars() {
+        let mut matched = String::new();
+        for c in self.rest_chars() {
             let mut buf = [0u8; 4];
             if !is_space_char(c.encode_utf8(&mut buf)) {
                 break;
             }
-            end += c.len_utf8();
+            matched.push(c);
             if !many {
                 break;
             }
         }
-        if end == 0 {
+        if matched.is_empty() {
             return false;
         }
-        self.advance(&rest[..end]);
+        self.advance(&matched);
         true
     }
 
     fn match_letters(&mut self) -> String {
-        let rest = self.rest();
-        let end = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_alphabetic() || *b == b'*')
-            .count();
-        if end == 0 {
+        let matched: String = self
+            .rest_chars()
+            .take_while(|c| c.is_ascii_alphabetic() || *c == '*')
+            .collect();
+        if matched.is_empty() {
             return String::new();
         }
-        self.advance(&rest[..end])
+        self.advance(&matched)
     }
 
     fn match_hex(&mut self) -> String {
@@ -101,7 +102,8 @@ impl Tokenizer {
             Regex::new(r"^(\^(\^(\^(\^[\da-f])?[\da-f])?[\da-f])?[\da-f])?[\da-f]{2}")
                 .expect("hex pattern")
         });
-        let rest = self.rest();
+        // a match is at most 10 characters long
+        let rest: String = self.rest_chars().take(16).collect();
         match re.find(&rest) {
             Some(m) if !m.as_str().is_empty() => {
                 let s = m.as_str().to_string();

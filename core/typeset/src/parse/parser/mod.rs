@@ -240,7 +240,8 @@ impl Parser {
         root: bool,
     ) {
         let i = self.ctx_index();
-        let current = self.contexts[i].clone();
+        // (not the whole context: cloning its math list made every group cost the length of the list around it)
+        let current = &self.contexts[i];
         let context = if root {
             ParsingContext {
                 parent: current.parent,

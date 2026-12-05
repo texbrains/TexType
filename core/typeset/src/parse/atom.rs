@@ -255,6 +255,8 @@ pub struct Tree {
     /// the argument of a style or mode command (`\mathbf{AB}`, `\text{..}`) each atom was read in, numbered: the
     /// atoms keep the style, the group of the source is kept here (MathML writes one group per argument)
     pub arguments: HashMap<AtomId, u32>,
+    /// the number of the next argument group (`mark_argument`)
+    next_argument: u32,
     /// the atoms read from a character typed as itself (`∂`, not `\partial`): MathML writes what was typed
     pub typed: std::collections::HashSet<AtomId>,
 }
@@ -266,9 +268,11 @@ impl Tree {
 
     /// Mark atoms as one argument of a style or mode command (`arguments`).
     pub fn mark_argument(&mut self, atoms: &[AtomId]) {
-        let group = self.arguments.values().max().map_or(0, |g| g + 1);
+        // one more than the largest group given, kept rather than searched for in `arguments` each time
+        let group = self.next_argument;
         for &a in atoms {
             self.arguments.insert(a, group);
+            self.next_argument = group + 1;
         }
     }
 
