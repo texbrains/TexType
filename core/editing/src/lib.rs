@@ -3,6 +3,13 @@
 //! the parts of the editing model it drives (offsets and selection, ui/kernel/src/kernel/editor-model); the windows
 //! send it events and draw what it returns (core/typeset's view and geometry). No window code.
 //!
+//! - `editor`: the formula being edited and the keys it takes; `typing` (characters, symbol sequences, inserting
+//!   LaTeX), `latex_box` (a command typed with its candidates), `source_wrapper` (\mathbf, \bar typed around their
+//!   argument), `fences`, `delete` and `delete_range`, `arrays` (rows, columns, Enter and &), `styling` (the typed
+//!   style and the style buttons), `judge` with `judgment` (upright names and units, quick escapes), `mouse`;
+//! - `history`: undo and redo;
+//! - `completion`: the candidates of a command being typed;
+//! - `content`: the atoms of a range, their LaTeX, removing them;
 //! - `model`: the atoms in offset order, the selection, the caret's level, the last layout's geometry;
 //! - `structures`: the slots of every structure in keyboard order (the one table);
 //! - `stops`: where the caret may stand;
@@ -13,14 +20,29 @@
 //! - `text`: text and math at text runs;
 //! - `restore`: the caret carried through a rewrite.
 
+pub mod arrays;
+pub mod completion;
+pub mod content;
+mod delete;
+mod delete_range;
+pub mod editor;
+mod fences;
+pub mod history;
+mod judge;
+pub mod judgment;
+mod latex_box;
 pub mod model;
+mod mouse;
 pub mod navigation;
 pub mod pointer;
 pub mod restore;
 pub mod selection;
 pub mod shapes;
+mod source_wrapper;
 pub mod stops;
 pub mod structures;
+pub mod styling;
 pub mod text;
+mod typing;
 
 pub use model::Model;

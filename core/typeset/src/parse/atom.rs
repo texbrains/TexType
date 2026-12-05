@@ -77,7 +77,11 @@ pub enum AtomKind {
         is_suggestion: bool,
         is_error: bool,
     },
-    LatexGroup,
+    /// a raw LaTeX editing zone; `source_wrapper`: an editor's source wrapper (a command typed around its argument),
+    /// written as typed
+    LatexGroup {
+        source_wrapper: bool,
+    },
     LeftRight {
         variant: String,
         left_delim: Option<String>,
@@ -407,7 +411,7 @@ impl Tree {
     }
 
     /// Create a named branch if it does not exist. An array has no named branches: what is added to one is lost.
-    fn create_branch(&mut self, id: AtomId, name: BranchName) -> bool {
+    pub fn create_branch(&mut self, id: AtomId, name: BranchName) -> bool {
         if matches!(self.atom(id).kind, AtomKind::Array(_)) {
             self.set_dirty(id);
             return false;
@@ -445,6 +449,105 @@ impl Tree {
             }
         }
         self.set_dirty(id);
+    }
+
+    /// The atoms of a branch, named or an array's cell, to change; a missing named branch is made (with its `first`
+    /// atom). None for a cell that does not exist.
+    fn slot_mut(&mut self, id: AtomId, branch: Branch) -> Option<&mut Vec<AtomId>> {
+        match branch {
+            Branch::Named(name) => {
+                if !self.create_branch(id, name) {
+                    return None;
+                }
+                self.atom_mut(id).branches.slot(name).as_mut()
+            }
+            Branch::Cell(r, c) => match &mut self.atom_mut(id).kind {
+                AtomKind::Array(a) => a.rows.get_mut(r)?.get_mut(c)?.as_mut(),
+                _ => None,
+            },
+        }
+    }
+
+    fn adopt(&mut self, id: AtomId, child: AtomId, branch: Branch) {
+        let c = self.atom_mut(child);
+        c.parent = Some(id);
+        c.parent_branch = Some(branch);
+    }
+
+    /// Atom.addChildrenAfter: `children` go into `after`'s branch right after it; the last of them.
+    pub fn add_children_after(
+        &mut self,
+        id: AtomId,
+        children: &[AtomId],
+        after: AtomId,
+    ) -> Option<AtomId> {
+        let branch = self
+            .atom(after)
+            .parent_branch
+            .expect("a child has a branch");
+        if let Some(list) = self.slot_mut(id, branch) {
+            let at = list
+                .iter()
+                .position(|&x| x == after)
+                .map_or(list.len(), |i| i + 1);
+            list.splice(at..at, children.iter().copied());
+        }
+        self.set_dirty(id);
+        for &child in children {
+            self.adopt(id, child, branch);
+        }
+        children.last().copied()
+    }
+
+    /// Atom.addChildAfter.
+    pub fn add_child_after(&mut self, id: AtomId, child: AtomId, after: AtomId) {
+        self.add_children_after(id, &[child], after);
+    }
+
+    /// Atom.addChildBefore.
+    pub fn add_child_before(&mut self, id: AtomId, child: AtomId, before: AtomId) {
+        let branch = self
+            .atom(before)
+            .parent_branch
+            .expect("a child has a branch");
+        if let Some(list) = self.slot_mut(id, branch) {
+            let at = list.iter().position(|&x| x == before).unwrap_or(0);
+            list.insert(at, child);
+        }
+        self.set_dirty(id);
+        self.adopt(id, child, branch);
+    }
+
+    /// Atom.removeChild: a `first` atom stays.
+    pub fn remove_child(&mut self, id: AtomId, child: AtomId) {
+        if self.is(child, AtomType::First) {
+            return;
+        }
+        let branch = self
+            .atom(child)
+            .parent_branch
+            .expect("a child has a branch");
+        if let Some(list) = self.slot_mut(id, branch) {
+            list.retain(|&x| x != child);
+        }
+        self.set_dirty(id);
+        let c = self.atom_mut(child);
+        c.parent = None;
+        c.parent_branch = None;
+    }
+
+    /// Atom.removeBranch: the branch's atoms without its `first` atom, detached.
+    pub fn remove_branch(&mut self, id: AtomId, name: BranchName) -> Vec<AtomId> {
+        let Some(children) = self.atom_mut(id).branches.slot(name).take() else {
+            return Vec::new();
+        };
+        for &child in &children {
+            let c = self.atom_mut(child);
+            c.parent = None;
+            c.parent_branch = None;
+        }
+        self.set_dirty(id);
+        children.into_iter().skip(1).collect()
     }
 
     /// The children in keyboard order, each after its own descendants (the getter `children` without an editing

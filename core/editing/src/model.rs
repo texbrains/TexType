@@ -27,6 +27,16 @@ pub(crate) struct Started {
     pub hi: usize,
 }
 
+/// The content, selection and mode to come back to (getState): an inline shortcut's start, an undo step.
+#[derive(Clone)]
+pub struct State {
+    tree: Tree,
+    root: AtomId,
+    anchor: usize,
+    position: usize,
+    mode: Mode,
+}
+
 pub struct Model {
     pub tree: Tree,
     /// the model's root: the formula's root atom, or a root environment (align, gather, ...) itself
@@ -115,6 +125,25 @@ impl Model {
     }
 
     /// Read the atoms' order again (after the formula changed).
+    pub fn state(&self) -> State {
+        State {
+            tree: self.tree.clone(),
+            root: self.root,
+            anchor: self.anchor,
+            position: self.position,
+            mode: self.mode,
+        }
+    }
+
+    /// Come back to a state (setState).
+    pub fn set_state(&mut self, state: &State) {
+        self.tree = state.tree.clone();
+        self.root = state.root;
+        self.mode = state.mode;
+        self.refresh_offsets();
+        self.set_selection(state.anchor, state.position);
+    }
+
     pub fn refresh_offsets(&mut self) {
         self.atoms = structures::children(&self.tree, self.root, self.fraction_order);
         let last = self.last_offset();

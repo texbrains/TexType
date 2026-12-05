@@ -4,6 +4,8 @@
 #include "paint.h"
 
 #include <QApplication>
+#include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -32,6 +34,7 @@ EditorField::EditorField(QWidget *parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::IBeamCursor);
+    setAttribute(Qt::WA_InputMethodEnabled);
     blink_.setInterval(BlinkMs);
     connect(&blink_, &QTimer::timeout, this, [this] {
         caretOn_ = !caretOn_;
@@ -72,6 +75,15 @@ void EditorField::rebuild()
     caretMoved();
 }
 
+QString EditorField::latex() const
+{
+    if (!editor_) return {};
+    char *utf8 = tt_editor_latex(editor_.get());
+    const QString latex = QString::fromUtf8(utf8);
+    tt_string_free(utf8);
+    return latex;
+}
+
 QSize EditorField::sizeHint() const
 {
     if (!editor_) return {2 * Padding, 2 * Padding};
@@ -97,6 +109,20 @@ void EditorField::caretMoved()
     caretOn_ = true;
     if (hasFocus()) blink_.start();
     update();
+}
+
+void EditorField::edited()
+{
+    updateGeometry();
+    caretMoved();
+    QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+}
+
+QRectF EditorField::caretRect() const
+{
+    TtCaret caret;
+    if (!editor_ || !tt_editor_caret(editor_.get(), &caret)) return {};
+    return QRectF(QPointF(caret.x, caret.top) + origin(), QPointF(caret.x + 1, caret.bottom) + origin());
 }
 
 void EditorField::paintEvent(QPaintEvent *)
@@ -130,12 +156,22 @@ void EditorField::paintEvent(QPaintEvent *)
     painter.fillRect(QRectF(left, caret.top, bar, bottom - caret.top), roles().caret);
     if (caret.line)
         painter.fillRect(QRectF(caret.line_x0 - bar / 2, caret.bottom, caret.line_x1 - caret.line_x0 + bar, line), roles().caret);
+    // the input method's composition, underlined, right of the caret
+    if (!preedit_.isEmpty()) {
+        QFont font = painter.font();
+        font.setPixelSize(qMax(1, qRound(em * 0.8)));
+        font.setUnderline(true);
+        painter.setFont(font);
+        painter.setPen(roles().text);
+        painter.drawText(QPointF(caret.x + bar, caret.bottom - (caret.bottom - caret.top) * 0.25), preedit_);
+    }
 }
 
 void EditorField::keyPressEvent(QKeyEvent *event)
 {
     if (!editor_) return QWidget::keyPressEvent(event);
-    const bool shift = event->modifiers() & Qt::ShiftModifier;
+    const Qt::KeyboardModifiers held = event->modifiers();
+    const TtModifiers m{bool(held & Qt::ShiftModifier), bool(held & Qt::ControlModifier), bool(held & Qt::AltModifier)};
     TtKey key;
     switch (event->key()) {
     case Qt::Key_Left: key = TtKey_Left; break;
@@ -144,12 +180,53 @@ void EditorField::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Down: key = TtKey_Down; break;
     case Qt::Key_Home: key = TtKey_Home; break;
     case Qt::Key_End: key = TtKey_End; break;
-    case Qt::Key_Tab:
+    case Qt::Key_Tab: key = TtKey_Tab; break;
     case Qt::Key_Backtab: key = TtKey_Tab; break;
-    default: return QWidget::keyPressEvent(event);
+    case Qt::Key_Backspace: key = TtKey_Backspace; break;
+    case Qt::Key_Delete: key = TtKey_Delete; break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter: key = TtKey_Enter; break;
+    case Qt::Key_Escape: key = TtKey_Escape; break;
+    default: {
+        // Ctrl with a letter (Ctrl+Z, Ctrl+Y): the letter, not the control character the key's text holds
+        if (m.ctrl && event->key() >= Qt::Key_A && event->key() <= Qt::Key_Z) {
+            tt_editor_char(editor_.get(), char32_t(U'a' + (event->key() - Qt::Key_A)), m);
+            edited();
+            return;
+        }
+        const QString text = event->text();
+        if (text.isEmpty() || !text.at(0).isPrint()) return QWidget::keyPressEvent(event);
+        // (the window has no rows: Enter's split and the row's alignment marker are a document's)
+        for (const char32_t c : text.toUcs4()) tt_editor_char(editor_.get(), c, m);
+        edited();
+        return;
     }
-    tt_editor_key(editor_.get(), key, shift || event->key() == Qt::Key_Backtab);
-    caretMoved();
+    }
+    // Backtab is Shift+Tab whatever the modifiers say
+    const TtModifiers withShift{m.shift || event->key() == Qt::Key_Backtab, m.ctrl, m.alt};
+    tt_editor_key(editor_.get(), key, withShift);
+    edited();
+}
+
+void EditorField::inputMethodEvent(QInputMethodEvent *event)
+{
+    if (!editor_) return;
+    if (!event->commitString().isEmpty()) {
+        const QByteArray utf8 = event->commitString().toUtf8();
+        tt_editor_commit(editor_.get(), utf8.constData());
+    }
+    preedit_ = event->preeditString();
+    edited();
+    event->accept();
+}
+
+QVariant EditorField::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    switch (query) {
+    case Qt::ImEnabled: return editor_ != nullptr;
+    case Qt::ImCursorRectangle: return caretRect();
+    default: return QWidget::inputMethodQuery(query);
+    }
 }
 
 void EditorField::mousePressEvent(QMouseEvent *event)
@@ -160,7 +237,7 @@ void EditorField::mousePressEvent(QMouseEvent *event)
     const bool triple = sinceDouble_.isValid() && sinceDouble_.elapsed() < QApplication::styleHints()->mouseDoubleClickInterval();
     sinceDouble_.invalidate();
     tt_editor_press(editor_.get(), p.x(), p.y(), triple ? 3 : 1, event->modifiers() & Qt::ShiftModifier);
-    caretMoved();
+    edited();
 }
 
 void EditorField::mouseDoubleClickEvent(QMouseEvent *event)
@@ -169,7 +246,7 @@ void EditorField::mouseDoubleClickEvent(QMouseEvent *event)
     const QPointF p = formulaPoint(event->position());
     tt_editor_press(editor_.get(), p.x(), p.y(), 2, false);
     sinceDouble_.start();
-    caretMoved();
+    edited();
 }
 
 void EditorField::mouseMoveEvent(QMouseEvent *event)
@@ -182,7 +259,7 @@ void EditorField::mouseMoveEvent(QMouseEvent *event)
     }
     const QPointF p = formulaPoint(event->position());
     tt_editor_drag(editor_.get(), p.x(), p.y());
-    caretMoved();
+    edited();
 }
 
 void EditorField::mouseReleaseEvent(QMouseEvent *)
@@ -199,6 +276,7 @@ void EditorField::focusInEvent(QFocusEvent *event)
 void EditorField::focusOutEvent(QFocusEvent *event)
 {
     QWidget::focusOutEvent(event);
+    preedit_.clear();
     blink_.stop();
     update();
 }

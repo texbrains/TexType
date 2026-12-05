@@ -138,7 +138,9 @@ pub fn new_latex_group(tree: &mut Tree, latex: &str) -> AtomId {
             mode: Some(ParseMode::Latex),
             ..Default::default()
         },
-        AtomKind::LatexGroup,
+        AtomKind::LatexGroup {
+            source_wrapper: false,
+        },
     );
     let body: Vec<AtomId> = latex
         .chars()
@@ -147,6 +149,13 @@ pub fn new_latex_group(tree: &mut Tree, latex: &str) -> AtomId {
     tree.set_children(id, Some(&body), BranchName::Body);
     tree.atom_mut(id).skip_boundary = true;
     id
+}
+
+/// Mark a LaTeX group as an editor's source wrapper: it is written as typed.
+pub fn mark_source_wrapper(tree: &mut Tree, id: AtomId) {
+    if let AtomKind::LatexGroup { source_wrapper } = &mut tree.atom_mut(id).kind {
+        *source_wrapper = true;
+    }
 }
 
 /// The base options a class constructor passes on from CreateAtomOptions.

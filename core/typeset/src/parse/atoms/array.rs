@@ -142,6 +142,8 @@ pub struct ArrayData {
     pub min_rows: usize,
     pub max_rows: f64,
     pub classes: Vec<String>,
+    /// the rows of an aligned typed without an alignment point yet: written with `&` before their first relation
+    pub provisional_align_rows: Vec<usize>,
 }
 
 /// The options of the ArrayAtom constructor.
@@ -206,7 +208,7 @@ pub fn array_data(tree: &Tree, id: AtomId) -> Option<&ArrayData> {
     }
 }
 
-fn new_first(tree: &mut Tree, mode: ParseMode) -> AtomId {
+pub(super) fn new_first(tree: &mut Tree, mode: ParseMode) -> AtomId {
     tree.new_atom(AtomOptions {
         type_: Some(AtomType::First),
         mode: Some(mode),
@@ -214,7 +216,10 @@ fn new_first(tree: &mut Tree, mode: ParseMode) -> AtomId {
     })
 }
 
-fn wrappers_of<'a>(tree: &'a Tree, cell: Option<&Vec<AtomId>>) -> Option<&'a Vec<CellWrapper>> {
+pub(super) fn wrappers_of<'a>(
+    tree: &'a Tree,
+    cell: Option<&Vec<AtomId>>,
+) -> Option<&'a Vec<CellWrapper>> {
     cell.and_then(|c| c.first())
         .and_then(|f| tree.cell_wrappers.get(f))
 }
@@ -223,6 +228,56 @@ fn row_width(tree: &Tree, row: &[Vec<AtomId>]) -> usize {
     row.iter()
         .map(|cell| cell_wrapper_span(wrappers_of(tree, Some(cell))))
         .sum()
+}
+
+fn visible_atoms(tree: &Tree, cell: &[AtomId]) -> Vec<AtomId> {
+    cell.iter()
+        .copied()
+        .filter(|&x| !tree.is(x, AtomType::First))
+        .collect()
+}
+
+/// Where a provisional aligned row is split (kernelAutoAlignPoint): before its first relation, when everything is in
+/// its second cell.
+fn auto_align_point(tree: &Tree, a: &ArrayData, row: usize) -> Option<usize> {
+    if a.environment_name != "aligned" || !a.provisional_align_rows.contains(&row) {
+        return None;
+    }
+    let cells = a.rows.get(row)?;
+    let visible = |c: Option<&Option<Vec<AtomId>>>| {
+        visible_atoms(tree, c.and_then(|c| c.as_deref()).unwrap_or(&[]))
+    };
+    if !visible(cells.first()).is_empty()
+        || cells.iter().skip(2).any(|c| !visible(Some(c)).is_empty())
+    {
+        return None;
+    }
+    if wrappers_of(tree, cells.get(1).and_then(|c| c.as_ref())).is_some_and(|w| !w.is_empty()) {
+        return None;
+    }
+    let at = visible(cells.get(1))
+        .iter()
+        .position(|&x| tree.is(x, AtomType::Mrel) && tree.atom(x).mode != ParseMode::Text)?;
+    (at > 0).then_some(at)
+}
+
+impl ArrayData {
+    pub fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+    pub fn col_count(&self) -> usize {
+        self.rows.first().map_or(0, Vec::len)
+    }
+    /// The number of content columns the format allows (maxColumns).
+    pub fn max_columns(&self) -> usize {
+        self.col_format
+            .iter()
+            .filter(|c| matches!(c, ColumnFormat::Align(_)))
+            .count()
+    }
+    pub fn cell(&self, row: usize, col: usize) -> Option<&Vec<AtomId>> {
+        self.rows.get(row)?.get(col)?.as_ref()
+    }
 }
 
 /// Create an ArrayAtom: the ArrayAtom constructor and normalizeCells.
@@ -259,6 +314,7 @@ pub fn new_array(
         min_rows: o.min_rows.unwrap_or(1),
         max_rows: o.max_rows.unwrap_or(f64::INFINITY),
         classes: Vec::new(),
+        provisional_align_rows: Vec::new(),
     };
     let id = tree.new_atom_kind(
         AtomOptions {
@@ -736,12 +792,24 @@ pub fn array_serialize(tree: &Tree, id: AtomId, options: &ToLatexOptions) -> Str
             result.push(rules.concat() + " ");
         }
         let mut first_cell = true;
+        // a row typed without an alignment point is written with `&` before its first relation
+        let auto = auto_align_point(tree, a, row);
         for (col, cell) in cells.iter().enumerate() {
             let Some(cell) = cell else { continue };
             if !first_cell {
                 result.push(" & ".into());
             }
             first_cell = false;
+            if let Some(at) = auto.filter(|_| col < 2) {
+                let visible = visible_atoms(tree, cells[1].as_deref().unwrap_or(&[]));
+                let part = if col == 0 {
+                    &visible[..at]
+                } else {
+                    &visible[at..]
+                };
+                result.push(serialize_atoms(tree, part, options));
+                continue;
+            }
             result.push(serialize_cell(
                 tree,
                 cell,

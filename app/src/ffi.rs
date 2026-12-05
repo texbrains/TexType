@@ -379,7 +379,7 @@ pub struct TtEditorOptions {
     pub device_pixel_ratio: f64,
 }
 
-/// A key the editor moves with.
+/// A key that is not a character.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub enum TtKey {
@@ -390,6 +390,40 @@ pub enum TtKey {
     Home,
     End,
     Tab,
+    Backspace,
+    Delete,
+    Enter,
+    Escape,
+}
+
+/// The modifier keys held with a key.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TtModifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+/// What a key asks of the host (its rows are the host's).
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TtHostAction {
+    None,
+    /// Enter outside cases: split the formula's row at the caret
+    SplitRow,
+    /// & at the top level when rows are written as align: the row's alignment marker
+    AlignmentMarker,
+}
+
+/// A style button on the selection.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum TtSelectionStyle {
+    Bold,
+    Italic,
+    Color,
+    Background,
 }
 
 /// The caret to draw, px from the formula's reference point: the bar at x from top to bottom (`left`: it stands left
@@ -420,11 +454,9 @@ pub struct TtRect {
 
 /// A formula being edited (opaque to C).
 pub struct TtEditor {
-    model: editing::Model,
+    editor: editing::editor::Editor,
     options: TtEditorOptions,
     view: TtView,
-    /// the stop a mouse press anchored at, while the button is held
-    pressed: Option<usize>,
     markers: Vec<TtRect>,
     selection: Vec<TtRect>,
 }
@@ -436,18 +468,15 @@ impl TtEditor {
         self.options.font_size_px / TEN_PT
     }
 
-    fn lay_out(&mut self) -> Result<(), String> {
-        let o = self.options;
-        self.model
-            .lay_out(&engine_options(o.display, o.font_size_px, o.letter))?;
-        self.view = tt_view_of(self.model.view.as_ref().expect("laid out"));
-        Ok(())
+    /// The drawing after an edit or a move (the editor lays the formula out itself).
+    fn sync(&mut self) {
+        self.view = tt_view_of(self.editor.model.view.as_ref().expect("laid out"));
     }
 
     /// Where the formula is drawn for a click: its reference point at (0, 0), its row its drawn box.
     fn frame(&self) -> editing::pointer::Frame {
         let px = self.px();
-        let g = self.model.geometry.as_ref().expect("laid out");
+        let g = self.editor.model.geometry.as_ref().expect("laid out");
         editing::pointer::Frame {
             left: 0.0,
             baseline_top: 0.0,
@@ -473,9 +502,13 @@ impl TtEditor {
 
 fn editor(latex: &str, options: TtEditorOptions) -> Result<TtEditor, String> {
     measure_installed_fonts();
-    let model = editing::Model::from_latex(latex, editing::structures::FractionOrder::default())?;
-    let mut editor = TtEditor {
-        model,
+    let o = options;
+    let editor = editing::editor::Editor::from_latex(
+        latex,
+        engine_options(o.display, o.font_size_px, o.letter),
+    )?;
+    let mut e = TtEditor {
+        editor,
         options,
         view: tt_view_of(&View {
             left: 0.0,
@@ -485,17 +518,27 @@ fn editor(latex: &str, options: TtEditorOptions) -> Result<TtEditor, String> {
             items: Vec::new(),
             missing: Vec::new(),
         }),
-        pressed: None,
         markers: Vec::new(),
         selection: Vec::new(),
     };
-    editor.lay_out()?;
-    // the caret at the formula's end, as an opened formula has it
-    let stops = editing::stops::allowed_stops(&editor.model);
-    if let Some(&last) = stops.last() {
-        editing::navigation::go_to_stop(&mut editor.model, last);
+    e.sync();
+    Ok(e)
+}
+
+fn modifiers(m: TtModifiers) -> editing::editor::Modifiers {
+    editing::editor::Modifiers {
+        shift: m.shift,
+        ctrl: m.ctrl,
+        alt: m.alt,
     }
-    Ok(editor)
+}
+
+fn host_action(a: Option<editing::editor::HostAction>) -> TtHostAction {
+    match a {
+        None => TtHostAction::None,
+        Some(editing::editor::HostAction::SplitRow) => TtHostAction::SplitRow,
+        Some(editing::editor::HostAction::AlignmentMarker) => TtHostAction::AlignmentMarker,
+    }
 }
 
 /// A formula to edit (UTF-8 LaTeX), laid out; null on failure with `*error` as in `tt_view_new`.
@@ -545,45 +588,117 @@ pub unsafe extern "C" fn tt_editor_view(editor: *const TtEditor) -> *const TtVie
     unsafe { &(*editor).view }
 }
 
-/// A key: Left/Right (Shift: the selection grows), Up/Down (Shift too), Home/End, Tab (Shift: back). True when the
-/// caret or the selection changed.
+/// A key that is not a character: moves (Shift selects), Tab, Backspace, Delete, Enter, Escape.
 ///
 /// # Safety
 /// `editor` is a live editor.
 #[no_mangle]
-pub unsafe extern "C" fn tt_editor_key(editor: *mut TtEditor, key: TtKey, shift: bool) -> bool {
-    use editing::navigation::{move_horizontal, move_to_slot_edge, tab, vertical, Direction};
+pub unsafe extern "C" fn tt_editor_key(
+    editor: *mut TtEditor,
+    key: TtKey,
+    m: TtModifiers,
+) -> TtHostAction {
+    use editing::editor::Key;
     // SAFETY: a live editor (above)
     let e = unsafe { &mut *editor };
-    let m = &mut e.model;
-    let before = (m.anchor(), m.position(), m.caret_level());
-    let dir = |forward: bool| {
-        if forward {
-            Direction::Forward
-        } else {
-            Direction::Back
-        }
+    let key = match key {
+        TtKey::Left => Key::Left,
+        TtKey::Right => Key::Right,
+        TtKey::Up => Key::Up,
+        TtKey::Down => Key::Down,
+        TtKey::Home => Key::Home,
+        TtKey::End => Key::End,
+        TtKey::Tab => Key::Tab,
+        TtKey::Backspace => Key::Backspace,
+        TtKey::Delete => Key::Delete,
+        TtKey::Enter => Key::Enter,
+        TtKey::Escape => Key::Escape,
     };
-    match key {
-        TtKey::Left | TtKey::Right => {
-            let d = dir(matches!(key, TtKey::Right));
-            if shift {
-                editing::selection::extend(m, d);
-            } else {
-                move_horizontal(m, d);
-            }
-        }
-        TtKey::Up | TtKey::Down => {
-            vertical(m, dir(matches!(key, TtKey::Down)), shift);
-        }
-        TtKey::Home | TtKey::End => {
-            move_to_slot_edge(m, dir(matches!(key, TtKey::End)), true);
-        }
-        TtKey::Tab => {
-            tab(m, dir(!shift), &mut |_| false);
-        }
-    }
-    (m.anchor(), m.position(), m.caret_level()) != before
+    let action = e.editor.key(key, modifiers(m));
+    e.sync();
+    host_action(action)
+}
+
+/// A key that types a character (a Unicode scalar value), as the keyboard gave it: shortcuts, the input judgment and
+/// Ctrl+Z/Ctrl+Y work on it. Not a scalar value: nothing happens.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_char(
+    editor: *mut TtEditor,
+    c: u32,
+    m: TtModifiers,
+) -> TtHostAction {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &mut *editor };
+    let Some(c) = char::from_u32(c) else {
+        return TtHostAction::None;
+    };
+    let action = e.editor.key(editing::editor::Key::Char(c), modifiers(m));
+    e.sync();
+    host_action(action)
+}
+
+/// Text an input method committed (UTF-8): typed as it is, one undo step.
+///
+/// # Safety
+/// `editor` is a live editor; `text` is a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_commit(editor: *mut TtEditor, text: *const c_char) {
+    // SAFETY: a live editor and a NUL-terminated string (above)
+    let (e, text) = unsafe { (&mut *editor, CStr::from_ptr(text)) };
+    e.editor.commit_text(&text.to_string_lossy());
+    e.sync();
+}
+
+/// A style button on the selection; `color` (UTF-8, null: none) for the two colours. True when it changed something.
+///
+/// # Safety
+/// `editor` is a live editor; `color` is null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_style(
+    editor: *mut TtEditor,
+    style: TtSelectionStyle,
+    color: *const c_char,
+) -> bool {
+    use editing::styling::SelectionStyle;
+    // SAFETY: a live editor; color null or NUL-terminated (above)
+    let e = unsafe { &mut *editor };
+    let color = (!color.is_null()).then(|| {
+        unsafe { CStr::from_ptr(color) }
+            .to_string_lossy()
+            .into_owned()
+    });
+    let style = match style {
+        TtSelectionStyle::Bold => SelectionStyle::Bold,
+        TtSelectionStyle::Italic => SelectionStyle::Italic,
+        TtSelectionStyle::Color => SelectionStyle::Color(color),
+        TtSelectionStyle::Background => SelectionStyle::Background(color),
+    };
+    let changed = e.editor.style_selection(style);
+    e.sync();
+    changed
+}
+
+/// The formula's LaTeX (free with `tt_string_free`).
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_latex(editor: *const TtEditor) -> *mut c_char {
+    // SAFETY: a live editor (above)
+    c_string(&unsafe { &*editor }.editor.model.latex()).into_raw()
+}
+
+/// Whether the caret types a command (the LaTeX box is open).
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_typing_command(editor: *const TtEditor) -> bool {
+    // SAFETY: a live editor (above)
+    unsafe { &*editor }.editor.model.mode == editing::model::Mode::Latex
 }
 
 /// A mouse press at (x, y), px from the formula's reference point: one click places the caret (Shift: the selection
@@ -602,26 +717,8 @@ pub unsafe extern "C" fn tt_editor_press(
     // SAFETY: a live editor (above)
     let e = unsafe { &mut *editor };
     let frame = e.frame();
-    let Some(stop) = editing::pointer::hit_test(&e.model, &frame, x, y) else {
-        return;
-    };
-    match count {
-        1 if shift => {
-            editing::selection::extend_to(&mut e.model, stop);
-        }
-        1 => {
-            editing::navigation::go_to_stop(&mut e.model, stop);
-            e.pressed = Some(stop);
-        }
-        2 => {
-            if let Some(item) = editing::pointer::item_at(&e.model, frame.to_formula(x, y)) {
-                editing::selection::select_item(&mut e.model, item);
-            }
-        }
-        _ => {
-            editing::selection::select_slot(&mut e.model, stop);
-        }
-    }
+    e.editor.press(&frame, x, y, count, shift);
+    e.sync();
 }
 
 /// The mouse moved to (x, y) with the button held: the selection runs from the press to the stop there.
@@ -632,11 +729,9 @@ pub unsafe extern "C" fn tt_editor_press(
 pub unsafe extern "C" fn tt_editor_drag(editor: *mut TtEditor, x: f64, y: f64) {
     // SAFETY: a live editor (above)
     let e = unsafe { &mut *editor };
-    let Some(anchor) = e.pressed else { return };
     let frame = e.frame();
-    if let Some(stop) = editing::pointer::hit_test(&e.model, &frame, x, y) {
-        editing::selection::select(&mut e.model, anchor, stop);
-    }
+    e.editor.drag(&frame, x, y);
+    e.sync();
 }
 
 /// The button was let go.
@@ -646,7 +741,7 @@ pub unsafe extern "C" fn tt_editor_drag(editor: *mut TtEditor, x: f64, y: f64) {
 #[no_mangle]
 pub unsafe extern "C" fn tt_editor_release(editor: *mut TtEditor) {
     // SAFETY: a live editor (above)
-    unsafe { (*editor).pressed = None };
+    unsafe { (*editor).editor.release() };
 }
 
 /// The caret into `*caret`; false when none is shown (a range is selected).
@@ -657,7 +752,7 @@ pub unsafe extern "C" fn tt_editor_release(editor: *mut TtEditor) {
 pub unsafe extern "C" fn tt_editor_caret(editor: *const TtEditor, caret: *mut TtCaret) -> bool {
     // SAFETY: a live editor (above)
     let e = unsafe { &*editor };
-    let Some(c) = editing::shapes::caret(&e.model) else {
+    let Some(c) = editing::shapes::caret(&e.editor.model) else {
         return false;
     };
     let px = e.px();
@@ -689,7 +784,7 @@ pub unsafe extern "C" fn tt_editor_markers(
 ) -> *const TtRect {
     // SAFETY: a live editor and a writable count (above)
     let e = unsafe { &mut *editor };
-    e.markers = editing::shapes::markers(&e.model)
+    e.markers = editing::shapes::markers(&e.editor.model)
         .into_iter()
         .map(|m| e.rect(m.rect, m.selected))
         .collect();
@@ -708,7 +803,7 @@ pub unsafe extern "C" fn tt_editor_selection(
 ) -> *const TtRect {
     // SAFETY: a live editor and a writable count (above)
     let e = unsafe { &mut *editor };
-    e.selection = editing::shapes::selection_boxes(&e.model)
+    e.selection = editing::shapes::selection_boxes(&e.editor.model)
         .into_iter()
         .map(|r| e.rect(r, false))
         .collect();
@@ -724,7 +819,7 @@ pub unsafe extern "C" fn tt_editor_selection(
 pub unsafe extern "C" fn tt_editor_extent(editor: *const TtEditor) -> TtExtent {
     // SAFETY: a live editor (above)
     let e = unsafe { &*editor };
-    let g = e.model.geometry.as_ref().expect("laid out");
+    let g = e.editor.model.geometry.as_ref().expect("laid out");
     let px = e.px();
     TtExtent {
         left: e.view.extent.left,

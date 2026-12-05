@@ -48,6 +48,40 @@ pub fn create(p: &mut Parser, def: &EnvironmentDef, input: EnvironmentInput) -> 
     ))
 }
 
+/// An environment the editor makes around atoms it already has (makeEnvironment without arguments): rows of cells.
+pub fn make(
+    tree: &mut crate::parse::atom::Tree,
+    name: &str,
+    rows: Vec<Vec<Vec<AtomId>>>,
+) -> AtomId {
+    // the editor's lines (a root split into rows)
+    if name == "lines" {
+        let o = ArrayOptions {
+            left_delim: Some(".".into()),
+            right_delim: Some(".".into()),
+            columns: Some(vec![crate::parse::types::ColumnFormat::Align("l".into())]),
+            is_root: true,
+            min_columns: Some(1),
+            max_columns: Some(1),
+            min_rows: Some(1),
+            ..Default::default()
+        };
+        return new_array(tree, name, rows, Vec::new(), o);
+    }
+    let def = crate::parse::registry::registry()
+        .environment(name)
+        .expect("a known environment");
+    let input = crate::parse::registry::EnvironmentInput {
+        name: name.to_string(),
+        array: rows,
+        row_gaps: Vec::new(),
+        args: Vec::new(),
+        max_matrix_cols: crate::parse::context::Context::default_context().max_matrix_cols,
+    };
+    let o = environment_options(def.env, &input);
+    new_array(tree, name, input.array, input.row_gaps, o)
+}
+
 /// The LaTeX of the arguments read as text (`string` and `position` slots): an optional one in brackets when not
 /// empty, a required one in braces. Column specifications are written with the columns.
 fn environment_arguments(params: &[Param], args: &[Option<Argument>]) -> String {
