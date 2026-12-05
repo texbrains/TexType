@@ -222,7 +222,7 @@ pub fn make_env(fams: FamilyTable, params: LatexParams) -> MathEnv {
         rel_penalty: params.rel_penalty,
         char_warning: None,
         editor_bin_spacing: false,
-        atom_scales: None,
+        atom_scales: RefCell::new(None),
         sy_scale: HashMap::new(),
         ex_scale: HashMap::new(),
         radical_gap: None,

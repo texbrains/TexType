@@ -41,7 +41,7 @@ pub struct MathEnv {
     /// just typed would move once the next atom is typed after it.
     pub editor_bin_spacing: bool,
     /// Editor layouts: filled with the font scale each atom is set at (1 text, 0.7 script, 0.5 script's script).
-    pub atom_scales: Option<RefCell<HashMap<u32, f64>>>,
+    pub atom_scales: RefCell<Option<HashMap<u32, f64>>>,
     /// The user's spacing adjustments (spacing.rs): per-mille factors of the symbol font's (family 2) and extension
     /// font's (family 3) \fontdimen values by number, and of the radical clearance. Empty: as LaTeX.
     pub sy_scale: HashMap<i64, i64>,
@@ -181,8 +181,8 @@ impl<'e> Typesetter<'e> {
     }
 
     pub(crate) fn note_scale(&self, tag: Tag, style: i64) {
-        if let (Some(scales), Some(tag)) = (&self.env.atom_scales, tag) {
-            scales.borrow_mut().insert(tag, self.style_scale(style));
+        if let (Some(scales), Some(tag)) = (self.env.atom_scales.borrow_mut().as_mut(), tag) {
+            scales.insert(tag, self.style_scale(style));
         }
     }
 

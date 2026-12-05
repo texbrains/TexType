@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+# The program (src/main.rs) and, for the windows (ui/window, C++ on Qt), a library with the C interface
+# (src/lib.rs, linked by CMake through Corrosion).
+[lib]
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
 protocol = { path = "../core/protocol" }
 mathcraft = { path = "../core/mathcraft" }

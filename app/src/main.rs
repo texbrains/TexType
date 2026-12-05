@@ -27,7 +27,7 @@ mod legacy;
 mod platform;
 mod recognition;
 #[cfg(any(windows, target_os = "macos"))]
-mod render;
+use app::render;
 #[cfg(any(windows, target_os = "macos"))]
 #[cfg_attr(
     target_os = "macos",

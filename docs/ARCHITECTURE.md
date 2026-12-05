@@ -16,8 +16,9 @@ core/                 Rust. What both platforms need. No windows, no Office call
   settings              the one settings store; three scopes; presets
   protocol              messages between app and add-ins; product identifiers
   mathcraft             OCR engine and model downloads (the partner's engine, unchanged)
-  typeset               the formula engine: LaTeX -> atoms -> TeX's math typesetting -> SVG, and LaTeX -> MathML for
-                        Word and MathType equations (moving here from ui/kernel)
+  typeset               the formula engine: LaTeX -> atoms -> TeX's math typesetting -> the list of things to draw
+                        (view: SVG pictures and the Qt windows draw it), LaTeX -> MathML for Word and MathType
+                        equations, and the editor's geometry (caret stops, markers, regions)
 legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier products for the one-click
                       conversion. Used only by app/src/legacy.rs, behind the optional feature `legacy-import`.
 ui/                   TypeScript. The interface inside the app's windows, and how a formula is drawn. Not a web version.
@@ -26,7 +27,9 @@ ui/                   TypeScript. The interface inside the app's windows, and ho
   app-ui                main window, recognition screens, settings and status screens
   window                C++ on Qt Widgets: the windows that replace the TypeScript ones (docs/EDITOR.md); today
                         the theme, the shared controls, the icons and the translations
-app/                  Rust (+ Tauri for the windows). One program: main application and service.
+app/                  Rust (+ Tauri for the windows until the Qt switch). One program: main application and service;
+                      its library (src/lib.rs) is what the Qt windows link
+  src/ffi               the C interface the Qt windows call (header written by cbindgen, app/cbindgen.toml)
   src/shell             window, tray, shortcuts
   src/editor_window     opens the editor for the user or for one formula of an add-in
   src/render            headless drawing and MathML for the add-ins (core/typeset)
@@ -214,7 +217,8 @@ dropped there, and a new module goes to its default place.
 node tools/check-structure.mjs      # the separation rules
 cargo test --workspace              # Rust tests
 powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1   # Windows: Qt 6.12.1 from source, once (C:\TexTypeQt)
-node tools/check-window.mjs         # Windows: build and test the Qt windows (CMake preset windows)
+node tools/check-window.mjs         # Windows: build and test the Qt windows (CMake preset windows; needs cbindgen:
+                                    # cargo install cbindgen --locked --version 0.29.4)
 MATHCRAFT_MODELS=<dir> cargo test -p mathcraft --test parity   # OCR against the reference results
 cargo run -p app -- ocr <image> --models <dir>                 # recognise one image
 ```

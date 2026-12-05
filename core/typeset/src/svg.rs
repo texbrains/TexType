@@ -1,13 +1,14 @@
 //! Paint a shipped-out formula as SVG (glyph outlines, rules and, for the characters the TeX fonts lack, text in their
 //! system font): the images the app exports, copies and places in Office documents. One TeX "em" (10pt at the
 //! formula's size) maps to `px_per_em` pixels; every font is scaled from its TeX size, so the image is the editor's
-//! layout exactly. The text is written number for number as the TypeScript engine wrote it.
+//! layout exactly. The text is written number for number as the TypeScript engine wrote it. What is drawn is the
+//! formula's view (view.rs), which the windows draw too.
 
 use crate::nodes::{BoxNode, Tag};
 use crate::shipout::ShipResult;
-use crate::tfm::FontKind;
+use crate::view::{outline_source, view_of, Item, ViewOptions};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// Outlines of one TeX font: SVG path data per character code, font units, y up.
 #[derive(Debug, Clone, Deserialize)]
@@ -151,110 +152,107 @@ pub fn formula_svg_body(b: &BoxNode, ship: &ShipResult, opts: &SvgOptions) -> Sv
     let prefix = opts.id_prefix.as_deref().unwrap_or("vtx-");
     let fill =
         |color: Option<&str>| color.map_or(String::new(), |c| format!(" fill=\"{}\"", esc(c)));
-    let atom_color = |tag: Tag| opts.atom_color.and_then(|f| f(tag));
+    let view = view_of(
+        b,
+        ship,
+        &ViewOptions {
+            px_per_em: opts.px_per_em,
+            glyphs: opts.glyphs,
+            atom_color: opts.atom_color,
+            hide_glyph: opts.hide_glyph,
+            ovals: &opts.ovals,
+            color: opts.color.as_deref(),
+        },
+    );
     // definitions in the order they are first used (insertion-ordered, as a JavaScript Map)
     let mut defs: Vec<(String, String)> = Vec::new();
-    let mut missing: BTreeMap<usize, String> = BTreeMap::new();
     let mut parts: Vec<String> = Vec::new();
-    // rules first: a \colorbox's background is one
-    for r in &ship.rules {
-        let color = r.color.clone().or_else(|| atom_color(r.tag));
-        parts.push(format!(
-            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{}/>",
-            fmt(r.x as f64 * k),
-            fmt(r.y as f64 * k),
-            fmt(r.width as f64 * k),
-            fmt(r.height as f64 * k),
-            fill(color.as_deref())
-        ));
-    }
-    for g in &ship.glyphs {
-        if opts.hide_glyph.is_some_and(|hide| hide(g.tag)) {
-            continue;
-        }
-        let color = atom_color(g.tag);
-        let (x, y) = (g.x as f64 * k, g.y as f64 * k);
-        match &g.font.kind {
-            FontKind::Path(p) => {
-                let Some(d) = p.outlines.get(&g.ch) else {
+    for item in &view.items {
+        match item {
+            Item::Rule {
+                x,
+                y,
+                width,
+                height,
+                color,
+            } => parts.push(format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{}/>",
+                fmt(*x),
+                fmt(*y),
+                fmt(*width),
+                fmt(*height),
+                fill(color.as_deref())
+            )),
+            Item::Glyph {
+                outline,
+                x,
+                y,
+                scale,
+                color,
+            } => {
+                let source = outline_source(*outline);
+                if !source.from_table {
+                    parts.push(format!(
+                        "<path transform=\"translate({} {}) scale({} {})\" d=\"{}\"{}/>",
+                        fmt(*x),
+                        fmt(*y),
+                        fmt(*scale),
+                        fmt(-scale),
+                        esc(&source.d),
+                        fill(color.as_deref())
+                    ));
                     continue;
-                };
-                let s = (g.font.size as f64 * k) / p.units_per_em;
+                }
+                let id = format!("{prefix}{}-{}", sanitize(&source.font), source.code);
+                if !defs.iter().any(|(i, _)| i == &id) {
+                    defs.push((id.clone(), source.d.clone()));
+                }
                 parts.push(format!(
-                    "<path transform=\"translate({} {}) scale({} {})\" d=\"{}\"{}/>",
-                    fmt(x),
-                    fmt(y),
-                    fmt(s),
-                    fmt(-s),
-                    esc(d),
+                    "<use xlink:href=\"#{id}\" href=\"#{id}\" transform=\"translate({} {}) scale({} {})\"{}/>",
+                    fmt(*x),
+                    fmt(*y),
+                    fmt(*scale),
+                    fmt(-scale),
                     fill(color.as_deref())
                 ));
-                continue;
             }
-            FontKind::Native(n) => {
-                let style: Vec<&str> = n.style.split_whitespace().collect();
-                let text = char::from_u32(g.ch as u32)
-                    .map(|c| c.to_string())
-                    .unwrap_or_default();
-                parts.push(format!(
-                    "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\"{}{}{}>{}</text>",
-                    fmt(x),
-                    fmt(y),
-                    esc(&n.family),
-                    fmt(g.font.size as f64 * k),
-                    if style.contains(&"italic") {
-                        " font-style=\"italic\""
-                    } else {
-                        ""
-                    },
-                    if style.contains(&"bold") {
-                        " font-weight=\"bold\""
-                    } else {
-                        ""
-                    },
-                    fill(color.as_deref()),
-                    esc(&text)
-                ));
-                continue;
-            }
-            FontKind::Tfm => {}
+            Item::Text {
+                family,
+                italic,
+                bold,
+                text,
+                x,
+                y,
+                size,
+                color,
+            } => parts.push(format!(
+                "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\"{}{}{}>{}</text>",
+                fmt(*x),
+                fmt(*y),
+                esc(family),
+                fmt(*size),
+                if *italic { " font-style=\"italic\"" } else { "" },
+                if *bold { " font-weight=\"bold\"" } else { "" },
+                fill(color.as_deref()),
+                esc(text)
+            )),
+            Item::Oval {
+                cx,
+                cy,
+                rx,
+                ry,
+                stroke,
+                color,
+            } => parts.push(format!(
+                "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
+                fmt(*cx),
+                fmt(*cy),
+                fmt(*rx),
+                fmt(*ry),
+                esc(color),
+                fmt(*stroke)
+            )),
         }
-        let Some(table) = (opts.glyphs)(&g.font.name) else {
-            if !missing.values().any(|m| m == &g.font.name) {
-                missing.insert(missing.len(), g.font.name.clone());
-            }
-            continue;
-        };
-        let Some(outline) = table.glyphs.get(&g.ch.to_string()) else {
-            continue;
-        };
-        let id = format!("{prefix}{}-{}", sanitize(&table.tfm), g.ch);
-        if !defs.iter().any(|(i, _)| i == &id) {
-            defs.push((id.clone(), outline.d().to_string()));
-        }
-        let s = (g.font.size as f64 * k) / table.units_per_em;
-        parts.push(format!(
-            "<use xlink:href=\"#{id}\" href=\"#{id}\" transform=\"translate({} {}) scale({} {})\"{}/>",
-            fmt(x),
-            fmt(y),
-            fmt(s),
-            fmt(-s),
-            fill(color.as_deref())
-        ));
-    }
-    for o in &opts.ovals {
-        let color = atom_color(o.tag)
-            .or_else(|| opts.color.clone())
-            .unwrap_or_else(|| "#000".into());
-        parts.push(format!(
-            "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
-            fmt(((o.x0 + o.x1) / 2.0) * k),
-            fmt(((o.y0 + o.y1) / 2.0) * k),
-            fmt(((o.x1 - o.x0) / 2.0) * k),
-            fmt(((o.y1 - o.y0) / 2.0) * k),
-            esc(&color),
-            fmt(o.thickness as f64 * k)
-        ));
     }
     for o in &opts.overlays {
         let (w, h) = ((o.x1 - o.x0) as f64 * k, (o.y1 - o.y0) as f64 * k);
@@ -270,8 +268,6 @@ pub fn formula_svg_body(b: &BoxNode, ship: &ShipResult, opts: &SvgOptions) -> Sv
             (o.markup)(w, h)
         ));
     }
-    let [ink_left, ink_right, ink_top, ink_bottom] =
-        ink_overflow(ship, b.width, b.height, b.depth, opts.hide_glyph);
     let defs_xml = if defs.is_empty() {
         String::new()
     } else {
@@ -288,11 +284,11 @@ pub fn formula_svg_body(b: &BoxNode, ship: &ShipResult, opts: &SvgOptions) -> Sv
             esc(opts.color.as_deref().unwrap_or("#000")),
             parts.concat()
         ),
-        left: ink_left.max(0) as f64 * k,
-        right: (b.width + ink_right.max(0)) as f64 * k,
-        ascent: (b.height + ink_top.max(0)) as f64 * k,
-        descent: (b.depth + ink_bottom.max(0)) as f64 * k,
-        missing: missing.into_values().collect(),
+        left: view.left,
+        right: view.right,
+        ascent: view.ascent,
+        descent: view.descent,
+        missing: view.missing,
     }
 }
 

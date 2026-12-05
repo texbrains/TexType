@@ -11,6 +11,9 @@ pub mod fonts;
 pub use crate::svg::SvgFormula;
 pub use fonts::{ChineseFont, LetterFont};
 
+use crate::geometry::{
+    caret_metrics, compute_regions, propagate_regions, CaretMetrics, Laid as GeometryLaid, Region,
+};
 use crate::layout::{Adapter, Engine, EngineOptions};
 use crate::nodes::{Node, Tag};
 use crate::pack::hpack_natural;
@@ -22,6 +25,7 @@ use crate::shipout::{ship_out, PlacedGlyph, PlacedRule};
 use crate::spacing::Spacing;
 use crate::svg::{formula_svg_body, Oval, SvgOptions};
 use crate::tfm::{NativeMeasure, NativeMetrics};
+use crate::view::{view_of, View, ViewOptions};
 use crate::Typesetter;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -153,6 +157,8 @@ pub(crate) struct Laid<'a> {
     pub adapter: &'a Adapter<'a>,
     b: &'a crate::nodes::BoxNode,
     ship: &'a crate::shipout::ShipResult<'a>,
+    /// the font scale every atom was set at (editor layouts)
+    scales: Option<HashMap<u32, f64>>,
 }
 
 /// The formula's box and its glyphs and rules placed as TeX ships them out (sp), for comparison with LaTeX.
@@ -191,6 +197,86 @@ pub(crate) fn with_layout<R>(
     opts: &EngineSvgOptions,
     then: impl FnOnce(&Laid) -> Result<R, String>,
 ) -> Result<R, String> {
+    lay_out(latex, opts, false, then)
+}
+
+/// A formula laid out as the editor lays it out, for its geometry (geometry::build_editor_geometry): an operator
+/// just typed keeps its place, the scale every atom is set at is recorded for the caret, and empty slots and rows get
+/// a place for their caret. Commands the engine cannot typeset stay in the formula (the editor shows their LaTeX).
+pub fn editor_layout<R>(
+    latex: &str,
+    opts: &EngineSvgOptions,
+    then: impl FnOnce(&EditorLaid) -> R,
+) -> Result<R, String> {
+    lay_out(latex, opts, true, |l| {
+        let caret = caret_metrics(l.adapter.caret_fonts());
+        let mut regions = compute_regions(l.ship, caret.strut_height, caret.strut_depth);
+        let root = l.tree.root;
+        propagate_regions(l.tree, &mut regions, Some(root));
+        // the root spans the whole formula (hit-testing starts there)
+        let empty = l.b.width == 0 && l.b.height == 0 && l.b.depth == 0;
+        regions.set(
+            root.0,
+            Region {
+                x0: 0.0,
+                x1: l.b.width as f64,
+                y0: if empty {
+                    -7.5 * 65536.0
+                } else {
+                    -l.b.height as f64
+                },
+                y1: if empty {
+                    2.5 * 65536.0
+                } else {
+                    l.b.depth as f64
+                },
+                baseline: 0.0,
+                scale: 1.0,
+                has_glyph: false,
+            },
+        );
+        // explicit alignment markers on the main row (the editor aligns rows on them)
+        let align_markers: Vec<f64> = l
+            .tree
+            .branch(root, BranchName::Body)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(|&&a| l.adapter.class_of(a) == Some("kernel-align-marker"))
+            .map(|&a| regions.get(a.0).map_or(0.0, |r| r.x0))
+            .collect();
+        let scales = l.scales.clone().unwrap_or_default();
+        Ok(then(&EditorLaid {
+            tree: l.tree,
+            geometry: GeometryLaid {
+                tree: l.tree,
+                ship: l.ship,
+                regions: &regions,
+                width: l.b.width as f64,
+                height: l.b.height as f64,
+                depth: l.b.depth as f64,
+                scales: &scales,
+            },
+            caret,
+            align_markers,
+        }))
+    })
+}
+
+/// What an editor layout gives: the atoms, what the geometry reads, the caret's metrics and the x of the explicit
+/// alignment markers of the main row.
+pub struct EditorLaid<'l> {
+    pub tree: &'l Tree,
+    pub geometry: GeometryLaid<'l>,
+    pub caret: CaretMetrics,
+    pub align_markers: Vec<f64>,
+}
+
+fn lay_out<R>(
+    latex: &str,
+    opts: &EngineSvgOptions,
+    editor: bool,
+    then: impl FnOnce(&Laid) -> Result<R, String>,
+) -> Result<R, String> {
     let expanded = match EXPAND.with(|e| e.borrow().clone()) {
         Some(f) => f(latex),
         None => latex.to_string(),
@@ -216,11 +302,16 @@ pub(crate) fn with_layout<R>(
     let mut eng = eng_cell.borrow_mut();
     eng.set_spacing(opts.spacing.as_ref());
     *eng.fallback_family.borrow_mut() = opts.chinese.family(MACOS.with(|m| m.get())).to_string();
+    // (set for every layout: an editor layout's settings never reach a picture)
+    eng.env.editor_bin_spacing = editor;
+    *eng.env.atom_scales.borrow_mut() = editor.then(HashMap::new);
     let eng = &*eng;
-    let adapter = Adapter::new(eng, &tree);
+    let mut adapter = Adapter::new(eng, &tree);
+    adapter.editor = editor;
     let mut mlist = adapter.formula(&atoms, opts.display_mode);
-    let hl =
-        Typesetter::new(&eng.env).mlist_to_hlist(&mut mlist, crate::noads::TEXT_STYLE, false)?;
+    let hl = Typesetter::new(&eng.env).mlist_to_hlist(&mut mlist, crate::noads::TEXT_STYLE, false);
+    let scales = eng.env.atom_scales.borrow().clone();
+    let hl = hl?;
     if let Some(e) = adapter.take_error() {
         return Err(e);
     }
@@ -234,7 +325,7 @@ pub(crate) fn with_layout<R>(
     list.push(on());
     let b = hpack_natural(list, None);
     let ship = ship_out(&b);
-    // what the engine could not typeset: unknown commands, raw LaTeX
+    // what the engine could not typeset: unknown commands, raw LaTeX (a picture refuses them; the editor shows them)
     let mut unknown: Vec<String> = Vec::new();
     each_atom(&tree, &atoms, &mut |a| {
         let at = tree.atom(a);
@@ -253,7 +344,7 @@ pub(crate) fn with_layout<R>(
             unknown.push(name);
         }
     });
-    if !unknown.is_empty() {
+    if !editor && !unknown.is_empty() {
         let first: Vec<&str> = unknown.iter().take(5).map(String::as_str).collect();
         return Err(format!("Unsupported LaTeX: {}", first.join(", ")));
     }
@@ -262,63 +353,113 @@ pub(crate) fn with_layout<R>(
         adapter: &adapter,
         b: &b,
         ship: &ship,
+        scales,
     })
+}
+
+/// Lay out `latex` as `render_engine_svg` does and return what it draws, for a window to draw. The same errors.
+pub fn layout_view(latex: &str, opts: &EngineSvgOptions) -> Result<View, String> {
+    with_layout(latex, opts, |l| {
+        let parts = Parts::of(l, opts);
+        let glyphs = |tfm: &str| data::glyph_table(parts.ntx, tfm);
+        let view = view_of(
+            l.b,
+            l.ship,
+            &ViewOptions {
+                px_per_em: opts.font_size_px,
+                glyphs: &glyphs,
+                atom_color: Some(&parts.atom_color),
+                hide_glyph: Some(&parts.hide),
+                ovals: &parts.ovals,
+                color: Some(&opts.color),
+            },
+        );
+        missing_outlines(&view.missing)?;
+        Ok(view)
+    })
+}
+
+fn missing_outlines(missing: &[String]) -> Result<(), String> {
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "TexType has no outlines for the fonts {}.",
+            missing.join(", ")
+        ))
+    }
+}
+
+/// What a drawing of a laid-out formula needs besides its glyphs: the atoms' colours, the hidden glyphs
+/// (placeholders), the contour ovals over the integral signs of \oiiint atoms.
+struct Parts<'l> {
+    ntx: bool,
+    atom_color: Box<dyn Fn(Tag) -> Option<String> + 'l>,
+    hide: Box<dyn Fn(Tag) -> bool + 'l>,
+    ovals: Vec<Oval>,
+}
+
+impl<'l> Parts<'l> {
+    fn of(l: &'l Laid, opts: &EngineSvgOptions) -> Parts<'l> {
+        let (tree, adapter, ship) = (l.tree, l.adapter, l.ship);
+        let atom_of =
+            move |tag: Tag| Adapter::tag_atom(tag).filter(|a| (a.0 as usize) < tree.atoms.len());
+        let mut ovals = Vec::new();
+        for &t in adapter.ovals.borrow().iter() {
+            let signs: Vec<_> = ship.glyphs.iter().filter(|g| g.tag == Some(t)).collect();
+            if signs.is_empty() {
+                continue;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+            for g in &signs {
+                let i = g.font.char_info(g.ch);
+                x0 = x0.min(g.x);
+                y0 = y0.min(g.y - g.font.char_height(&i));
+                x1 = x1.max(g.x + g.font.char_width(&i));
+                y1 = y1.max(g.y + g.font.char_depth(&i));
+            }
+            let (cx, cy) = ((x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0);
+            let (rx, ry) = ((x1 - x0) as f64 * 0.36, (y1 - y0) as f64 * 0.16);
+            ovals.push(Oval {
+                x0: cx - rx,
+                x1: cx + rx,
+                y0: cy - ry,
+                y1: cy + ry,
+                thickness: crate::arith::js_round(signs[0].font.size as f64 * 0.04),
+                tag: Some(t),
+            });
+        }
+        Parts {
+            ntx: opts.letter == LetterFont::Times,
+            atom_color: Box::new(move |tag: Tag| {
+                atom_of(tag).and_then(|a| tree.atom(a).style.str("color").map(str::to_string))
+            }),
+            hide: Box::new(move |tag: Tag| {
+                atom_of(tag).is_some_and(|a| tree.is(a, AtomType::Placeholder))
+            }),
+            ovals,
+        }
+    }
 }
 
 /// Draw a laid-out formula as SVG.
 fn draw(l: &Laid, opts: &EngineSvgOptions) -> Result<SvgFormula, String> {
-    let (tree, adapter, b, ship) = (l.tree, l.adapter, l.b, l.ship);
-    let ntx = opts.letter == LetterFont::Times;
-    let atom_of = |tag: Tag| Adapter::tag_atom(tag).filter(|a| (a.0 as usize) < tree.atoms.len());
-    let atom_color =
-        |tag: Tag| atom_of(tag).and_then(|a| tree.atom(a).style.str("color").map(str::to_string));
-    let hide = |tag: Tag| atom_of(tag).is_some_and(|a| tree.is(a, AtomType::Placeholder));
-    // contour ovals over the integral signs of \oiiint atoms (their own glyphs)
-    let mut ovals = Vec::new();
-    for &t in adapter.ovals.borrow().iter() {
-        let signs: Vec<_> = ship.glyphs.iter().filter(|g| g.tag == Some(t)).collect();
-        if signs.is_empty() {
-            continue;
-        }
-        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-        for g in &signs {
-            let i = g.font.char_info(g.ch);
-            x0 = x0.min(g.x);
-            y0 = y0.min(g.y - g.font.char_height(&i));
-            x1 = x1.max(g.x + g.font.char_width(&i));
-            y1 = y1.max(g.y + g.font.char_depth(&i));
-        }
-        let (cx, cy) = ((x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0);
-        let (rx, ry) = ((x1 - x0) as f64 * 0.36, (y1 - y0) as f64 * 0.16);
-        ovals.push(Oval {
-            x0: cx - rx,
-            x1: cx + rx,
-            y0: cy - ry,
-            y1: cy + ry,
-            thickness: crate::arith::js_round(signs[0].font.size as f64 * 0.04),
-            tag: Some(t),
-        });
-    }
-    let glyphs = |tfm: &str| data::glyph_table(ntx, tfm);
+    let parts = Parts::of(l, opts);
+    let glyphs = |tfm: &str| data::glyph_table(parts.ntx, tfm);
     let svg = formula_svg_body(
-        b,
-        ship,
+        l.b,
+        l.ship,
         &SvgOptions {
             px_per_em: opts.font_size_px,
             glyphs: &glyphs,
             color: Some(opts.color.clone()),
-            atom_color: Some(&atom_color),
-            hide_glyph: Some(&hide),
-            ovals,
+            atom_color: Some(&parts.atom_color),
+            hide_glyph: Some(&parts.hide),
+            ovals: parts.ovals,
             overlays: Vec::new(),
             id_prefix: opts.id_prefix.clone(),
         },
     );
-    if !svg.missing.is_empty() {
-        return Err(format!(
-            "TexType has no outlines for the fonts {}.",
-            svg.missing.join(", ")
-        ));
-    }
+    missing_outlines(&svg.missing)?;
     Ok(svg)
 }

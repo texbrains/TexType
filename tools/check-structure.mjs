@@ -362,7 +362,7 @@ for (const path of styleFiles.filter((p) => p !== TOKENS && /\.(css|ts|tsx)$/.te
     if (path !== CPP_BOX && /\bQt::(?:Popup|ToolTip)\b|\bQGraphicsDropShadowEffect\b/.test(text)) fail('look', `${path} floats something of its own: every floating box is ${CPP_BOX}`);
     if (/\b(?:drawRoundedRect|addRoundedRect)\b/.test(text)) fail('look', `${path} rounds a corner: corners are square`);
     if (/\bsetStyleSheet\b/.test(text)) fail('look', `${path} uses a style sheet: the controls paint themselves from the roles`);
-    if (path !== TEXTS && /\btr\(|\btranslate\(/.test(text)) fail('texts', `${path} translates a text: texts live in ${TEXTS}`);
+    if (path !== TEXTS && /\btr\(|\b(?:QCoreApplication|QObject)::(?:translate|tr)\(/.test(text)) fail('texts', `${path} translates a text: texts live in ${TEXTS}`);
     if (path.startsWith('ui/window/src/') && path !== TEXTS && visible.test(text)) fail('texts', `${path} hands a widget a visible text: texts live in ${TEXTS}`);
   }
   for (const file of allFiles) {
