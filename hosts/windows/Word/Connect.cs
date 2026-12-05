@@ -91,7 +91,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public void OnBeginShutdown(ref Array custom) { }
 
-    public string GetCustomUI(string ribbonId) => Ribbon.Xml(OfficeHost.IsWps);
+    public string GetCustomUI(string ribbonId) => RibbonXml.Asking(Ribbon.Xml(OfficeHost.IsWps));
 
     public void OnRibbonLoad(IRibbonUI loaded) => ribbon = loaded;
 
@@ -175,9 +175,17 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public bool GetVisible(IRibbonControl control) => true;
 
-    public string GetLabel(IRibbonControl control) =>
-        RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat,
-            Texts.HostEquationFormat(OfficeHost.IsWps));
+    // The "Insert as" menu shows the insert format; every other text is the ribbon's own, in the current language.
+    public string GetLabel(IRibbonControl control) => control.Id == RibbonXml.InsertFormatMenu
+        ? RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat,
+            Texts.HostEquationFormat(OfficeHost.IsWps))
+        : RibbonXml.TextOf(Ribbon.Xml(OfficeHost.IsWps), control.Id, "label");
+
+    public string GetScreentip(IRibbonControl control) =>
+        RibbonXml.TextOf(Ribbon.Xml(OfficeHost.IsWps), control.Id, "screentip");
+
+    public string GetTitle(IRibbonControl control) =>
+        RibbonXml.TextOf(Ribbon.Xml(OfficeHost.IsWps), control.Id, "title");
 
     // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it). A number
     // format is the active document's: every number is rewritten in it, and the next document without numbers starts

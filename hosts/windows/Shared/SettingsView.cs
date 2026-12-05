@@ -4,12 +4,15 @@ namespace TexType.Shared;
 
 /// <summary>
 /// The few settings the add-ins act on, read from the app's settings (core/settings, user.rs): the format a new
-/// equation is inserted in, whether double-clicking a MathType equation opens TexType's editor, and the number format
-/// of a document without numbers. A setting the answer leaves out has its default, as in the app.
+/// equation is inserted in, whether double-clicking a MathType equation opens TexType's editor, the number format
+/// of a document without numbers, and the language of the texts. A setting the answer leaves out has its default, as
+/// in the app.
 /// </summary>
-public sealed record SettingsView(EquationFormat InsertFormat, bool MathTypeDoubleClickOpensEditor, NumberFormat NumberFormat)
+public sealed record SettingsView(
+    EquationFormat InsertFormat, bool MathTypeDoubleClickOpensEditor, NumberFormat NumberFormat, Language Language)
 {
-    public static readonly SettingsView Default = new(EquationFormat.WordEquation, true, NumberFormat.ChapterDot);
+    public static readonly SettingsView Default =
+        new(EquationFormat.WordEquation, true, NumberFormat.ChapterDot, Language.System);
 
     public static SettingsView From(UserSettings answer)
     {
@@ -25,11 +28,30 @@ public sealed record SettingsView(EquationFormat InsertFormat, bool MathTypeDoub
             var numberFormat = settings.TryGet("numberFormat", out var number)
                 ? MessageJson.NumberFormatOf(number, "numberFormat")
                 : Default.NumberFormat;
-            return new SettingsView(format, opensEditor, numberFormat);
+            var language = settings.TryGet("language", out var name)
+                ? LanguageOf(name)
+                : Default.Language;
+            return new SettingsView(format, opensEditor, numberFormat, language);
         }
         catch (FormatException error)
         {
             throw new ProtocolException($"the app sent settings this add-in does not know: {error.Message}");
         }
     }
+
+    private static Language LanguageOf(object? value) => value switch
+    {
+        "system" => Language.System,
+        "zh" => Language.Zh,
+        "en" => Language.En,
+        _ => throw new FormatException("'language' is not system, zh or en"),
+    };
+}
+
+/// <summary>The language setting (core/settings, language.rs).</summary>
+public enum Language
+{
+    System,
+    Zh,
+    En,
 }

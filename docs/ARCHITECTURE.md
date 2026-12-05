@@ -24,6 +24,8 @@ ui/                   TypeScript. The interface inside the app's windows, and ho
   kernel                formula model and editing, the layout engine the editor still uses
   editor                the formula editor (in the main window and for one formula of an add-in)
   app-ui                main window, recognition screens, settings and status screens
+  window                C++ on Qt Widgets: the windows that replace the TypeScript ones (docs/EDITOR.md); today
+                        the theme, the shared controls, the icons and the translations
 app/                  Rust (+ Tauri for the windows). One program: main application and service.
   src/shell             window, tray, shortcuts
   src/editor_window     opens the editor for the user or for one formula of an add-in
@@ -45,7 +47,7 @@ hosts/                What runs inside Office and WPS. Object-model calls only.
 resources/            fonts; symbol and template catalogues (data)
 installer/            windows, macos
 testing/              corpus (reference results), fixtures (real documents), e2e runs across hosts
-tools/                check-structure.mjs and build tooling (Node)
+tools/                check-structure.mjs and build tooling (Node); qt/build-qt.ps1 builds the pinned Qt
 docs/
 ```
 
@@ -94,7 +96,8 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
 | Part | Language | Why this one |
 |---|---|---|
 | `core/`, `app/` | Rust | One implementation for Windows and macOS; the OCR engine is already Rust |
-| `ui/` | TypeScript | The editing kernel and layout engine exist in TypeScript |
+| `ui/` (but `ui/window`) | TypeScript | The editing kernel and layout engine exist in TypeScript; replaced by `ui/window` and the Rust core (docs/EDITOR.md) |
+| `ui/window` | C++ on Qt Widgets 6.12.1 (LGPLv3, built by `tools/qt/build-qt.ps1`) | A mature toolkit for text input, text editing and exact glyph drawing, on Windows and the Mac (decision 2026-12-05) |
 | `hosts/windows` | C# (.NET Framework), C++ for the OLE object | Required by Office and WPS on Windows |
 | `hosts/macos/office-vba` | VBA | Required by Word and PowerPoint add-in files on macOS |
 | `hosts/macos/wps-js` | TypeScript compiled to JavaScript | Required by WPS on macOS |
@@ -119,8 +122,9 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 | S9 | A file holds one responsibility. A source file over 1,000 lines is split along a real seam, or named in the check with the reason it stays whole (code taken over from MathLive or mhchem keeps its shape). | ✔ |
 | S10 | No Python in the product. | ✔ |
 | S11 | Nothing is added for symmetry. A new part needs a feature that requires it. | review |
-| S12 | Window styles in layers, each with one job. (1) The palette, in `ui/editor/src/styles/tokens.css`: the only place a literal colour, gradient or colour mix is written; a colour scheme is a palette. (2) The roles, in the same file: what each colour, pattern, line and size is for (surface, text, line, the hover dot screen, the on hatch, the chosen-mark, the box frame, rule and shadow); components read roles only. (3) `styles/base.css`: elements only (`@layer base`). (4) The shared pieces in `ui/editor/src/controls`: `Button` (every button and its states), `Box` (every floating box), `MenuItem` (rows in a box), `icons.tsx` (the one icon family). (5) Every other stylesheet is a `*.module.css` beside the one component that imports it (`@layer components`), for arrangement and spacing; looks come from the roles and the shared pieces. A component sets only its own `--local-*` properties inline. No `!important`, no `:global`. | ✔ |
-| S13 | One look. Corners are square (or a circle), shadows are roles, nothing floats except through `Box`, every icon comes from `controls/icons.tsx` (no outside icon set), and only the colours a formula is given (data, in two named files) are written in code. No style layer from outside the components. | ✔ |
+| S12 | Window styles in layers, each with one job. (1) The palette, in `ui/editor/src/styles/tokens.css`: the only place a literal colour, gradient or colour mix is written; a colour scheme is a palette. (2) The roles, in the same file: what each colour, pattern, line and size is for (surface, text, line, the hover dot screen, the on hatch, the chosen-mark, the box frame, rule and shadow); components read roles only. (3) `styles/base.css`: elements only (`@layer base`). (4) The shared pieces in `ui/editor/src/controls`: `Button` (every button and its states), `Box` (every floating box), `MenuItem` (rows in a box), `icons.tsx` (the one icon family). (5) Every other stylesheet is a `*.module.css` beside the one component that imports it (`@layer components`), for arrangement and spacing; looks come from the roles and the shared pieces. A component sets only its own `--local-*` properties inline. No `!important`, no `:global`. The Qt windows (`ui/window`) have the same layers in C++: `src/theme/palette.h`, `src/theme/roles.h`, the controls in `src/controls`; the controls paint themselves, no Qt style sheets. | ✔ |
+| S13 | One look. Corners are square (or a circle), shadows are roles, nothing floats except through `Box`, every icon comes from `controls/icons.tsx` (no outside icon set), and only the colours a formula is given (data, in two named files) are written in code. No style layer from outside the components. In `ui/window`: literal colours only in `palette.h`, icons only through `controls/icons.cpp`, floating windows and shadows only in `controls/floating_box.cpp`. | ✔ |
+| S14 | One place for the windows' texts. In `ui/window` every visible text is written in English in `src/texts.cpp` through `tr()` and translated in `translations/window_zh_CN.ts`; no other file translates or hands a widget a visible text, and the translation file has no unfinished entry. | ✔ |
 
 ### Where does a change go?
 
@@ -128,7 +132,8 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 |---|---|
 | What is stored with a formula | `core/formula-format` |
 | How a formula looks | `ui/kernel` |
-| A control or panel in the editor | `ui/editor` (a new control is a module of `ui/editor/src/layout`) |
+| A control or panel in the editor | `ui/editor` (a new control is a module of `ui/editor/src/layout`); in the Qt windows, `ui/window` |
+| A text a Qt window shows, or its Chinese | `ui/window/src/texts.cpp`, `ui/window/translations/window_zh_CN.ts` |
 | Where a window's modules may go, editing the layout | `ui/editor/src/layout` (`layoutRules.ts`: defaults, checks, moves) |
 | A setting | defined in `core/settings`, shown in `ui/app-ui` |
 | How Word or WPS Writer is told to do something, numbering and references included | `hosts/windows/Word` (and `hosts/macos`) |
@@ -208,6 +213,8 @@ dropped there, and a new module goes to its default place.
 ```bash
 node tools/check-structure.mjs      # the separation rules
 cargo test --workspace              # Rust tests
+powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1   # Windows: Qt 6.12.1 from source, once (C:\TexTypeQt)
+node tools/check-window.mjs         # Windows: build and test the Qt windows (CMake preset windows)
 MATHCRAFT_MODELS=<dir> cargo test -p mathcraft --test parity   # OCR against the reference results
 cargo run -p app -- ocr <image> --models <dir>                 # recognise one image
 ```

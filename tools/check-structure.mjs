@@ -106,7 +106,10 @@ const UI_MAY_USE = {
   editor: ['kernel'],
   'app-ui': ['editor', 'kernel'],
 };
+// ui/window is the C++ program on Qt Widgets (CMake), outside the npm packages; Rule 11 checks it.
+const UI_NATIVE = new Set(['window']);
 for (const name of dirs(join(root, 'ui'))) {
+  if (UI_NATIVE.has(name)) continue;
   if (!(name in UI_MAY_USE)) {
     fail('ui', `ui/${name} is not in the layering table of tools/check-structure.mjs`);
     continue;
@@ -334,6 +337,38 @@ for (const path of styleFiles.filter((p) => p !== TOKENS && /\.(css|ts|tsx)$/.te
     }
     if (path !== BOX_CSS && /position\s*:\s*fixed/.test(text)) {
       fail('look', `${path} floats something of its own: every floating box is controls/Box`);
+    }
+  }
+}
+
+// ---- Rule 11: the Qt windows' look and texts, defined once (Rule 10 for ui/window). ------------------
+// Literal colours only in theme/palette.h; SVG drawings only through controls/icons.cpp; floating windows and
+// shadows only in controls/floating_box.cpp; corners square; no Qt style sheets (the controls paint themselves);
+// tr() only in texts.cpp, and no visible string handed to a widget elsewhere; the translation file complete.
+{
+  const WINDOW = 'ui/window/';
+  const PALETTE = 'ui/window/src/theme/palette.h';
+  const CPP_ICONS = 'ui/window/src/controls/icons.cpp';
+  const CPP_BOX = 'ui/window/src/controls/floating_box.cpp';
+  const TEXTS = 'ui/window/src/texts.cpp';
+  const cppColour = /\bQColor\s*\(\s*(?:0x|\d|u?"#|QStringLiteral\("#)|\bqRgba?\(|\bQt::(?:red|green|blue|black|white|gray|darkGray|lightGray|yellow|cyan|magenta)\b/;
+  const visible = /\b(?:setText|setToolTip|setWindowTitle|setPlaceholderText|setStatusTip|addAction|addMenu)\(\s*(?:QStringLiteral\(|u?")|\bQ(?:Label|PushButton|Action|Menu)\(\s*(?:QStringLiteral\(|u?")/;
+  for (const file of allFiles) {
+    const path = rel(file);
+    if (!path.startsWith(WINDOW) || !/\.(cpp|h)$/.test(path)) continue;
+    const text = read(file).replace(/^\s*\/\/.*$/gm, '');
+    if (path !== PALETTE && cppColour.test(text)) fail('look', `${path} writes a literal colour: colours live in ${PALETTE}`);
+    if (path !== CPP_ICONS && /\bQSvg(?:Renderer|Widget)\b/.test(text)) fail('look', `${path} draws an icon of its own: icons come from ${CPP_ICONS}`);
+    if (path !== CPP_BOX && /\bQt::(?:Popup|ToolTip)\b|\bQGraphicsDropShadowEffect\b/.test(text)) fail('look', `${path} floats something of its own: every floating box is ${CPP_BOX}`);
+    if (/\b(?:drawRoundedRect|addRoundedRect)\b/.test(text)) fail('look', `${path} rounds a corner: corners are square`);
+    if (/\bsetStyleSheet\b/.test(text)) fail('look', `${path} uses a style sheet: the controls paint themselves from the roles`);
+    if (path !== TEXTS && /\btr\(|\btranslate\(/.test(text)) fail('texts', `${path} translates a text: texts live in ${TEXTS}`);
+    if (path.startsWith('ui/window/src/') && path !== TEXTS && visible.test(text)) fail('texts', `${path} hands a widget a visible text: texts live in ${TEXTS}`);
+  }
+  for (const file of allFiles) {
+    const path = rel(file);
+    if (path.startsWith('ui/window/translations/') && path.endsWith('.ts') && /type="(?:unfinished|vanished|obsolete)"/.test(read(file))) {
+      fail('texts', `${path} has an unfinished or vanished entry: translate it in Qt Linguist, or remove it`);
     }
   }
 }

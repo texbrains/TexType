@@ -458,7 +458,6 @@ version = "0.0.0"
 dependencies = [
  "cfb",
  "encoding_rs",
- "formula-format",
  "quick-xml 0.41.0",
  "regex",
  "resvg",

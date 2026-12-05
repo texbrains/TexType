@@ -1,6 +1,9 @@
-//! The settings file: first start, writing and reading back, damaged and newer files, the sizes of a new formula.
+//! The settings file: first start, writing and reading back, damaged and newer files, the sizes of a new formula,
+//! the language.
 
-use settings::{read, write, EdgeModules, Error, UserSettings, WindowLayout};
+use settings::{
+    read, write, EdgeModules, Error, Language, TextLanguage, UserSettings, WindowLayout,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -167,4 +170,36 @@ fn a_new_formula_follows_the_text_size_unless_a_size_is_set() {
     style.display_size_pt = Some(14.0);
     assert_eq!(style.style_for(true, 10.5).size_pt, 14.0);
     assert_eq!(style.style_for(false, 10.5).size_pt, 10.5);
+}
+
+#[test]
+fn the_language_follows_the_system_unless_set_and_is_written_only_when_set() {
+    let dir = folder("language");
+    let path = dir.join("settings.json");
+    let mut settings = UserSettings::default();
+    assert_eq!(settings.language, Language::System);
+    write(&path, &settings).expect("writes");
+    assert!(!fs::read_to_string(&path)
+        .expect("reads")
+        .contains("language"));
+
+    settings.language = Language::En;
+    write(&path, &settings).expect("writes");
+    assert!(fs::read_to_string(&path)
+        .expect("reads")
+        .contains("\"language\": \"en\""));
+    assert_eq!(read(&path).expect("reads").language, Language::En);
+
+    let zh = read_text("language-zh", br#"{"schemaVersion":1,"language":"zh"}"#).expect("reads");
+    assert_eq!(zh.language, Language::Zh);
+    assert!(matches!(
+        read_text("language-fr", br#"{"schemaVersion":1,"language":"fr"}"#),
+        Err(Error::Schema(_))
+    ));
+
+    let unasked = || -> bool { panic!("the system is asked only when the setting follows it") };
+    assert_eq!(Language::Zh.resolve(unasked), TextLanguage::Zh);
+    assert_eq!(Language::En.resolve(unasked), TextLanguage::En);
+    assert_eq!(Language::System.resolve(|| true), TextLanguage::Zh);
+    assert_eq!(Language::System.resolve(|| false), TextLanguage::En);
 }

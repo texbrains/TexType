@@ -23,7 +23,7 @@ internal static class Ribbon
     public const string SectionBreakButton = "SectionBreak";
     private const string NumberFormatPrefix = "NumberFormat.";
 
-    public static string Xml(bool wps) =>
+    public static XElement Xml(bool wps) =>
         Tab(EquationsGroup(Texts.HostEquationFormat(wps), wps),
             new XElement(Ui + "group",
                 new XAttribute("id", "TexTypeNumbering"),

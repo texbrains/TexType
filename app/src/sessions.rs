@@ -30,6 +30,7 @@ use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted}
 use protocol::{
     EditEquation, EquationFormat, ErrorCode, Formula, Host, NumberFormat, ResponseBody,
 };
+use settings::TextLanguage;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
@@ -48,6 +49,7 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
     };
     let format = request.format.unwrap_or(settings.insert_format);
     let fonts = user_fonts(&settings);
+    let language = language(&settings);
     let object = request.math_type_object.as_deref();
     let xml = request.word_open_xml.as_deref().unwrap_or_default();
     let (latex, font_size_pt) = match format {
@@ -81,7 +83,7 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
             })
             .await
             .map_err(|error| format!("the conversion stopped: {error}"))?
-            .map_err(|error| reasons::worded(&format!("{error:#}")))
+            .map_err(|error| reasons::worded(&format!("{error:#}"), language))
         }
     };
     match editor_window::edit(app, input, convert).await {
@@ -182,6 +184,26 @@ fn settings_answer(settings: Result<settings::UserSettings, String>) -> Response
 /// ours, so no narrower scope reaches the formulas the add-ins write.
 fn user_fonts(settings: &settings::UserSettings) -> FormulaFonts {
     FormulaFonts::of(&settings.style.font_profile, &settings.style.cjk_font)
+}
+
+/// The language the user's messages are worded in.
+fn language(settings: &settings::UserSettings) -> TextLanguage {
+    settings.language.resolve(system_is_chinese)
+}
+
+/// Whether Windows shows Chinese, as the add-ins' own texts choose (hosts/windows/Shared/Texts.cs).
+#[cfg(windows)]
+fn system_is_chinese() -> bool {
+    // SAFETY: a plain Win32 call without arguments.
+    let language = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+    // the primary language: LANG_CHINESE, Simplified and Traditional
+    language & 0x3ff == 0x04
+}
+
+/// The Mac add-ins do not talk to the app yet: Chinese, as the editor's default.
+#[cfg(not(windows))]
+fn system_is_chinese() -> bool {
+    true
 }
 
 pub(crate) fn read_settings(app: &AppHandle) -> Result<settings::UserSettings, String> {
