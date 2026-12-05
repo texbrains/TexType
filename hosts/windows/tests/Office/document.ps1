@@ -63,11 +63,11 @@ public static class Rot {
 }
 '@
 function Get-Doc {
-  $want = if ($Wps) { '12*' } else { '16*' }
+  # WPS: any version but Word's (WPS 12.1 reports 12.x, WPS 365 reports 14.0)
   # five tries: a host still busy with a command answers the first calls with nothing
   for ($try = 1; $try -le 5; $try++) {
     $d = [Rot]::Find($Path)
-    if ($d -and $d.Application.Version -like $want) { return $d }
+    if ($d -and (($d.Application.Version -like '16*') -ne [bool]$Wps)) { return $d }
     Start-Sleep -Milliseconds 500
   }
   if (-not $d) { throw ('not open: ' + $Path) }
