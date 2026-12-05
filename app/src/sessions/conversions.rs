@@ -5,7 +5,7 @@
 //! and left as it is, with the reason worded for the user (`reasons`); the others are converted.
 
 use super::formulas::{self, equation_latex, mathtype_latex, produce, Wanted};
-use super::{read_settings, reasons, user_fonts};
+use super::{language, read_settings, reasons, user_fonts};
 use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use convert::latex_text;
@@ -13,6 +13,7 @@ use protocol::{
     ConvertEquation, ConvertEquations, ConvertTarget, Converted, EquationFormat, EquationNumbering,
     ErrorCode, Formula, FoundLatex, Host, LatexToEquations, NumberEquations, ResponseBody,
 };
+use settings::TextLanguage;
 use tauri::AppHandle;
 
 /// The answer to `convertEquations`.
@@ -21,8 +22,8 @@ pub async fn convert_equations(
     host: Host,
     request: ConvertEquations,
 ) -> ResponseBody {
-    let fonts = match read_settings(app) {
-        Ok(settings) => user_fonts(&settings),
+    let (fonts, language) = match read_settings(app) {
+        Ok(settings) => (user_fonts(&settings), language(&settings)),
         Err(message) => {
             return ResponseBody::Error {
                 code: ErrorCode::SettingsUnreadable,
@@ -41,7 +42,7 @@ pub async fn convert_equations(
             .equations
             .iter()
             .map(|equation| {
-                converted(|| {
+                converted(language, || {
                     let (latex, size, display) = source_latex(equation)?;
                     written(&writing, &latex, display, size, equation.number.as_ref())
                 })
@@ -58,8 +59,12 @@ pub async fn latex_to_equations(
     host: Host,
     request: LatexToEquations,
 ) -> ResponseBody {
-    let (format, fonts) = match read_settings(app) {
-        Ok(settings) => (settings.insert_format, user_fonts(&settings)),
+    let (format, fonts, language) = match read_settings(app) {
+        Ok(settings) => (
+            settings.insert_format,
+            user_fonts(&settings),
+            language(&settings),
+        ),
         Err(message) => {
             return ResponseBody::Error {
                 code: ErrorCode::SettingsUnreadable,
@@ -90,7 +95,7 @@ pub async fn latex_to_equations(
                         end: found.end as u32,
                         source: String::from_utf16_lossy(&utf16[found.start..found.end]),
                         display: found.display,
-                        result: converted(|| {
+                        result: converted(language, || {
                             written(
                                 &writing,
                                 &found.latex,
@@ -108,7 +113,8 @@ pub async fn latex_to_equations(
     .await
 }
 
-/// The answer to `numberEquations`: each Word equation numbered again from its own OMML (or without its number).
+/// The answer to `numberEquations`: each Word equation numbered again from its own OMML (or without its number). Its
+/// failures are about the OMML read, never the engine's, so they are passed on as they are.
 pub async fn number_equations(request: NumberEquations) -> ResponseBody {
     blocking(move || {
         let number = request.number.as_ref().map(formulas::equation_number);
@@ -116,7 +122,7 @@ pub async fn number_equations(request: NumberEquations) -> ResponseBody {
             .equations
             .iter()
             .map(|equation| {
-                converted(|| {
+                failure_as_is(|| {
                     let omml = convert::omml::renumbered(
                         &equation.word_open_xml,
                         number.as_ref(),
@@ -202,9 +208,15 @@ fn written(
     })
 }
 
-fn converted(conversion: impl FnOnce() -> Result<Converted>) -> Converted {
+fn converted(language: TextLanguage, conversion: impl FnOnce() -> Result<Converted>) -> Converted {
     conversion().unwrap_or_else(|error| Converted::Failed {
-        message: reasons::worded(&format!("{error:#}")),
+        message: reasons::worded(&format!("{error:#}"), language),
+    })
+}
+
+fn failure_as_is(conversion: impl FnOnce() -> Result<Converted>) -> Converted {
+    conversion().unwrap_or_else(|error| Converted::Failed {
+        message: format!("{error:#}"),
     })
 }
 

@@ -1,0 +1,97 @@
+#include "icons.h"
+
+#include "../theme/roles.h"
+
+#include <QHash>
+#include <QImage>
+#include <QPainter>
+#include <QString>
+#include <QSvgRenderer>
+
+namespace controls {
+
+using namespace theme;
+
+namespace {
+
+// The LaTeX logo's width for its height (its viewBox is 50.78 by 22).
+constexpr qreal LogoAspect = 50.78 / 22.0;
+
+QString fileOf(Icon icon)
+{
+    switch (icon) {
+    case Icon::Undo: return QStringLiteral("undo");
+    case Icon::Redo: return QStringLiteral("redo");
+    case Icon::AlignLeft: return QStringLiteral("align-left");
+    case Icon::AlignCenter: return QStringLiteral("align-center");
+    case Icon::AlignRight: return QStringLiteral("align-right");
+    case Icon::Bold: return QStringLiteral("bold");
+    case Icon::Italic: return QStringLiteral("italic");
+    case Icon::FontColor: return QStringLiteral("font-color");
+    case Icon::BackgroundColor: return QStringLiteral("background-color");
+    case Icon::Sample: return QStringLiteral("sample");
+    case Icon::Layout: return QStringLiteral("layout");
+    case Icon::Matrix: return QStringLiteral("matrix");
+    case Icon::CaretDown: return QStringLiteral("caret-down");
+    case Icon::CaretRight: return QStringLiteral("caret-right");
+    case Icon::Trash: return QStringLiteral("trash");
+    case Icon::Reset: return QStringLiteral("reset");
+    case Icon::Plus: return QStringLiteral("plus");
+    case Icon::Close: return QStringLiteral("close");
+    case Icon::Check: return QStringLiteral("check");
+    case Icon::Latex: return QStringLiteral("latex");
+    }
+    Q_UNREACHABLE();
+}
+
+// The renderer of one SVG file from the program's resources, read once.
+QSvgRenderer &renderer(const QString &name)
+{
+    static QHash<QString, QSvgRenderer *> renderers;
+    auto *&found = renderers[name];
+    if (!found) {
+        found = new QSvgRenderer(QStringLiteral(":/icons/%1.svg").arg(name));
+        Q_ASSERT_X(found->isValid(), "icons", "every icon file is in the resources");
+    }
+    return *found;
+}
+
+// Draws one SVG layer in a single colour: rendered at the device's pixels, then tinted.
+void paintLayer(QPainter &painter, const QRectF &rect, const QString &name, const QColor &colour)
+{
+    const qreal ratio = painter.device()->devicePixelRatioF();
+    QImage layer((rect.size() * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+    layer.setDevicePixelRatio(ratio);
+    layer.fill(Qt::transparent);
+    {
+        QPainter shape(&layer);
+        renderer(name).render(&shape, QRectF(QPointF(0, 0), rect.size()));
+        shape.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        shape.fillRect(QRectF(QPointF(0, 0), rect.size()), colour);
+    }
+    painter.drawImage(rect.topLeft(), layer);
+}
+
+} // namespace
+
+QSizeF iconSize(Icon icon, bool small)
+{
+    if (icon == Icon::Latex) // in a narrow column the logo takes an icon's width
+        return small ? QSizeF(IconSize, IconSize / LogoAspect) : QSizeF(LogoHeight * LogoAspect, LogoHeight);
+    const qreal side = small ? IconSizeSmall : IconSize;
+    return {side, side};
+}
+
+void paintIcon(QPainter &painter, const QRectF &box, Icon icon, const QColor &ink, bool small,
+               std::optional<QColor> applies)
+{
+    const QSizeF size = iconSize(icon, small);
+    const QRectF rect(box.center() - QPointF(size.width() / 2, size.height() / 2), size);
+    // a sample is drawn in the colour it stands for
+    paintLayer(painter, rect, fileOf(icon), icon == Icon::Sample ? applies.value_or(ink) : ink);
+    if (icon == Icon::FontColor) paintLayer(painter, rect, QStringLiteral("font-color-bar"), applies.value_or(ink));
+    if (icon == Icon::BackgroundColor && applies)
+        paintLayer(painter, rect, QStringLiteral("background-color-bar"), *applies);
+}
+
+} // namespace controls

@@ -36,6 +36,7 @@ public sealed class SettingsCache(OfficeDispatcher ui, Hello hello)
             await ui.InvokeAsync(() =>
             {
                 Current = view;
+                Texts.Follow(view.Language);
                 Changed?.Invoke();
             }).ConfigureAwait(false);
         }

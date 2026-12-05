@@ -21,7 +21,8 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # a first Qt build (tools/qt/build-qt.ps1) takes about an hour; later runs take it from the cache
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -43,5 +44,18 @@ jobs:
       - name: Build UI
         run: npm run build:ui
 
-      - name: Structure, Rust tests, build without legacy-import
+      # The Qt windows need the pinned Qt, built from source once per change of the build script and cached.
+      - name: Qt from the cache
+        if: runner.os == 'Windows'
+        id: qt
+        uses: actions/cache@v4
+        with:
+          path: C:\TexTypeQt\6.12.1\msvc2022_64
+          key: qt-${{ hashFiles('tools/qt/build-qt.ps1') }}
+
+      - name: Build Qt
+        if: runner.os == 'Windows' && steps.qt.outputs.cache-hit != 'true'
+        run: powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1
+
+      - name: Structure, Qt windows, Rust tests, build without legacy-import
         run: npm run check

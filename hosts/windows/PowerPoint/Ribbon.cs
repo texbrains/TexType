@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using TexType.Shared;
 using static TexType.Shared.RibbonXml;
 
@@ -12,6 +13,6 @@ internal static class Ribbon
 {
     public static string HostEquation => Texts.PresentationEquationFormat(OfficeHost.IsWps);
 
-    public static string Xml(bool wps) =>
+    public static XElement Xml(bool wps) =>
         Tab(EquationsGroup(HostEquation, wps, oneObjectButton: true), ConversionsGroup(HostEquation, Texts.WholePresentation, wps));
 }

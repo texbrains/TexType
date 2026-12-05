@@ -3,13 +3,26 @@ using System.Globalization;
 
 namespace TexType.Shared;
 
-/// <summary>The add-ins' texts: Chinese when Windows shows Chinese, English otherwise.</summary>
+/// <summary>
+/// The add-ins' texts, in the language set in TexType (core/settings, language.rs): Chinese or English, or, while it
+/// follows the system (the default, and until the app has answered), Chinese when Windows shows Chinese.
+/// </summary>
 public static class Texts
 {
-    private static readonly bool Chinese =
+    private static readonly bool SystemIsChinese =
         CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
-    private static string Pick(string chinese, string english) => Chinese ? chinese : english;
+    private static volatile bool chinese = SystemIsChinese;
+
+    /// <summary>Shows the texts in <paramref name="language"/> from now on.</summary>
+    public static void Follow(Language language) => chinese = language switch
+    {
+        Language.Zh => true,
+        Language.En => false,
+        _ => SystemIsChinese,
+    };
+
+    private static string Pick(string chinese, string english) => Texts.chinese ? chinese : english;
 
     public static string Caption => "TexType";
 

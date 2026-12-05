@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Xml.Linq;
 
 namespace TexType.Shared;
@@ -27,9 +28,9 @@ public static class RibbonXml
 
     public static readonly XNamespace Ui = "http://schemas.microsoft.com/office/2009/07/customui";
 
-    /// <summary>The ribbon XML: the TexType tab after Home, with <paramref name="groups"/>.</summary>
-    public static string Tab(params XElement[] groups) =>
-        new XElement(Ui + "customUI",
+    /// <summary>The ribbon: the TexType tab after Home, with <paramref name="groups"/>, its texts in the current language.</summary>
+    public static XElement Tab(params XElement[] groups) =>
+        new(Ui + "customUI",
             new XAttribute("onLoad", nameof(IRibbonCallbacks.OnRibbonLoad)),
             new XElement(Ui + "ribbon",
                 new XElement(Ui + "tabs",
@@ -37,8 +38,39 @@ public static class RibbonXml
                         new XAttribute("id", "TexTypeTab"),
                         new XAttribute("label", Texts.Caption),
                         new XAttribute("insertAfterMso", "TabHome"),
-                        groups))))
-            .ToString(SaveOptions.DisableFormatting);
+                        groups))));
+
+    private static readonly (string Text, string Callback)[] AskedTexts =
+    [
+        ("label", nameof(IRibbonCallbacks.GetLabel)),
+        ("screentip", nameof(IRibbonCallbacks.GetScreentip)),
+        ("title", nameof(IRibbonCallbacks.GetTitle)),
+    ];
+
+    /// <summary>
+    /// The ribbon XML as Office gets it: every label, screentip and menu title is asked for (getLabel, getScreentip,
+    /// getTitle) instead of written, so the texts follow the language setting once the app has answered and the
+    /// ribbon is invalidated (<see cref="SettingsCache.Changed"/>).
+    /// </summary>
+    public static string Asking(XElement ribbon)
+    {
+        var copy = new XElement(ribbon);
+        foreach (var element in copy.Descendants())
+        {
+            foreach (var (text, callback) in AskedTexts)
+            {
+                if (element.Attribute(text) is not { } written) continue;
+                written.Remove();
+                element.SetAttributeValue(callback, callback);
+            }
+        }
+        return copy.ToString(SaveOptions.DisableFormatting);
+    }
+
+    /// <summary>The <paramref name="text"/> ("label", "screentip", "title") of the control <paramref name="id"/> in <paramref name="ribbon"/>.</summary>
+    public static string TextOf(XElement ribbon, string id, string text) =>
+        ribbon.Descendants().FirstOrDefault(element => (string?)element.Attribute("id") == id)?.Attribute(text)?.Value
+            ?? throw new InvalidOperationException($"the ribbon has no {text} for the control {id}");
 
     /// <summary>
     /// Inline, display, edit, and the "Insert as" menu; <paramref name="hostEquation"/> names the host's equations.

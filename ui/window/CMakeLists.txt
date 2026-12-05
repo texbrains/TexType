@@ -1,0 +1,34 @@
+# The windows on Qt Widgets (docs/EDITOR.md): the theme, the shared controls, the icons and the translations as one
+# library, the gallery of every control, and the tests (QtTest, no screen needed).
+
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Svg LinguistTools Test)
+qt_standard_project_setup()
+
+qt_add_library(window STATIC
+    src/theme/palette.h
+    src/theme/roles.h src/theme/roles.cpp
+    src/controls/shade.h src/controls/shade.cpp
+    src/controls/icons.h src/controls/icons.cpp
+    src/controls/button.h src/controls/button.cpp
+    src/controls/floating_box.h src/controls/floating_box.cpp
+    src/controls/menu_item.h src/controls/menu_item.cpp
+    src/texts.h src/texts.cpp
+    src/language.h src/language.cpp
+)
+target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg)
+
+file(GLOB icon_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS assets/icons/*.svg)
+qt_add_resources(window icons PREFIX /icons BASE assets/icons FILES ${icon_files})
+qt_add_translations(window TS_FILES translations/window_zh_CN.ts RESOURCE_PREFIX /i18n)
+
+qt_add_executable(gallery gallery/gallery.cpp)
+target_link_libraries(gallery PRIVATE window)
+set_target_properties(gallery PROPERTIES WIN32_EXECUTABLE ON)
+
+qt_add_executable(tst_controls tests/tst_controls.cpp)
+target_link_libraries(tst_controls PRIVATE window Qt6::Test)
+add_test(NAME controls COMMAND tst_controls)
+# without a screen, with the system's fonts, and Qt's libraries found where they were built
+set_tests_properties(controls PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

@@ -1,0 +1,14 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows",
+      "displayName": "Windows, release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/target/cmake/windows",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [{ "name": "windows", "configurePreset": "windows" }],
+  "testPresets": [{ "name": "windows", "configurePreset": "windows", "output": { "outputOnFailure": true } }]
+}
