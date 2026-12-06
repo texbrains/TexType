@@ -96,6 +96,8 @@ QString Texts::points(double pt)
     return tr("%1 pt", "a size in points").arg(pt);
 }
 
+QString Texts::noPreview() { return tr("no preview", "a candidate that draws nothing by itself"); }
+
 QString Texts::matrixSize(int rows, int columns)
 {
     return tr("%1 × %2", "a matrix's rows and columns").arg(rows).arg(columns);

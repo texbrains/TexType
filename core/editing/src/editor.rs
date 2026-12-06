@@ -131,6 +131,12 @@ pub struct Editor {
     /// the undo history, and the clock its steps are timed on
     pub(crate) history: crate::history::History,
     pub(crate) started: std::time::Instant,
+    /// how many candidates a command being typed shows (the setting, 6 to 24)
+    pub candidate_count: usize,
+    /// Ctrl+G was pressed: the next letter is a Greek letter
+    pub(crate) greek_prefix: bool,
+    /// the user's history the candidates follow (the host keeps it between sessions)
+    pub personal: crate::completion::Personal,
     /// the printable keys typed in a row, each with the state before it (inlineShortcutBuffer)
     pub(crate) shortcut_buffer: Vec<(crate::model::State, Vec<char>)>,
 }
@@ -154,6 +160,14 @@ fn wrapper_targets() -> &'static HashMap<String, String> {
         ))
         .expect("the wrapper targets are JSON")
     })
+}
+
+/// Now, in ms since 1970 (the uses of commands are timed on the wall clock, as today).
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is after 1970")
+        .as_millis() as u64
 }
 
 /// The command a candidate's command is typed as when it is a wrapper (kernelSourceWrapperKind with
@@ -235,6 +249,9 @@ impl Editor {
             applied: HashMap::new(),
             letter_shape: Default::default(),
             shortcut_buffer: Vec::new(),
+            greek_prefix: false,
+            personal: Default::default(),
+            candidate_count: 6,
             history: Default::default(),
             started: std::time::Instant::now(),
             pressed: None,
@@ -284,6 +301,19 @@ impl Editor {
     /// A key, as the editor's field takes it: keys that move, edit or start a command; a printable key types its
     /// character.
     pub fn key(&mut self, key: Key, m: Modifiers) -> Option<HostAction> {
+        // Ctrl+G then a letter: a Greek letter (Escape takes the prefix back; another key goes on as itself)
+        if std::mem::take(&mut self.greek_prefix) {
+            match key {
+                Key::Escape => return None,
+                Key::Char(c) if !m.ctrl && !m.alt && self.greek_key(c, m.shift) => return None,
+                _ => {}
+            }
+        }
+        if key == Key::Char('g') && m.ctrl && !m.shift && !m.alt && self.latex_group().is_none() {
+            self.greek_prefix = true;
+            self.completion = None;
+            return None;
+        }
         // Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo
         if m.ctrl && !m.alt {
             match key {

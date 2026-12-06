@@ -3,6 +3,7 @@
 use super::Class::Rel;
 use super::{symbol, Command, Package};
 
+use super::catalogue::{matrix, structure};
 use super::kinds::{
     Space::Value,
     Stack::Class,
@@ -35,8 +36,14 @@ pub const COMMANDS: &[Command] = &[
     s(&["lt"], Rel, '<'),
     s(&["gt"], Rel, '>'),
     // commands with arguments
-    d(&["Bbb"], "m", "\\mathbb{#1}").mode(Both).inline(),
-    d(&["frak"], "m", "\\mathfrak{#1}").mode(Both).inline(),
+    d(&["Bbb"], "m", "\\mathbb{#1}")
+        .mode(Both)
+        .inline()
+        .editor(matrix::LEGACY_BBB),
+    d(&["frak"], "m", "\\mathfrak{#1}")
+        .mode(Both)
+        .inline()
+        .editor(matrix::LEGACY_FRAK),
     // a class (MathJax \class, KaTeX \htmlClass), an id (\cssId, \htmlId), data (\htmlData), CSS (\style,
     // \htmlStyle), a link
     // MathJax's \\class, \\cssId and KaTeX's \\htmlData keep no source of their own
@@ -110,21 +117,43 @@ pub const COMMANDS: &[Command] = &[
     f(&["unicode"], "m:value", CharCode).mode(Both),
     f(&["mspace"], "m:value", Space(Value { mu: true })).mode(Both),
     // \stackbin gives the class of the result
-    f(&["stackbin"], "o m m", Stack(Class("bin"))).mode(Both),
+    f(&["stackbin"], "o m m", Stack(Class("bin")))
+        .mode(Both)
+        .editor(structure::STACKBIN),
     f(&["widecheck"], "m", WideAccent).mode(Both),
-    f(&["overarc"], "m", Arc { under: false }).mode(Both),
-    f(&["overparen"], "m", Arc { under: false }).mode(Both),
+    f(&["overarc"], "m", Arc { under: false })
+        .mode(Both)
+        .editor(structure::OVERARC),
+    f(&["overparen"], "m", Arc { under: false })
+        .mode(Both)
+        .editor(structure::OVERPAREN),
     f(&["wideparen"], "m", Arc { under: false }).mode(Both),
-    f(&["underarc"], "m", Arc { under: true }).mode(Both),
-    f(&["underparen"], "m", Arc { under: true }).mode(Both),
+    f(&["underarc"], "m", Arc { under: true })
+        .mode(Both)
+        .editor(structure::UNDERARC),
+    f(&["underparen"], "m", Arc { under: true })
+        .mode(Both)
+        .editor(structure::UNDERPAREN),
     f(&["utilde"], "m", UnderTilde).mode(Both),
     f(&["Overrightarrow"], "m", over(false)).mode(Both),
-    f(&["overleftharpoon"], "m", over(false)).mode(Both),
-    f(&["overrightharpoon"], "m", over(false)).mode(Both),
-    f(&["overlinesegment"], "m", over(false)).mode(Both),
-    f(&["overgroup"], "m", over(false)).mode(Both),
-    f(&["underlinesegment"], "m", over(true)).mode(Both),
-    f(&["undergroup"], "m", over(true)).mode(Both),
+    f(&["overleftharpoon"], "m", over(false))
+        .mode(Both)
+        .editor(structure::OVERLEFTHARPOON),
+    f(&["overrightharpoon"], "m", over(false))
+        .mode(Both)
+        .editor(structure::OVERRIGHTHARPOON),
+    f(&["overlinesegment"], "m", over(false))
+        .mode(Both)
+        .editor(structure::OVERLINESEGMENT),
+    f(&["overgroup"], "m", over(false))
+        .mode(Both)
+        .editor(structure::OVERGROUP),
+    f(&["underlinesegment"], "m", over(true))
+        .mode(Both)
+        .editor(structure::UNDERLINESEGMENT),
+    f(&["undergroup"], "m", over(true))
+        .mode(Both)
+        .editor(structure::UNDERGROUP),
     d(&["darr"], "", "\\downarrow").expand().capture(),
     d(&["dArr"], "", "\\Downarrow").expand().capture(),
     d(&["Darr"], "", "\\Downarrow").expand().capture(),

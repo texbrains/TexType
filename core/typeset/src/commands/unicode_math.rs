@@ -3,6 +3,7 @@
 use super::Class::Rel;
 use super::{symbol, Command, Package};
 
+use super::catalogue::{calculus, matrix};
 use super::kinds::Family::{Bb, Bf, Cal, Frak, Mi, Rm, Scr, Sf, Tt};
 use super::kinds::{integral, Face, Family, Letter, Structure, UnicodeAlphabet};
 use super::structure;
@@ -98,11 +99,12 @@ pub const COMMANDS: &[Command] = &[
             &["normal-bolditalic", "ams-bolditalic", "main-bolditalic"],
         ),
     )
-    .mode(Both),
+    .mode(Both)
+    .editor(matrix::MATH_BOLD_ITALIC),
     // the uncommon integrals (ui/kernel/data/kernel/rare-integral-symbols.json)
     f(&["sumint"], "", integral('\u{2a0b}', false)),
-    f(&["intbar"], "", integral('\u{2a0d}', false)),
-    f(&["intBar"], "", integral('\u{2a0e}', false)),
+    f(&["intbar"], "", integral('\u{2a0d}', false)).editor(calculus::DASHINT),
+    f(&["intBar"], "", integral('\u{2a0e}', false)).editor(calculus::DDASHINT),
     f(&["cirfnint"], "", integral('\u{2a10}', false)),
     f(&["awint"], "", integral('\u{2a11}', false)),
     f(&["rppolint"], "", integral('\u{2a12}', false)),
@@ -126,27 +128,28 @@ pub const COMMANDS: &[Command] = &[
             variant: None,
             oval: Some("\\iiint"),
         },
-    ),
+    )
+    .editor(calculus::OIIINT_BARE),
     f(&["intclockwise"], "", integral('\u{2231}', false)),
     f(&["intctrclockwise"], "", integral('\u{2a11}', false)),
     // the alphabets: latin upper, latin lower, greek upper, greek lower, digits, as unicode-math maps them
     // (bold-style=TeX, checked against XeLaTeX); the nearest font only where the profile has none (script small
     // letters, double-struck Greek, bold upright and bold sans Greek)
-    a(&["symup"], of(Rm), of(Rm), of(Rm), UPRIGHT, of(Rm)),
-    a(&["symit"], KEPT, KEPT, of(Mi), KEPT, KEPT),
-    a(&["symbf"], of(Bf), of(Bf), of(Bf), BOLD, of(Bf)),
-    a(&["symbfup"], of(Bf), of(Bf), of(Bf), BOLD_UPRIGHT, of(Bf)),
-    a(&["symbfit"], BOLD, BOLD, bm(Mi), BOLD, KEPT),
-    a(&["symbb"], of(Bb), BBM, KEPT, KEPT, BBM),
-    a(&["symcal"], of(Cal), KEPT, KEPT, KEPT, KEPT),
-    a(&["symscr"], of(Scr), KEPT, KEPT, KEPT, KEPT),
-    a(&["symbfcal"], bm(Cal), BOLD, KEPT, KEPT, KEPT),
-    a(&["symbfscr"], bm(Scr), BOLD, KEPT, KEPT, KEPT),
-    a(&["symfrak"], of(Frak), of(Frak), KEPT, KEPT, KEPT),
-    a(&["symbffrak"], bm(Frak), bm(Frak), KEPT, KEPT, KEPT),
-    a(&["symsfup"], of(Sf), of(Sf), KEPT, KEPT, of(Sf)),
-    a(&["symsfit"], of(Sf), of(Sf), KEPT, KEPT, KEPT),
-    a(&["symbfsfup"], bm(Sf), bm(Sf), bm(Sf), BOLD, of(Bf)),
-    a(&["symbfsfit"], bm(Sf), bm(Sf), bm(Sf), BOLD, KEPT),
-    a(&["symtt"], of(Tt), of(Tt), KEPT, KEPT, of(Tt)),
+    a(&["symup"], of(Rm), of(Rm), of(Rm), UPRIGHT, of(Rm)).editor(matrix::SYM_UP),
+    a(&["symit"], KEPT, KEPT, of(Mi), KEPT, KEPT).editor(matrix::SYM_IT),
+    a(&["symbf"], of(Bf), of(Bf), of(Bf), BOLD, of(Bf)).editor(matrix::SYM_BF),
+    a(&["symbfup"], of(Bf), of(Bf), of(Bf), BOLD_UPRIGHT, of(Bf)).editor(matrix::SYM_BFUP),
+    a(&["symbfit"], BOLD, BOLD, bm(Mi), BOLD, KEPT).editor(matrix::SYM_BFIT),
+    a(&["symbb"], of(Bb), BBM, KEPT, KEPT, BBM).editor(matrix::SYM_BB),
+    a(&["symcal"], of(Cal), KEPT, KEPT, KEPT, KEPT).editor(matrix::SYM_CAL),
+    a(&["symscr"], of(Scr), KEPT, KEPT, KEPT, KEPT).editor(matrix::SYM_SCR),
+    a(&["symbfcal"], bm(Cal), BOLD, KEPT, KEPT, KEPT).editor(matrix::SYM_BFCAL),
+    a(&["symbfscr"], bm(Scr), BOLD, KEPT, KEPT, KEPT).editor(matrix::SYM_BFSCR),
+    a(&["symfrak"], of(Frak), of(Frak), KEPT, KEPT, KEPT).editor(matrix::SYM_FRAK),
+    a(&["symbffrak"], bm(Frak), bm(Frak), KEPT, KEPT, KEPT).editor(matrix::SYM_BFFRAK),
+    a(&["symsfup"], of(Sf), of(Sf), KEPT, KEPT, of(Sf)).editor(matrix::SYM_SFUP),
+    a(&["symsfit"], of(Sf), of(Sf), KEPT, KEPT, KEPT).editor(matrix::SYM_SFIT),
+    a(&["symbfsfup"], bm(Sf), bm(Sf), bm(Sf), BOLD, of(Bf)).editor(matrix::SYM_BFSFUP),
+    a(&["symbfsfit"], bm(Sf), bm(Sf), bm(Sf), BOLD, KEPT).editor(matrix::SYM_BFSFIT),
+    a(&["symtt"], of(Tt), of(Tt), KEPT, KEPT, of(Tt)).editor(matrix::SYM_TT),
 ];

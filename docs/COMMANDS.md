@@ -240,7 +240,8 @@ every symbol, character and environment in several forms): identical. Deviations
 - No aliases yet: `\le`/`\leq`, `\to`/`\rightarrow` ... are separate entries. Names[0] decides the recorded data,
   so grouping them can change pictures; it belongs to step 4.
 - `What` has only the variants implemented (`Symbol`, `Character`, `Environment`); `Defined`, `Forms`,
-  `Structure`, `Recorded` come with their steps. `mathml`, `word`, `editor` are empty placeholder types.
+  `Structure`, `Recorded` come with their steps. `mathml` and `word` are empty placeholder types; `editor` holds
+  the catalogue rows (step 9).
 - The package of a symbol is a first attribution (the editor's "ams" variant, then lists); spellings no package
   defines are in `input`. `unicode.rs` `UNICODE_TO_LATEX` still comes first in the typed-character index (it also
   maps characters to non-symbols such as `\frac{1}{4}`).
@@ -398,6 +399,8 @@ symbol's `recorded` name (LaTeX's `\|` is `\Vert`). What moved into the entries:
   `\doteqdot \Doteq`, `\square \Box`, `\coppa \koppa`, `\Coppa \Koppa`. The other 13 pairs of equal symbols differ in their
   recorded data and stay apart.
 - `latex_text.rs`: LaTeX's text accents, split from `latex.rs` (over 1,000 lines); still package `latex`.
+  `latex_structures.rs` (2026-12-05): LaTeX's environments and commands with arguments, split from `latex.rs` when the
+  catalogue rows came; it follows `latex` in the table, so the order is unchanged.
 
 Left as string literals in `layout/`: TeX syntax (`\right` at the end of a left-right body, `.` and `\.` as the null
 delimiter); TeX's internal names looked up in the recorded data (`\n@tch@r`, `\downbracefill`, `\br@cext`, `\braceld`
@@ -629,6 +632,17 @@ Done: step 9 (first new commands, 2026-12-03).
 - Dump before and after (15 names in 68 forms, 24 `\not`/`\nequiv` sources, 1,042 in all; both profiles, display and inline,
   trees and LaTeX written back): 161 sources differ, each a derivative with `(..)` after the two-group form, a
   `\nequiv` (cm pictures; ntx unchanged), a `\notequiv` or a typed ≢.
+
+Done: step 9, the catalogue (2026-12-05). The 494 rows of `command-catalogue.json` are `Command::editor` rows
+(`commands/catalogue/`, one file per toolbar tab of an entry's first row; `Editor` with `row(tab, priority, name,
+name_en, words)` and setters for what does not follow from the entry: command, template, preview, id, variant). A row
+belongs to the entry of its command's first name (`\begin{x}` the environment, `\left(` the delimiter); a command
+the table lacks (a search alias such as `\dashint`) to its template's first command; the 11 script templates
+(`x^{}`, `{}_{}x` ...) are syntax and a list of their own. `commands::catalogue()` gives the rows, the script
+templates first, then in table order; the file is generated from it (`tests/catalogue.rs`, `TYPESET_CATALOGUE_WRITE=1`)
+and every template and preview draws. The toolbar's arrangement moved out of the file's order into
+`resources/symbols/toolbar-tabs.json`. Proof: the rows equal the old file's field for field; today's editor offers
+the same candidates for all 2,152 recorded prefixes with the file in table order.
 
 ## 5. Sketches
 

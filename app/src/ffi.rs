@@ -416,6 +416,16 @@ pub enum TtHostAction {
     AlignmentMarker,
 }
 
+/// A candidate of the command being typed: its command and the LaTeX its cell draws (UTF-8, empty: it draws nothing by
+/// itself), its number on the page the number keys pick from (0: none), whether it is the current one.
+#[repr(C)]
+pub struct TtCandidate {
+    pub command: *const c_char,
+    pub preview: *const c_char,
+    pub number: u32,
+    pub current: bool,
+}
+
 /// A style button on the selection.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -459,6 +469,8 @@ pub struct TtEditor {
     view: TtView,
     markers: Vec<TtRect>,
     selection: Vec<TtRect>,
+    candidates: Vec<TtCandidate>,
+    candidate_texts: Vec<CString>,
 }
 
 const TEN_PT: f64 = 10.0 * 65536.0;
@@ -520,6 +532,8 @@ fn editor(latex: &str, options: TtEditorOptions) -> Result<TtEditor, String> {
         }),
         markers: Vec::new(),
         selection: Vec::new(),
+        candidates: Vec::new(),
+        candidate_texts: Vec::new(),
     };
     e.sync();
     Ok(e)
@@ -827,4 +841,61 @@ pub unsafe extern "C" fn tt_editor_extent(editor: *const TtEditor) -> TtExtent {
         ascent: e.view.extent.ascent.max(g.height * px),
         descent: e.view.extent.descent.max(g.depth * px),
     }
+}
+
+/// The candidates showing (none: `*count` is 0); valid until the next call.
+///
+/// # Safety
+/// `editor` is a live editor; `count` points to a writable size.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_candidates(
+    editor: *mut TtEditor,
+    count: *mut usize,
+) -> *const TtCandidate {
+    // SAFETY: a live editor and a writable count (above)
+    let e = unsafe { &mut *editor };
+    let (texts, rows): (Vec<CString>, Vec<(u32, bool)>) = match e.editor.candidates() {
+        None => (Vec::new(), Vec::new()),
+        Some((list, current, page)) => {
+            let mut texts = Vec::new();
+            let mut rows = Vec::new();
+            for (i, c) in list.iter().enumerate() {
+                texts.push(c_string(&c.command));
+                texts.push(c_string(&c.preview));
+                let number = if (page..page + 9).contains(&i) {
+                    (i - page + 1) as u32
+                } else {
+                    0
+                };
+                rows.push((number, i == current));
+            }
+            (texts, rows)
+        }
+    };
+    e.candidate_texts = texts;
+    e.candidates = rows
+        .iter()
+        .enumerate()
+        .map(|(i, &(number, current))| TtCandidate {
+            command: e.candidate_texts[2 * i].as_ptr(),
+            preview: e.candidate_texts[2 * i + 1].as_ptr(),
+            number,
+            current,
+        })
+        .collect();
+    // SAFETY: a writable count (above)
+    unsafe { *count = e.candidates.len() };
+    e.candidates.as_ptr()
+}
+
+/// A click on a candidate (its place in `tt_editor_candidates`): it is accepted.
+///
+/// # Safety
+/// `editor` is a live editor.
+#[no_mangle]
+pub unsafe extern "C" fn tt_editor_pick_candidate(editor: *mut TtEditor, index: usize) {
+    // SAFETY: a live editor (above)
+    let e = unsafe { &mut *editor };
+    e.editor.pick_candidate(index);
+    e.sync();
 }

@@ -7,6 +7,7 @@ use super::kinds::{
 use super::Class::{Bin, Close, Open, Rel};
 use super::{environment, mo, mtext, named_operator, recorded, symbol, Command, MathMl, Package};
 
+use super::catalogue::{calculus, common, matrix, relation, structure};
 use super::kinds::{
     ext_arrow, fills, integral, Dots,
     Fraction::{Command as Frac, Continued, General},
@@ -100,8 +101,8 @@ pub const COMMANDS: &[Command] = &[
     s(&["impliedby"], Rel, '\u{27f8}'),
     s(&["lvert"], Open, '\u{2223}'),
     s(&["rvert"], Close, '\u{2223}'),
-    s(&["lVert"], Open, '\u{2225}'),
-    s(&["rVert"], Close, '\u{2225}'),
+    s(&["lVert"], Open, '\u{2225}').editor(matrix::NORM),
+    s(&["rVert"], Close, '\u{2225}').editor(structure::RIGHT_VERT_DOUBLE),
     s(&["And"], Bin, '&'),
     e(&["equation*"], "", rows(Equation { display: true })),
     e(&["subequations"], "", rows(Equation { display: false })),
@@ -126,16 +127,17 @@ pub const COMMANDS: &[Command] = &[
     e(&["alignat"], "m:string", rows(ALIGNAT).root().lines()),
     e(&["alignat*"], "m:string", rows(ALIGNAT).root().lines()),
     e(&["alignedat"], "o:position m:string", rows(ALIGNEDAT)),
-    e(&["matrix"], "o:colspec", rows(matrix(".", "."))),
-    e(&["pmatrix"], "o:colspec", rows(matrix("(", ")"))),
-    e(&["bmatrix"], "o:colspec", rows(matrix("[", "]"))),
+    e(&["matrix"], "o:colspec", rows(matrix(".", "."))).editor(matrix::MATRIXPLAIN2),
+    e(&["pmatrix"], "o:colspec", rows(matrix("(", ")"))).editor(matrix::PMATRIX2),
+    e(&["bmatrix"], "o:colspec", rows(matrix("[", "]"))).editor(matrix::MATRIX2),
     e(
         &["Bmatrix"],
         "o:colspec",
         rows(matrix("\\lbrace", "\\rbrace")),
-    ),
-    e(&["vmatrix"], "o:colspec", rows(matrix("\\vert", "\\vert"))),
-    e(&["Vmatrix"], "o:colspec", rows(matrix("\\Vert", "\\Vert"))),
+    )
+    .editor(matrix::BMATRIX2),
+    e(&["vmatrix"], "o:colspec", rows(matrix("\\vert", "\\vert"))).editor(matrix::DETERMINANT),
+    e(&["Vmatrix"], "o:colspec", rows(matrix("\\Vert", "\\Vert"))).editor(matrix::VMATRIX2),
     e(
         &["smallmatrix"],
         "o:colspec",
@@ -144,20 +146,22 @@ pub const COMMANDS: &[Command] = &[
             starred: false,
         }),
     ),
-    e(&["cases"], "", rows(cases(false, false, false))),
+    e(&["cases"], "", rows(cases(false, false, false))).editor(structure::CASES),
     e(&["subarray"], "m:colspec", rows(Subarray)),
     // commands with arguments, switches
     f(
         &["dfrac"],
         FRACTION,
         fraction(true, None, Some("displaystyle")),
-    ),
+    )
+    .editor(structure::DISPLAYFRAC),
     f(
         &["tfrac"],
         FRACTION,
         fraction(true, None, Some("textstyle")),
-    ),
-    f(&["binom"], FRACTION, fraction(false, PARENS, None)),
+    )
+    .editor(structure::SMALLFRAC),
+    f(&["binom"], FRACTION, fraction(false, PARENS, None)).editor(structure::BINOM),
     f(
         &["dbinom"],
         FRACTION,
@@ -175,8 +179,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     // \genfrac{left}{right}{thickness}{style}{num}{den}
     f(&["genfrac"], "", Fraction(General)),
-    f(&["iint"], "", integral('\u{222c}', false)),
-    f(&["iiint"], "", integral('\u{222d}', false)),
+    f(&["iint"], "", integral('\u{222c}', false)).editor(calculus::IINT),
+    f(&["iiint"], "", integral('\u{222d}', false)).editor(calculus::IIINT_BARE),
     f(&["iiiint"], "", integral('\u{2a0c}', false)),
     // amsmath's \operatorname sets ":.'-/*" as in text mode (not the space), upright unless styled
     f(
@@ -184,7 +188,8 @@ pub const COMMANDS: &[Command] = &[
         "m:math",
         OperatorName { limits: Adjacent },
     )
-    .mode(Both),
+    .mode(Both)
+    .editor(matrix::TRACE),
     f(
         &["operatorname*"],
         "m:math",
@@ -192,17 +197,37 @@ pub const COMMANDS: &[Command] = &[
     )
     .mode(Both),
     // \boldsymbol does not keep the kerning between characters
-    f(&["boldsymbol"], "m:math*", Bold { written: false }).mode(Both),
+    f(&["boldsymbol"], "m:math*", Bold { written: false })
+        .mode(Both)
+        .editor(matrix::BOLD_SYMBOL),
     f(&["text"], "m:text", Text),
-    f(&["boxed"], "m:math", Boxed).mode(Both),
-    f(&["overset"], "m m", Stack(Over)).mode(Both),
-    f(&["underset"], "m m", Stack(Under)).mode(Both),
-    f(&["dddot"], "m", Accent { char: '\u{20db}' }).mode(Both),
-    f(&["ddddot"], "m", Accent { char: '\u{20dc}' }).mode(Both),
-    f(&["overleftrightarrow"], "m", arrow(false, fills::LEFTRIGHT)).mode(Both),
-    f(&["underrightarrow"], "m", arrow(true, fills::RIGHT)).mode(Both),
-    f(&["underleftarrow"], "m", arrow(true, fills::LEFT)).mode(Both),
-    f(&["underleftrightarrow"], "m", arrow(true, fills::LEFTRIGHT)).mode(Both),
+    f(&["boxed"], "m:math", Boxed)
+        .mode(Both)
+        .editor(structure::BOXED),
+    f(&["overset"], "m m", Stack(Over))
+        .mode(Both)
+        .editor(structure::OVERSET),
+    f(&["underset"], "m m", Stack(Under))
+        .mode(Both)
+        .editor(structure::UNDERSET),
+    f(&["dddot"], "m", Accent { char: '\u{20db}' })
+        .mode(Both)
+        .editor(structure::DDDOT_ACCENT),
+    f(&["ddddot"], "m", Accent { char: '\u{20dc}' })
+        .mode(Both)
+        .editor(structure::DDDDOT_ACCENT),
+    f(&["overleftrightarrow"], "m", arrow(false, fills::LEFTRIGHT))
+        .mode(Both)
+        .editor(structure::OVERLEFTRIGHTARROW),
+    f(&["underrightarrow"], "m", arrow(true, fills::RIGHT))
+        .mode(Both)
+        .editor(structure::UNDERRIGHTARROW),
+    f(&["underleftarrow"], "m", arrow(true, fills::LEFT))
+        .mode(Both)
+        .editor(structure::UNDERLEFTARROW),
+    f(&["underleftrightarrow"], "m", arrow(true, fills::LEFTRIGHT))
+        .mode(Both)
+        .editor(structure::UNDERLEFTRIGHTARROW),
     f(
         &["xrightarrow"],
         "o m",
@@ -219,30 +244,56 @@ pub const COMMANDS: &[Command] = &[
     f(&["leftroot"], "m:value", Space(Root { up: false })),
     f(&["uproot"], "m:value", Space(Root { up: true })),
     // its argument slot holds the real array, so its rows can be reached
-    f(&["substack"], "", Substack),
+    f(&["substack"], "", Substack).editor(structure::CORE_SUBSTACK),
     // \tag{x} draws "(x)", \tag*{x} "x" (text); \notag draws nothing and is kept for saving
     f(&["tag"], "m:text", Tag { parens: true }),
     f(&["tag*"], "m:text", Tag { parens: false }),
     f(&["notag"], "", NoTag),
     // a line of text between the rows of an alignment
     f(&["intertext"], "m:text", Intertext { short: false }),
-    d(&["dots"], "", "\\ldots").layout(Structure::Dots(Dots::Auto)),
-    d(&["dotsc"], "", "\\ldots").layout(Structure::Dots(Dots::Commas)),
-    d(&["dotso"], "", "\\ldots").layout(Structure::Dots(Dots::Other)),
-    d(&["dotsb"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
-    d(&["dotsm"], "", "\\cdots").layout(Structure::Dots(Dots::Centered)),
-    d(&["dotsi"], "", "\\cdots").layout(Structure::Dots(Dots::Integrals)),
-    d(&["medspace"], "", "\\:").inline(),
-    d(&["negmedspace"], "", "\\mkern-4mu").inline(),
-    d(&["thickspace"], "", "\\;").inline(),
-    d(&["negthickspace"], "", "\\mkern-5mu").inline(),
-    d(&["pod"], "m", "\\quad(#1)").layout(Modulo {
-        parens: true,
-        word: false,
-    }),
-    d(&["sideset"], "m m m", "{}#1#3#2").layout(Sideset),
+    d(&["dots"], "", "\\ldots")
+        .layout(Structure::Dots(Dots::Auto))
+        .editor(common::CORE_ALIAS_DOTS),
+    d(&["dotsc"], "", "\\ldots")
+        .layout(Structure::Dots(Dots::Commas))
+        .editor(common::CORE_ALIAS_DOTSC),
+    d(&["dotso"], "", "\\ldots")
+        .layout(Structure::Dots(Dots::Other))
+        .editor(common::CORE_ALIAS_DOTSO),
+    d(&["dotsb"], "", "\\cdots")
+        .layout(Structure::Dots(Dots::Centered))
+        .editor(common::CORE_ALIAS_DOTSB),
+    d(&["dotsm"], "", "\\cdots")
+        .layout(Structure::Dots(Dots::Centered))
+        .editor(common::CORE_ALIAS_DOTSM),
+    d(&["dotsi"], "", "\\cdots")
+        .layout(Structure::Dots(Dots::Integrals))
+        .editor(common::CORE_ALIAS_DOTSI),
+    d(&["medspace"], "", "\\:")
+        .inline()
+        .editor(common::CORE_ALIAS_MEDSPACE),
+    d(&["negmedspace"], "", "\\mkern-4mu")
+        .inline()
+        .editor(common::CORE_ALIAS_NEGMEDSPACE),
+    d(&["thickspace"], "", "\\;")
+        .inline()
+        .editor(common::CORE_ALIAS_THICKSPACE),
+    d(&["negthickspace"], "", "\\mkern-5mu")
+        .inline()
+        .editor(common::CORE_ALIAS_NEGTHICKSPACE),
+    d(&["pod"], "m", "\\quad(#1)")
+        .layout(Modulo {
+            parens: true,
+            word: false,
+        })
+        .editor(relation::CORE_POD),
+    d(&["sideset"], "m m m", "{}#1#3#2")
+        .layout(Sideset)
+        .editor(structure::CORE_SIDESET),
     // amsbsy's poor man's bold: the argument overprinted three times
-    d(&["pmb"], "m", "#1").layout(Pmb),
+    d(&["pmb"], "m", "#1")
+        .layout(Pmb)
+        .editor(matrix::POOR_MANS_BOLD),
     d(&["iff"], "", "\\;\\Longleftrightarrow\\;")
         .expand()
         .capture(),

@@ -18,6 +18,7 @@ qt_add_library(window STATIC
     src/formula/paint.h src/formula/paint.cpp
     src/formula/formula_field.h src/formula/formula_field.cpp
     src/formula/editor_field.h src/formula/editor_field.cpp
+    src/formula/candidates_box.h src/formula/candidates_box.cpp
 )
 target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg app_ffi)
 

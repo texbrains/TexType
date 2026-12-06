@@ -3,6 +3,7 @@
 use super::Class::{Bin, Ord, Rel};
 use super::{symbol, Command, Mode::Both, Package};
 
+use super::catalogue::{common, matrix, relation, structure};
 use super::kinds::{
     fills, ExtArrows,
     Stack::Both as Three,
@@ -85,8 +86,13 @@ pub const COMMANDS: &[Command] = &[
     f(&["arcsech"], "", FUNCTION_NAME),
     f(&["arccsch"], "", FUNCTION_NAME),
     // bold upright, as Word and MathJax read it
-    d(&["bold"], "m", "\\mathbf{#1}").mode(Both).expand(),
-    f(&["overunderset"], "m m m", Stack(Three)).mode(Both),
+    d(&["bold"], "m", "\\mathbf{#1}")
+        .mode(Both)
+        .expand()
+        .editor(matrix::LEGACY_BOLD),
+    f(&["overunderset"], "m m m", Stack(Three))
+        .mode(Both)
+        .editor(structure::OVERUNDERSET),
     // mhchem's and extarrows' arrows
     f(
         &["xlongequal"],
@@ -240,15 +246,22 @@ pub const COMMANDS: &[Command] = &[
     .expand()
     .capture(),
     // newtxmath's \varparallel and amssymb's \diagdown where the profile records them
-    d(&["varparallel"], "", "\\mathrel{⫽}"),
-    d(&["parallelslant"], "", "\\mathrel{⫽}"),
-    d(&["diagdown"], "", "\\backslash"),
-    d(&["qed"], "", "\\square").inline(),
-    d(&["qedsymbol"], "", "\\square").inline(),
+    d(&["varparallel"], "", "\\mathrel{⫽}").editor(relation::CORE_ALIAS_VARPARALLEL),
+    d(&["parallelslant"], "", "\\mathrel{⫽}").editor(relation::CORE_ALIAS_PARALLELSLANT),
+    d(&["diagdown"], "", "\\backslash").editor(common::CORE_ALIAS_DIAGDOWN),
+    d(&["qed"], "", "\\square")
+        .inline()
+        .editor(common::CORE_ALIAS_QED),
+    d(&["qedsymbol"], "", "\\square")
+        .inline()
+        .editor(common::CORE_ALIAS_QEDSYMBOL),
     d(&["nicefrac"], "m m", "^{#1}\\!\\!/\\!_{#2}")
         .expand()
-        .capture(),
-    d(&["simbfit"], "m", "\\symbfit{#1}").inline(),
+        .capture()
+        .editor(structure::SKEWED_FRACTION),
+    d(&["simbfit"], "m", "\\symbfit{#1}")
+        .inline()
+        .editor(matrix::SYM_BFIT_TYPO),
     d(&["phase"], "m", "\\enclose{phasorangle}{#1}").expand(),
     d(&["notni"], "", "\\mathrel{\\char`∌}").expand().capture(),
     d(&["plim"], "", "\\mathop{\\operatorname{plim}}\\limits")

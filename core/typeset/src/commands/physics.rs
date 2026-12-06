@@ -2,6 +2,7 @@
 //! parse/kinds/kernel_body.rs), and the plain definitions they have where the package's form does not apply
 //! (text mode, another form).
 
+use super::catalogue::{calculus, matrix, physics, structure};
 use super::kinds::FUNCTION_NAME;
 use super::{defined, definition_form, forms, xparse, xparse_form, Command, Form, Package, What};
 
@@ -323,11 +324,11 @@ const QQ: &str = "\\quad\\text{#1}\\quad ";
 #[rustfmt::skip]
 pub const COMMANDS: &[Command] = &[
     // brackets and braces
-    forms_of(&["quantity"], &[xparse_form(QUANTITY, QUANTITY_BODY), plain("m", "\\left\\{#1\\right\\}")]),
-    forms_of(&["pqty"], &[xparse_form(SIZE_M, braces!("(", ")", "#3")), plain("m", "\\left(#1\\right)")]),
-    forms_of(&["bqty"], &[xparse_form(SIZE_M, braces!("[", "]", "#3")), plain("m", "\\left[#1\\right]")]),
+    forms_of(&["quantity"], &[xparse_form(QUANTITY, QUANTITY_BODY), plain("m", "\\left\\{#1\\right\\}")]).editor(physics::PHYSICS_QUANTITY),
+    forms_of(&["pqty"], &[xparse_form(SIZE_M, braces!("(", ")", "#3")), plain("m", "\\left(#1\\right)")]).editor(physics::PHYSICS_PQTY),
+    forms_of(&["bqty"], &[xparse_form(SIZE_M, braces!("[", "]", "#3")), plain("m", "\\left[#1\\right]")]).editor(physics::PHYSICS_BQTY),
     forms_of(&["Bqty"], &[xparse_form(SIZE_M, braces!("\\lbrace", "\\rbrace", "#3")), plain("m", "\\left\\{#1\\right\\}")]),
-    forms_of(&["vqty"], &[xparse_form(SIZE_M, braces!("\\lvert", "\\rvert", "#3")), plain("m", "\\left\\lvert #1\\right\\rvert")]),
+    forms_of(&["vqty"], &[xparse_form(SIZE_M, braces!("\\lvert", "\\rvert", "#3")), plain("m", "\\left\\lvert #1\\right\\rvert")]).editor(physics::PHYSICS_VQTY),
     forms_of(
         &["absolutevalue"],
         &[
@@ -335,8 +336,8 @@ pub const COMMANDS: &[Command] = &[
             plain("m", "\\left\\lvert #1\\right\\rvert"),
         ],
     ),
-    x(&["abs"], SIZE_M, braces!("\\lvert", "\\rvert", "#3")),
-    x(&["norm"], SIZE_M, braces!("\\lVert", "\\rVert", "#3")),
+    x(&["abs"], SIZE_M, braces!("\\lvert", "\\rvert", "#3")).editor(structure::SHORTCUT_ABS),
+    x(&["norm"], SIZE_M, braces!("\\lVert", "\\rVert", "#3")).editor(matrix::SHORTCUT_NORM),
     forms_of(
         &["order"],
         &[
@@ -351,9 +352,9 @@ pub const COMMANDS: &[Command] = &[
             ),
             plain("m", "\\mathcal{O}\\left(#1\\right)"),
         ],
-    ),
+    ).editor(physics::PHYSICS_ORDER),
     forms_of(&["evaluated"], &[xparse_form("s g d[|?!2 d(|?!2?!3", EVALUATED), plain("m", "\\left.#1\\right\\rvert")]),
-    forms_of(&["eval"], &[xparse_form("s g d[|?!2 d(|?!2?!3", EVALUATED), plain("m", "\\left.#1\\right\\rvert")]),
+    forms_of(&["eval"], &[xparse_form("s g d[|?!2 d(|?!2?!3", EVALUATED), plain("m", "\\left.#1\\right\\rvert")]).editor(physics::PHYSICS_EVAL),
     forms_of(
         &["commutator"],
         &[
@@ -361,7 +362,7 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\left[#1,#2\\right]"),
         ],
     ),
-    x(&["comm"], SIZE_M_M, braces!("[", "]", "#3,#4")),
+    x(&["comm"], SIZE_M_M, braces!("[", "]", "#3,#4")).editor(physics::SHORTCUT_COMM),
     forms_of(
         &["anticommutator"],
         &[
@@ -376,7 +377,7 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\left\\{#1,#2\\right\\}"),
         ],
     ),
-    x(&["acomm"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
+    x(&["acomm"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")).editor(physics::SHORTCUT_ACOMM),
     forms_of(
         &["poissonbracket"],
         &[
@@ -384,22 +385,22 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\left\\{#1,#2\\right\\}"),
         ],
     ),
-    x(&["pb"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")),
+    x(&["pb"], SIZE_M_M, braces!("\\lbrace", "\\rbrace", "#3,#4")).editor(physics::SHORTCUT_PB),
     // matrices (\imat, \pmat, \xmat, \zmat in the content written out)
     x(&["matrixquantity"], MATRIX_QUANTITY, MATRIX_QUANTITY_BODY),
     x(&["mqty"], MATRIX_QUANTITY, MATRIX_QUANTITY_BODY),
     x(&["smallmatrixquantity"], MATRIX_QUANTITY, SMALL_MATRIX_QUANTITY_BODY),
     x(&["smqty"], MATRIX_QUANTITY, SMALL_MATRIX_QUANTITY_BODY),
     // the matrix's own \left..\right (an inner atom); the small ones in \pqty, \bqty, \vqty (a group)
-    x(&["pmqty"], "m", "\\begin{pmatrix}#1\\end{pmatrix}"),
+    x(&["pmqty"], "m", "\\begin{pmatrix}#1\\end{pmatrix}").editor(physics::PHYSICS_PMQTY),
     x(&["Pmqty"], "m", "\\left\\lgroup{\\begin{matrix}#1\\end{matrix}}\\right\\rgroup"),
-    x(&["bmqty"], "m", "\\begin{bmatrix}#1\\end{bmatrix}"),
-    x(&["vmqty"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
+    x(&["bmqty"], "m", "\\begin{bmatrix}#1\\end{bmatrix}").editor(physics::PHYSICS_BMQTY),
+    x(&["vmqty"], "m", "\\begin{vmatrix}#1\\end{vmatrix}").editor(physics::PHYSICS_VMQTY),
     x(&["matrixdeterminant"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
     x(&["mdet"], "m", "\\begin{vmatrix}#1\\end{vmatrix}"),
-    x(&["spmqty"], "m", "{\\left({\\begin{smallmatrix}#1\\end{smallmatrix}}\\right)}"),
+    x(&["spmqty"], "m", "{\\left({\\begin{smallmatrix}#1\\end{smallmatrix}}\\right)}").editor(physics::PHYSICS_SPMQTY),
     x(&["sPmqty"], "m", "\\left\\lgroup{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rgroup"),
-    x(&["sbmqty"], "m", "{\\left[{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right]}"),
+    x(&["sbmqty"], "m", "{\\left[{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right]}").editor(physics::PHYSICS_SBMQTY),
     x(&["svmqty"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
     x(&["smallmatrixdeterminant"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
     x(&["smdet"], "m", "{\\left\\lvert{\\begin{smallmatrix}#1\\end{smallmatrix}}\\right\\rvert}"),
@@ -408,11 +409,11 @@ pub const COMMANDS: &[Command] = &[
     x(&["qqtext"], "m", QQ),
     // vectors
     forms_of(&["vectorbold"], &[xparse_form("s m", VB), plain("m", "\\mathbf{#1}")]),
-    x(&["vb"], "s m", VB),
+    x(&["vb"], "s m", VB).editor(physics::SHORTCUT_VB),
     forms_of(&["vectorarrow"], &[xparse_form("s m", VA), plain("m", "\\vec{\\mathbf{#1}}")]),
-    x(&["va"], "s m", VA),
+    x(&["va"], "s m", VA).editor(physics::SHORTCUT_VA),
     forms_of(&["vectorunit"], &[xparse_form("s m", VU), plain("m", "\\mathbf{\\hat{#1}}")]),
-    x(&["vu"], "s m", VU),
+    x(&["vu"], "s m", VU).editor(physics::SHORTCUT_VU),
     forms_of(&["gradient"], &[xparse_form("g o d()", GRADIENT), plain("", "\\boldsymbol{\\nabla}")]),
     forms_of(&["grad"], &[xparse_form("g o d()", GRADIENT), plain("", "\\boldsymbol{\\nabla}")]),
     forms_of(&["curl"], &[xparse_form("g o d()", CURL), plain("", "\\boldsymbol{\\nabla}\\boldsymbol{\\times}")]),
@@ -421,7 +422,7 @@ pub const COMMANDS: &[Command] = &[
     forms_of(&["tr"], &[xparse_form("g o d()", op_braces!("\\operatorname{tr}")), plain("", "\\operatorname{tr}")]),
     forms_of(&["Tr"], &[xparse_form("g o d()", op_braces!("\\operatorname{Tr}")), plain("", "\\operatorname{Tr}")]),
     forms_of(&["Res"], &[xparse_form("g o d()", op_braces!("\\operatorname{Res}")), plain("", "\\operatorname{Res}")]),
-    forms_of(&["principalvalue"], &[xparse_form("g", principal_value!("\\mathcal{P}")), plain("", "\\mathcal{P}")]),
+    forms_of(&["principalvalue"], &[xparse_form("g", principal_value!("\\mathcal{P}")), plain("", "\\mathcal{P}")]).editor(physics::PHYSICS_PRINCIPALVALUE),
     forms_of(&["pv"], &[xparse_form("g", principal_value!("\\mathcal{P}")), plain("", "\\mathcal{P}")]),
     forms_of(&["PV"], &[xparse_form("g", principal_value!("\\mathrm{P.V.}")), plain("", "\\mathrm{P.V.}")]),
     x(&["arccsc"], "o d()", trig!("\\operatorname{arccsc}")),
@@ -436,25 +437,25 @@ pub const COMMANDS: &[Command] = &[
     forms_of(&["csch"], &[xparse_form("o d()", trig!("\\operatorname{csch}")), plain("", "\\operatorname{csch}")]),
     forms_of(&["sech"], &[xparse_form("o d()", trig!("\\operatorname{sech}")), plain("", "\\operatorname{sech}")]),
     // LaTeX defines these: physics' form only with a power and an argument (\sin[2](x))
-    forms_of(&["sin"], &[xparse_form(LATEX_TRIG, trig!("\\sin")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["cos"], &[xparse_form(LATEX_TRIG, trig!("\\cos")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["tan"], &[xparse_form(LATEX_TRIG, trig!("\\tan")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["sin"], &[xparse_form(LATEX_TRIG, trig!("\\sin")), FUNCTION]).replaces(Package::Latex).editor(calculus::SIN),
+    forms_of(&["cos"], &[xparse_form(LATEX_TRIG, trig!("\\cos")), FUNCTION]).replaces(Package::Latex).editor(calculus::COS),
+    forms_of(&["tan"], &[xparse_form(LATEX_TRIG, trig!("\\tan")), FUNCTION]).replaces(Package::Latex).editor(calculus::TAN),
     forms_of(&["csc"], &[xparse_form(LATEX_TRIG, trig!("\\csc")), FUNCTION]).replaces(Package::Latex),
     forms_of(&["sec"], &[xparse_form(LATEX_TRIG, trig!("\\sec")), FUNCTION]).replaces(Package::Latex),
     forms_of(&["cot"], &[xparse_form(LATEX_TRIG, trig!("\\cot")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arcsin"], &[xparse_form(LATEX_TRIG, trig!("\\arcsin")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arccos"], &[xparse_form(LATEX_TRIG, trig!("\\arccos")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["arctan"], &[xparse_form(LATEX_TRIG, trig!("\\arctan")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["arcsin"], &[xparse_form(LATEX_TRIG, trig!("\\arcsin")), FUNCTION]).replaces(Package::Latex).editor(calculus::ARCSIN),
+    forms_of(&["arccos"], &[xparse_form(LATEX_TRIG, trig!("\\arccos")), FUNCTION]).replaces(Package::Latex).editor(calculus::ARCCOS),
+    forms_of(&["arctan"], &[xparse_form(LATEX_TRIG, trig!("\\arctan")), FUNCTION]).replaces(Package::Latex).editor(calculus::ARCTAN),
     forms_of(&["sinh"], &[xparse_form(LATEX_TRIG, trig!("\\sinh")), FUNCTION]).replaces(Package::Latex),
     forms_of(&["cosh"], &[xparse_form(LATEX_TRIG, trig!("\\cosh")), FUNCTION]).replaces(Package::Latex),
     forms_of(&["tanh"], &[xparse_form(LATEX_TRIG, trig!("\\tanh")), FUNCTION]).replaces(Package::Latex),
     forms_of(&["coth"], &[xparse_form(LATEX_TRIG, trig!("\\coth")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["log"], &[xparse_form(LATEX_TRIG, trig!("\\log")), FUNCTION]).replaces(Package::Latex),
-    forms_of(&["ln"], &[xparse_form(LATEX_TRIG, trig!("\\ln")), FUNCTION]).replaces(Package::Latex),
+    forms_of(&["log"], &[xparse_form(LATEX_TRIG, trig!("\\log")), FUNCTION]).replaces(Package::Latex).editor(calculus::LOG),
+    forms_of(&["ln"], &[xparse_form(LATEX_TRIG, trig!("\\ln")), FUNCTION]).replaces(Package::Latex).editor(calculus::LN),
     // derivatives
     forms_of(&["differential"], &[xparse_form("o g d()", DIFFERENTIAL), plain("", "\\mathrm{d}")]),
-    x(&["dd"], "o g d()", DIFFERENTIAL),
-    forms_of(&["variation"], &[xparse_form("o g d()", VARIATION), plain("", "\\delta")]),
+    x(&["dd"], "o g d()", DIFFERENTIAL).editor(calculus::SHORTCUT_DD),
+    forms_of(&["variation"], &[xparse_form("o g d()", VARIATION), plain("", "\\delta")]).editor(physics::PHYSICS_VARIATION),
     forms_of(&["var"], &[xparse_form("o g d()", VARIATION), plain("", "\\delta")]),
     forms_of(
         &["derivative"],
@@ -462,15 +463,15 @@ pub const COMMANDS: &[Command] = &[
             xparse_form("s o m g d()", DERIVATIVE),
             plain("m m", "\\frac{\\mathrm{d}#1}{\\mathrm{d}#2}"),
         ],
-    ),
-    x(&["dv"], "s o m g d()", DERIVATIVE),
+    ).editor(physics::PHYSICS_DERIVATIVE),
+    x(&["dv"], "s o m g d()", DERIVATIVE).editor(calculus::SHORTCUT_DV),
     forms_of(
         &["partialderivative"],
         &[
             xparse_form("s o m g g d()", PARTIAL),
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
-    ),
+    ).editor(physics::PHYSICS_PARTIALDERIVATIVE),
     forms_of(
         &["pderivative"],
         &[
@@ -478,14 +479,14 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\frac{\\partial #1}{\\partial #2}"),
         ],
     ),
-    x(&["pdv"], "s o m g g d()", PARTIAL),
+    x(&["pdv"], "s o m g g d()", PARTIAL).editor(calculus::SHORTCUT_PDV),
     forms_of(
         &["functionalderivative"],
         &[
             xparse_form("s o m g d()", FUNCTIONAL_DERIVATIVE),
             plain("m m", "\\frac{\\delta #1}{\\delta #2}"),
         ],
-    ),
+    ).editor(physics::PHYSICS_FUNCTIONALDERIVATIVE),
     forms_of(
         &["fderivative"],
         &[
@@ -507,8 +508,8 @@ pub const COMMANDS: &[Command] = &[
             xparse_form("s m t\\ket s?3 G{}?3", BRA),
             definition_form("m", "\\mathinner{\\langle{#1}|}", None, true, false),
         ],
-    ),
-    forms_of(&["ket"], &[xparse_form("s m", KET), definition_form("m", "\\mathinner{|{#1}\\rangle}", None, true, false)]),
+    ).editor(physics::SHORTCUT_BRA),
+    forms_of(&["ket"], &[xparse_form("s m", KET), definition_form("m", "\\mathinner{|{#1}\\rangle}", None, true, false)]).editor(physics::SHORTCUT_KET),
     forms_of(
         &["innerproduct"],
         &[
@@ -537,7 +538,7 @@ pub const COMMANDS: &[Command] = &[
                 false,
             ),
         ],
-    ),
+    ).editor(physics::SHORTCUT_BRAKET),
     forms_of(
         &["outerproduct"],
         &[
@@ -552,7 +553,7 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\left\\lvert #1\\right\\rangle\\!\\left\\langle #2\\right\\rvert"),
         ],
     ),
-    x(&["ketbra"], "s m g", OUTER_PRODUCT),
+    x(&["ketbra"], "s m g", OUTER_PRODUCT).editor(physics::SHORTCUT_KETBRA),
     forms_of(
         &["op"],
         &[
@@ -567,7 +568,7 @@ pub const COMMANDS: &[Command] = &[
             plain("m m", "\\left\\langle #2\\middle\\vert #1\\middle\\vert #2\\right\\rangle"),
         ],
     ),
-    x(&["expval"], "s s m g", EXPECTATION_VALUE),
+    x(&["expval"], "s s m g", EXPECTATION_VALUE).editor(physics::SHORTCUT_EXPVAL),
     forms_of(&["ev"], &[xparse_form("s s m g", EXPECTATION_VALUE), plain("m", "\\left\\langle #1\\right\\rangle")]),
     forms_of(
         &["vev"],
@@ -575,7 +576,7 @@ pub const COMMANDS: &[Command] = &[
             xparse_form("m", VEV),
             plain("m", "\\left\\langle 0\\middle\\vert #1\\middle\\vert 0\\right\\rangle"),
         ],
-    ),
+    ).editor(physics::PHYSICS_VEV),
     forms_of(
         &["matrixelement"],
         &[
@@ -590,20 +591,20 @@ pub const COMMANDS: &[Command] = &[
             plain("m m m", "\\left\\langle #1\\middle\\vert #2\\middle\\vert #3\\right\\rangle"),
         ],
     ),
-    x(&["mel"], "s s m m m", MATRIX_ELEMENT),
+    x(&["mel"], "s s m m m", MATRIX_ELEMENT).editor(physics::SHORTCUT_MEL),
     // defined in terms of other commands
-    d(&["dotproduct"], "", "\\boldsymbol{\\cdot}").inline(),
+    d(&["dotproduct"], "", "\\boldsymbol{\\cdot}").inline().editor(physics::PHYSICS_DOTPRODUCT),
     d(&["vdot"], "", "\\boldsymbol{\\cdot}").inline(),
-    d(&["crossproduct"], "", "\\boldsymbol{\\times}").inline(),
+    d(&["crossproduct"], "", "\\boldsymbol{\\times}").inline().editor(physics::PHYSICS_CROSSPRODUCT),
     d(&["cross"], "", "\\boldsymbol{\\times}").inline(),
     d(&["cp"], "", "\\boldsymbol{\\times}").inline(),
-    d(&["vnabla"], "", "\\boldsymbol{\\nabla}").inline(),
+    d(&["vnabla"], "", "\\boldsymbol{\\nabla}").inline().editor(physics::PHYSICS_VNABLA),
     d(&["divergence"], "", "\\boldsymbol{\\nabla}\\boldsymbol{\\cdot}").inline(),
     d(&["trace"], "", "\\operatorname{tr}").inline(),
-    d(&["Trace"], "", "\\operatorname{Tr}").inline(),
+    d(&["Trace"], "", "\\operatorname{Tr}").inline().editor(physics::PHYSICS_TRACE),
     d(&["rank"], "", "\\operatorname{rank}").inline(),
-    d(&["erf"], "", "\\operatorname{erf}").inline(),
-    d(&["Residue"], "", "\\operatorname{Res}").inline(),
+    d(&["erf"], "", "\\operatorname{erf}").inline().editor(physics::PHYSICS_ERF),
+    d(&["Residue"], "", "\\operatorname{Res}").inline().editor(physics::PHYSICS_RESIDUE),
     d(&["imaginary"], "", "\\Im").inline(),
     d(&["arccosecant"], "", "\\operatorname{arccsc}").inline(),
     d(&["arcsecant"], "", "\\operatorname{arcsec}").inline(),
@@ -638,5 +639,5 @@ pub const COMMANDS: &[Command] = &[
     d(&["qas"], "", "\\quad\\text{as}\\quad").inline(),
     d(&["qin"], "", "\\quad\\text{in}\\quad").inline(),
     d(&["qcc"], "", "\\quad\\text{c.c.}\\quad").inline(),
-    d(&["flatfrac"], "m m", "\\left.#1\\middle/#2\\right.").inline(),
+    d(&["flatfrac"], "m m", "\\left.#1\\middle/#2\\right.").inline().editor(physics::PHYSICS_FLATFRAC),
 ];

@@ -71,4 +71,6 @@ public:
     static QString points(double pt);
     // A matrix's size: "2 × 3".
     static QString matrixSize(int rows, int columns);
+    // in a candidate's cell, for a command that draws nothing by itself
+    static QString noPreview();
 };

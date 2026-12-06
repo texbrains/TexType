@@ -1,7 +1,8 @@
 // A formula being edited: the engine's drawing of it, the empty slots' markers, the selection and the caret (AxMath's
 // L-shaped caret), all from core/editing through the app's C interface. Keys move the caret (arrows, Home/End, Tab;
 // Shift selects) and type (characters, Backspace, Delete, Enter, Escape, Ctrl+Z/Ctrl+Y); an input method's text is
-// typed when it is committed, its preedit shown at the caret until then. The mouse places the caret, double and
+// typed when it is committed, its preedit shown at the caret until then. While a command is typed its candidates show
+// in a box at the caret. The mouse places the caret, double and
 // triple clicks select the item and the slot, a drag selects.
 #pragma once
 
@@ -15,6 +16,8 @@
 struct TtEditor;
 
 namespace formula {
+
+class CandidatesBox;
 
 class EditorField : public QWidget {
     Q_OBJECT
@@ -56,6 +59,8 @@ private:
     void edited();
     // The caret's box in the widget (for the input method's candidate window).
     QRectF caretRect() const;
+    // The candidates of a command being typed: shown at the caret, or hidden.
+    void updateCandidates();
 
     QString latex_;
     Letter letter_ = Letter::ComputerModern;
@@ -71,6 +76,8 @@ private:
     QElapsedTimer sinceDouble_;
     // what the input method is composing, not typed yet
     QString preedit_;
+    // on the field's window, made when first needed
+    CandidatesBox *candidates_ = nullptr;
 };
 
 } // namespace formula

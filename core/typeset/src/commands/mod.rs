@@ -10,6 +10,8 @@
 //! its kind and mode (commands, characters, environments), unless the later entry says `replaces`.
 
 pub mod args;
+mod catalogue;
+pub use catalogue::{catalogue, row, CatalogueRow, Editor, Tab};
 pub mod kinds;
 mod mathml;
 
@@ -24,6 +26,7 @@ mod cancel;
 mod esint;
 mod input;
 mod latex;
+mod latex_structures;
 mod latex_text;
 mod mathrsfs;
 mod mathtools;
@@ -280,14 +283,11 @@ pub enum Latex {
 #[derive(Clone, Copy, Debug)]
 pub enum Word {}
 
-/// A row of the editor's catalogue (when the editor reads the table).
-#[derive(Clone, Copy, Debug)]
-pub enum Editor {}
-
 /// Every entry, in table order.
 pub fn all() -> impl Iterator<Item = &'static Command> {
     [
         latex::COMMANDS,
+        latex_structures::COMMANDS,
         latex_text::COMMANDS,
         amsmath::COMMANDS,
         amssymb::COMMANDS,
@@ -832,6 +832,11 @@ impl Command {
     }
 
     /// The same symbol, read for its typed character before the others of the character.
+    /// The editor's catalogue rows of the entry.
+    pub const fn editor(mut self, rows: &'static [Editor]) -> Command {
+        self.editor = rows;
+        self
+    }
     pub const fn preferred(mut self) -> Command {
         if let What::Symbol(s) | What::Character(s) = &mut self.what {
             s.preferred = true;

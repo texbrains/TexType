@@ -32,6 +32,11 @@
         <translation>撤销</translation>
     </message>
     <message>
+        <source>no preview</source>
+        <comment>a candidate that draws nothing by itself</comment>
+        <translation>无预览</translation>
+    </message>
+    <message>
         <source>Redo</source>
         <translation>重做</translation>
     </message>

@@ -4,6 +4,7 @@ use super::kinds::{rows, Environment, Rows::Matrix};
 use super::Class::{Close, Open};
 use super::{environment, symbol, Command, Delimiter, Package};
 
+use super::catalogue::structure;
 use super::kinds::{
     ext_arrow, fills, ArrowFill, ExtArrow, ExtArrows, LabelSpace,
     Structure::{self, *},
@@ -241,7 +242,9 @@ pub const COMMANDS: &[Command] = &[
         ExtensibleArrow(ext_arrow([0, 3, 9, 5], fills::MAPSTO)),
     )
     .mode(Both),
-    d(&["prescript"], "m m m", "{}^{#1}_{#2}#3").inline(),
+    d(&["prescript"], "m m m", "{}^{#1}_{#2}#3")
+        .inline()
+        .editor(structure::CORE_PRESCRIPT),
     d(&["ordinarycolon"], "", ":").capture(),
     d(&["vcentcolon"], "", "\\mathrel{\\mathop\\ordinarycolon}")
         .capture()

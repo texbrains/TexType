@@ -366,6 +366,31 @@ impl Editor {
         after: After,
         styled: Styled,
     ) -> bool {
+        // the slot the inserted atoms fill: the selected placeholder's, a command's typed over a placeholder, or the
+        // slot of the atom they follow
+        let slot = self.insertion_slot();
+        self.pending_command_slot = None;
+        // a variant or accent template opens as its source wrapper
+        if crate::source_wrapper::wrapper_template(input).is_some() {
+            let m = &mut self.model;
+            match insertion {
+                Insertion::ReplaceSelection if !m.selection_is_collapsed() => {
+                    let (lo, hi) = m.range();
+                    m.delete_atoms(lo, hi);
+                }
+                Insertion::InsertBefore => {
+                    m.collapse_selection(false);
+                }
+                Insertion::InsertAfter => {
+                    m.collapse_selection(true);
+                }
+                _ => {}
+            }
+            if self.start_source_wrapper(input, slot) {
+                self.relayout();
+                return true;
+            }
+        }
         let m = &mut self.model;
         // 1. the selection's LaTeX is the argument #0; the selection goes
         let selected = m.latex_of(m.range().0, m.range().1, false);
@@ -437,6 +462,11 @@ impl Editor {
         if styled != Styled::Preserve && !used_argument {
             self.apply_typing_style(&new_atoms);
         }
+        if let Some(s) = slot {
+            for &a in &new_atoms {
+                self.slots.insert(a, s);
+            }
+        }
         let m = &mut self.model;
         // 3. into the tree after the caret
         let cursor = m.at(m.position()).expect("the caret is at an atom");
@@ -475,5 +505,34 @@ impl Editor {
         }
         self.relayout();
         true
+    }
+
+    /// Where inserted atoms land structurally (MathModeEditor.insert): the selected placeholder's slot, the slot of the
+    /// placeholder a command typed in the LaTeX box replaced (moved to the caret's slot if it left it), or the live
+    /// slot of the atom at the caret.
+    pub(crate) fn insertion_slot(&self) -> Option<crate::delete::StructuralSlot> {
+        let m = &self.model;
+        let anchor = m.at(m.position());
+        if m.selection_is_placeholder() {
+            let selected = m.at(m.range().1).expect("the placeholder");
+            if m.tree.is(selected, typeset::parse::AtomType::Placeholder) {
+                return crate::delete::fresh_slot(&m.tree, selected);
+            }
+        }
+        if let Some(pending) = self.pending_command_slot {
+            return Some(
+                match anchor.map(|a| (m.tree.atom(a).parent, m.tree.atom(a).parent_branch)) {
+                    Some((Some(parent), Some(branch))) if parent != pending.parent => {
+                        crate::delete::StructuralSlot {
+                            parent,
+                            branch,
+                            after: anchor,
+                        }
+                    }
+                    _ => pending,
+                },
+            );
+        }
+        self.live_slot(anchor)
     }
 }

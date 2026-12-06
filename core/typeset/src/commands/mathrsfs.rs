@@ -1,5 +1,6 @@
 //! mathrsfs: the script alphabet.
 
+use super::catalogue::matrix;
 use super::kinds::{alphabet, Family, Structure};
 use super::Mode::Both;
 use super::{structure, Command, Package};
@@ -18,4 +19,5 @@ pub const COMMANDS: &[Command] = &[f(
         &["script", "script-uo"],
     ),
 )
-.mode(Both)];
+.mode(Both)
+.editor(matrix::MATH_SCRIPT)];

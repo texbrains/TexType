@@ -1,7 +1,7 @@
-// The toolbar's fixed groups (one tab each) and what each shows: the catalogue's commands of that category (the common
-// and calculus tabs list theirs here, in their order; a matrix of any size is in the formula's right-click menu). Also
+// The toolbar's fixed groups (one tab each) and what each shows, in its order (resources/symbols/toolbar-tabs.json, handed
+// to the kernel with the catalogue: the window's arrangement; a matrix of any size is in the formula's right-click menu). Also
 // the button metrics and the preview formulas the buttons draw where they differ from the command's own preview.
-import { kernelCompletionCatalogData } from "@app/kernel/kernel/host.ts";
+import { kernelCompletionCatalogData, kernelToolbarTabsData } from "@app/kernel/kernel/host.ts";
 import type { Command, CommandCategory } from "../types/command";
 
 export type ToolbarItem = { kind: "command"; command: Command };
@@ -37,51 +37,12 @@ const GROUP_LABELS: Record<CommandCategory, { zh: string; en: string }> = {
   physics: { zh: "物理常用", en: "Physics" },
 };
 
-const COMMON_COMMAND_IDS = [
-  "frac", "sqrt", "power", "subscript", "hat", "tilde", "parentheses", "absolute", "intplain", "int", "iint", "oint",
-  "sum", "prod", "lim", "partialderivative-frac", "derivative", "nabla", "infty", "matrix2", "cases", "vector",
-  "alpha", "beta", "gamma", "theta", "lambda", "mu", "pi", "sigma", "omega", "delta", "equal", "neq", "approx", "leq",
-  "geq", "propto", "times", "div", "in", "subset", "rightarrow", "forall", "exists",
-];
-
-const CALCULUS_COMMAND_IDS = [
-  "int-bare", "iint-bare", "iiint-bare", "oint-bare", "oiint-bare", "oiiint-bare", "intplain-no-d", "int-bounds-no-d",
-  "iint-no-d", "iint-bounds-no-d", "iiint-no-d", "iiint-bounds-no-d", "oint-no-d", "oint-bounds-no-d", "oiint-no-d",
-  "oiiint-no-d", "intplain", "int", "iint-bounds", "iiint-bounds", "oint-bounds", "lineintegral", "iint",
-  "surfaceintegral", "iiint", "volumeintegral", "oint", "closed-surface-integral", "closed-volume-integral", "sum",
-  "sum-finite", "series", "sum-lower", "sum-upper", "prod", "prod-finite", "productseries", "prod-lower",
-  "prod-upper", "coproduct", "lim", "lim-infty", "lim-left", "lim-right", "derivative", "secondderivative",
-  "partialderivative-frac", "partialsecond", "mixedpartial", "partial", "dd", "evalbar", "nabla", "infty", "ln", "log",
-  "exp", "sin", "cos", "tan",
-];
-
-// Package shorthands stay available through the candidates and raw LaTeX; the toolbar shows each template once,
-// in its primitive form (more compact, and every visible placeholder is a direct caret stop).
-const hiddenToolbarCommandIds = new Set([
-  "time-ordering",
-  "shortcut-bra",
-  "shortcut-ket",
-  "shortcut-expval",
-  "shortcut-comm",
-  "shortcut-acomm",
-  "shortcut-braket",
-  "shortcut-ketbra",
-  "shortcut-mel",
-]);
-
 function groupItems(id: CommandCategory, catalogue: readonly Command[]): ToolbarItem[] {
   const byId = new Map(catalogue.map((command) => [command.id, command]));
-  const ids =
-    id === "common" ? COMMON_COMMAND_IDS
-    : id === "calculus" ? CALCULUS_COMMAND_IDS
-    : catalogue
-        .filter((command) => command.category === id && !hiddenToolbarCommandIds.has(command.id))
-        .map((command) => command.id);
-  const commands = [...new Set(ids)].flatMap((commandId): ToolbarItem[] => {
+  return kernelToolbarTabsData[id].flatMap((commandId): ToolbarItem[] => {
     const command = byId.get(commandId);
     return command ? [{ kind: "command", command }] : [];
   });
-  return commands;
 }
 
 let groups: readonly ToolbarGroup[] | null = null;

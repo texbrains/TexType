@@ -31,6 +31,8 @@ const Roles &roles();
 
 // The interface font, with the system's Chinese font for what it lacks, at a size in pixels.
 QFont uiFont(QFont::Weight weight, qreal pixelSize);
+// The code font (LaTeX shown as text).
+QFont codeFont(QFont::Weight weight, qreal pixelSize);
 
 // Sizes, in pixels at 100 %.
 inline constexpr qreal TextSize = 13;

@@ -47,6 +47,9 @@ export const kernelSourceWrapperCanonicalTargetsData: Record<string, string> =
 // Filled in place by provideCatalogue: the kernel keeps references to these from the moment it loads.
 export const kernelCompletionCatalogData: KernelCompletionRecord[] = [];
 export const kernelCommandFrequencyData: Record<string, number> = {};
+/** What each toolbar tab shows, in its order (resources/symbols/toolbar-tabs.json): ids of catalogue entries. Filled by
+ * provideCatalogue when the page starts, before the first toolbar is drawn. */
+export const kernelToolbarTabsData = {} as Record<CommandCategory, string[]>;
 /** Sample formulas the completion list draws for bare kernel commands (\left -> \left( x \right)) */
 export const kernelNativePreviewsData: Record<string, string> = {};
 
@@ -55,8 +58,10 @@ export function provideCatalogue(catalogue: {
   records: KernelCompletionRecord[];
   frequency: Record<string, number>;
   previews: Record<string, string>;
+  toolbarTabs: Record<CommandCategory, string[]>;
 }): void {
   kernelCompletionCatalogData.splice(0, kernelCompletionCatalogData.length, ...catalogue.records);
+  Object.assign(kernelToolbarTabsData, catalogue.toolbarTabs);
   Object.assign(kernelCommandFrequencyData, catalogue.frequency);
   Object.assign(kernelNativePreviewsData, catalogue.previews);
 }
