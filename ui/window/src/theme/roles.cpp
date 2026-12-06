@@ -35,6 +35,9 @@ Roles rolesOf(const palette::Palette &palette)
         .selection = ink(0.14),
         .marker = ink(0.10),
         .markerCurrent = ink(0.20),
+        .codeSoft = mixed(0.80),
+        .codeLight = mixed(0.55),
+        .codeFaint = mixed(0.42),
     };
 }
 

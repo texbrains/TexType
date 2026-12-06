@@ -52,6 +52,15 @@ public:
     // The window's state changed (a size chosen, an alignment): every module made again to show it.
     void remake() { rebuild(); }
 
+    // A panel shown for a while on one edge, not a module (the LaTeX source): in the edge's panel place, in place of
+    // the edge's panel at that panel's size, else at a size of its own (across the edge: its height on the top and
+    // bottom, its width on the sides). Not shown while the layout is edited. The layer keeps the widget (hidden when
+    // not shown) until it is replaced.
+    void showTransient(QWidget *panel, const QString &id, Edge edge, QSize initial);
+    void hideTransient();
+    // The edge a module is on (none: removed).
+    std::optional<Edge> edgeOf(const QString &id) const;
+
     // A module where it shows now (null when it is removed and the tray is closed); the tray while editing.
     QWidget *moduleWidget(const QString &id) const;
     QWidget *tray() const;
@@ -102,6 +111,15 @@ private:
     controls::Button *layoutButton_ = nullptr;
     Marks *marks_ = nullptr;
     QHash<QString, int> panelSizes_;
+
+    struct Transient {
+        QPointer<QWidget> panel;
+        QString id;
+        Edge edge = Edge::Bottom;
+        QSize initial;
+        bool shown = false;
+    };
+    Transient transient_;
 
     struct Drag {
         QString id;

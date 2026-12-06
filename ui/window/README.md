@@ -4,8 +4,9 @@
 
 - the app's windows, written in C++ on Qt Widgets (docs/EDITOR.md): today the theme, the shared controls, the icons,
   the texts, the formula field (read only: it draws the engine's view), the formula rows being edited (core/editing's
-  rows: caret, markers, selection, candidates, the mouse, the clipboard; `src/formula`); the editor window, the module
-  layout and the program follow
+  rows: caret, markers, selection, candidates, the mouse, the clipboard; `src/formula`), the module layer
+  (`src/layout`), the editor window and its controls (`src/editor`), the LaTeX source dock (`src/source`: a
+  `QTextEdit`, as the plain text box ignores a fixed line height); the program follows
 - the look, in layers (tools/check-structure.mjs, rule 11): `src/theme/palette.h` (the only literal colours),
   `src/theme/roles.h` (what each colour, pattern, line and size is for), the shared controls in `src/controls`
   (`Button`, `FloatingBox`, `MenuItem`, the icons), then the windows, which read roles and use the controls only.

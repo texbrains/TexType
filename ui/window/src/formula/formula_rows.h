@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -59,6 +60,19 @@ public:
     bool undo(bool redo);
     bool canUndo(bool redo) const;
 
+    // The LaTeX source dock: the rows as source (the rows' own while they preview), a draft of it applied (complete:
+    // the rows are the draft's; incomplete: the rows preview it; not even that: the rows stay), the preview ended, the
+    // completions of a command typed in the source (label, text with its fields, drawing; three strings each).
+    enum class Draft { Applied, Preview, Unclosed };
+    QString source() const;
+    std::pair<Draft, QString> applySource(const QString &text);
+    void endPreview();
+    bool previewing() const;
+    QList<std::array<QString, 3>> sourceCompletions(const QString &typed) const;
+    // Shown only (while the source has the focus or a draft): keys and the mouse do nothing; a press asks for the
+    // rows back (previewActivated).
+    void setPreviewOnly(bool previewOnly);
+
     QString error() const { return error_; }
     // The rows' LaTeX as one formula (several rows in aligned).
     QString latex() const;
@@ -73,6 +87,8 @@ signals:
     void changed();
     // A right-click at a point of the rows.
     void menuRequested(QPoint at);
+    // A press on the rows while they are shown only.
+    void previewActivated();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -132,6 +148,7 @@ private:
     QString preedit_;
     // on the rows' window, made when first needed
     CandidatesBox *candidates_ = nullptr;
+    bool previewOnly_ = false;
 };
 
 } // namespace formula

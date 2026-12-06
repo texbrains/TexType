@@ -145,9 +145,11 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   Keys and input methods through `keyPressEvent`, `inputMethodEvent` and `inputMethodQuery` (the candidate window
   follows the caret rectangle). On a focus change Qt commits the composition on Windows; on the Mac it drops it,
   so the Mac build adds the commit.
-- **LaTeX source.** `QPlainTextEdit` (undo, selection, input methods, scrolling) with a `QSyntaxHighlighter` fed by
-  our tokenizer and the table, line numbers and the ruled lines painted as in Qt's Code Editor example, the bracket
-  pair as extra selections, the completion list in a `FloatingBox`.
+- **LaTeX source.** `QTextEdit` (undo, selection, input methods, scrolling; not `QPlainTextEdit`, which ignores
+  the fixed 24 px line height the ruled lines need) with a `QSyntaxHighlighter` in shades of the ink, line numbers
+  and the ruled lines painted as in Qt's Code Editor example, the bracket pair as extra selections, the completion
+  list in a `FloatingBox`. Reading the source back, a draft's completeness and preview, the completions and the
+  indentation are `core/editing/src/source`.
 - **Clipboard.** `QMimeData` with plain text, `application/x-latex`, the multi-row type and MathML; Qt registers
   the custom formats with Windows.
 - **Opening it for an add-in.** `editor_window::edit(input, accept)` keeps its meaning, so `sessions` does not

@@ -1,7 +1,8 @@
 //! The undo history (ui/editor/src/history/HistoryManager.ts): each step keeps the state before and after it. A
 //! formula edit (`record`): typing or deleting next to the previous edit in the same formula within half a second is
 //! the same step; a composition, a replacement or a paste is a step of its own. A change of the rows (`push`) is
-//! always a step of its own.
+//! always a step of its own. The LaTeX source applied as it is typed (`record_source`): applies less than 900 ms
+//! apart are one step, gone when they come back to where it began.
 
 /// What an edit did (inferEditKind, then normalized by the text that changed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,10 @@ pub trait Step: Clone {
     fn formula(&self) -> u64 {
         0
     }
+    /// Whether two states hold the same formulas (selections aside).
+    fn same(&self, other: &Self) -> bool {
+        self.text() == other.text()
+    }
 }
 
 impl Step for Snapshot {
@@ -48,10 +53,13 @@ struct Pending<S> {
     after: S,
     kind: EditKind,
     paste: bool,
+    /// the source applied as it is typed
+    source: bool,
     updated: u64,
 }
 
 const GROUP_MS: u64 = 500;
+const SOURCE_GROUP_MS: u64 = 900;
 const MAX_ENTRIES: usize = 300;
 const TRIM: usize = 50;
 
@@ -127,7 +135,8 @@ impl<S: Step> History<S> {
             matches!(
                 p.kind,
                 EditKind::Insert | EditKind::DeleteBackward | EditKind::DeleteForward
-            ) && p.kind == kind
+            ) && !p.source
+                && p.kind == kind
                 && p.paste == paste
                 && now.saturating_sub(p.updated) <= GROUP_MS
                 && p.after.formula() == before.formula()
@@ -145,12 +154,38 @@ impl<S: Step> History<S> {
                 after,
                 kind,
                 paste,
+                source: false,
                 updated: now,
             });
         }
         if matches!(kind, EditKind::Composition | EditKind::Replace) || paste {
             self.commit();
         }
+    }
+
+    /// The source applied (`now` as for `record`).
+    pub fn record_source(&mut self, before: S, after: S, now: u64) {
+        self.redo.clear();
+        if let Some(p) = self.pending.as_mut().filter(|p| {
+            p.source && now.saturating_sub(p.updated) <= SOURCE_GROUP_MS && p.after.same(&before)
+        }) {
+            if p.before.same(&after) {
+                self.pending = None;
+            } else {
+                p.after = after;
+                p.updated = now;
+            }
+            return;
+        }
+        self.commit();
+        self.pending = Some(Pending {
+            before,
+            after,
+            kind: EditKind::Replace,
+            paste: false,
+            source: true,
+            updated: now,
+        });
     }
 
     /// A change of the rows: a step of its own.
@@ -162,7 +197,7 @@ impl<S: Step> History<S> {
     /// The pending edit becomes a step: the next edit starts another.
     pub fn commit(&mut self) {
         let Some(p) = self.pending.take() else { return };
-        if p.before.text() == p.after.text() {
+        if p.before.same(&p.after) {
             return;
         }
         self.entry(p.before, p.after);
@@ -243,5 +278,19 @@ mod tests {
         h.record(s("\\sin", 1), s("\\sin x", 2), EditKind::Insert, false, 100);
         assert_eq!(h.undo(), Some(s("\\sin", 1)));
         assert_eq!(h.undo(), Some(s("sin", 3)));
+    }
+
+    #[test]
+    fn source_applies_close_together_are_one_step_gone_when_they_come_back() {
+        let mut h = History::default();
+        h.record_source(s("a", 1), s("ab", 2), 0);
+        h.record_source(s("ab", 2), s("abc", 3), 800);
+        h.record_source(s("abc", 3), s("abcd", 4), 2000);
+        assert_eq!(h.undo(), Some(s("abc", 3)));
+        assert_eq!(h.undo(), Some(s("a", 1)));
+        let mut back = History::default();
+        back.record_source(s("a", 1), s("ab", 2), 0);
+        back.record_source(s("ab", 2), s("a", 1), 100);
+        assert!(!back.can_undo());
     }
 }

@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFrame>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -40,13 +41,27 @@ public:
     Window()
     {
         setWindowTitle(QStringLiteral("TexType"));
+        // the editor window fills the window; above it a strip for trying it: the box for any LaTeX, the letter font
+        // and the zoom, over a hairline
         auto *column = new QVBoxLayout(this);
-        column->setContentsMargins(16, 16, 16, 16);
-        column->setSpacing(10);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        auto *strip = new QWidget;
+        auto *trial = new QVBoxLayout(strip);
+        trial->setContentsMargins(12, 10, 12, 8);
+        trial->setSpacing(6);
+        column->addWidget(strip);
+        auto *rule = new QFrame;
+        rule->setFixedHeight(1);
+        rule->setAutoFillBackground(true);
+        QPalette line = rule->palette();
+        line.setColor(QPalette::Window, theme::roles().line);
+        rule->setPalette(line);
+        column->addWidget(rule);
 
         source_ = new QLineEdit(QStringLiteral(R"(\int_0^1 \frac{x^2}{\sqrt{1+x^2}}\,\mathrm{d}x)"));
         source_->setFont(theme::uiFont(QFont::Normal, theme::TextSize));
-        column->addWidget(source_);
+        trial->addWidget(source_);
 
         auto *choices = new QHBoxLayout;
         choices->setSpacing(0);
@@ -61,7 +76,7 @@ public:
             choices->addWidget(button);
         }
         choices->addStretch();
-        column->addLayout(choices);
+        trial->addLayout(choices);
 
         // the layout in the app's settings file
         char *path = tt_settings_path();
@@ -86,8 +101,7 @@ public:
         });
         error_ = new QLabel;
         error_->setFont(theme::uiFont(QFont::Normal, theme::TextSizeSmall));
-        error_->setWordWrap(true);
-        column->addWidget(error_);
+        choices->addWidget(error_);
 
         connect(source_, &QLineEdit::textChanged, this, [this] { refresh(); });
         connect(source_, &QLineEdit::returnPressed, this, [this] { field_->setFocus(); });
@@ -102,7 +116,7 @@ public:
     }
 
 protected:
-    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), theme::roles().window); }
+    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), theme::roles().surface); }
 
 private:
     void refresh()

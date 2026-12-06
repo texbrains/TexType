@@ -54,6 +54,8 @@ public:
     static QString hideLatexSource();
     static QString unclosedLatex();
     static QString incompleteEnvironment();
+    static QString incompleteWrapper();
+    static QString unvalidatedPreview();
     static QString matrix();
     static QString insertMatrix();
     static QString matrixBorder();

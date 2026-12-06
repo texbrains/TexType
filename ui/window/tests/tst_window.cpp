@@ -74,7 +74,8 @@ private slots:
         QCOMPARE(layout.right.start, QStringList{QStringLiteral("symbols")});
         QCOMPARE(layout.bottom.end, (QStringList{QStringLiteral("history"), QStringLiteral("actions")}));
         QCOMPARE(layout.bottom.start,
-                 (QStringList{QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"), QStringLiteral("format")}));
+                 (QStringList{QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"), QStringLiteral("format"),
+                              QStringLiteral("source")}));
         picture(s.window, "window");
     }
 
@@ -87,7 +88,8 @@ private slots:
             // every module on one edge: the tools from its start (Cancel and Insert at its end), the symbols its panel
             WindowLayout stored;
             stored.at(edge).start = {QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"),
-                                     QStringLiteral("format"), QStringLiteral("history"), QStringLiteral("symbols")};
+                                     QStringLiteral("format"), QStringLiteral("source"), QStringLiteral("history"),
+                                     QStringLiteral("symbols")};
             stored.at(edge).end = {QStringLiteral("actions")};
             EditorWindow shown({[&] { return stored.toJson(); }, {}});
             shown.open(QStringLiteral("\\int_0^1 \\frac{x^2}{\\sqrt{1+x^2}}\\,\\mathrm{d}x"), 12);

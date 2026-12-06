@@ -116,6 +116,57 @@ QString FormulaRows::latex() const
     return latex;
 }
 
+QString FormulaRows::source() const
+{
+    if (!rows_) return {};
+    char *utf8 = tt_rows_source(rows_.get());
+    const QString text = QString::fromUtf8(utf8);
+    tt_string_free(utf8);
+    return text;
+}
+
+std::pair<FormulaRows::Draft, QString> FormulaRows::applySource(const QString &text)
+{
+    const QByteArray utf8 = text.toUtf8();
+    const TtSourceDraft draft = tt_rows_apply_source(rows_.get(), utf8.constData());
+    const Draft state = draft.state == TtSourceState_Applied ? Draft::Applied
+                        : draft.state == TtSourceState_Preview ? Draft::Preview
+                                                               : Draft::Unclosed;
+    const QString error = draft.error ? QString::fromUtf8(draft.error) : QString();
+    edited();
+    return {state, error};
+}
+
+void FormulaRows::endPreview()
+{
+    if (!rows_ || !tt_rows_previewing(rows_.get())) return;
+    tt_rows_end_preview(rows_.get());
+    edited();
+}
+
+bool FormulaRows::previewing() const
+{
+    return rows_ && tt_rows_previewing(rows_.get());
+}
+
+QList<std::array<QString, 3>> FormulaRows::sourceCompletions(const QString &typed) const
+{
+    const QByteArray utf8 = typed.toUtf8();
+    size_t count = 0;
+    const TtCompletion *list = tt_rows_source_completions(rows_.get(), utf8.constData(), &count);
+    QList<std::array<QString, 3>> out;
+    for (size_t i = 0; i < count; ++i)
+        out.append({QString::fromUtf8(list[i].label), QString::fromUtf8(list[i].text), QString::fromUtf8(list[i].preview)});
+    return out;
+}
+
+void FormulaRows::setPreviewOnly(bool previewOnly)
+{
+    previewOnly_ = previewOnly;
+    setCursor(previewOnly ? Qt::ArrowCursor : Qt::IBeamCursor);
+    if (previewOnly && candidates_) candidates_->hide();
+}
+
 int FormulaRows::rowCount() const
 {
     return rows_ ? int(tt_rows_count(rows_.get())) : 0;
@@ -258,7 +309,7 @@ void FormulaRows::updateCandidates()
 {
     size_t count = 0;
     const TtCandidate *list = rows_ ? tt_rows_candidates(rows_.get(), &count) : nullptr;
-    if (count == 0 || !hasFocus()) {
+    if (count == 0 || !hasFocus() || previewOnly_) {
         if (candidates_) candidates_->hide();
         return;
     }
@@ -354,7 +405,7 @@ void FormulaRows::paintEvent(QPaintEvent *)
 
 void FormulaRows::keyPressEvent(QKeyEvent *event)
 {
-    if (!rows_) return QWidget::keyPressEvent(event);
+    if (!rows_ || previewOnly_) return QWidget::keyPressEvent(event);
     if (event->key() == Qt::Key_Escape && tt_rows_dragging(rows_.get())) {
         tt_rows_cancel_drag(rows_.get());
         update();
@@ -428,7 +479,7 @@ void FormulaRows::paste()
 
 void FormulaRows::inputMethodEvent(QInputMethodEvent *event)
 {
-    if (!rows_) return;
+    if (!rows_ || previewOnly_) return;
     if (!event->commitString().isEmpty()) {
         const QByteArray utf8 = event->commitString().toUtf8();
         tt_rows_commit(rows_.get(), utf8.constData());
@@ -455,6 +506,10 @@ bool FormulaRows::visible(const QPointF &point) const
 void FormulaRows::mousePressEvent(QMouseEvent *event)
 {
     if (!rows_) return;
+    if (previewOnly_) {
+        emit previewActivated();
+        return;
+    }
     // the right button cancels a drag (and opens no menu then)
     if (event->button() == Qt::RightButton && tt_rows_dragging(rows_.get())) {
         tt_rows_cancel_drag(rows_.get());
@@ -481,7 +536,7 @@ void FormulaRows::mousePressEvent(QMouseEvent *event)
 
 void FormulaRows::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (!rows_ || event->button() != Qt::LeftButton) return;
+    if (!rows_ || previewOnly_ || event->button() != Qt::LeftButton) return;
     const QPointF p = event->position();
     tt_rows_press(rows_.get(), p.x(), p.y(), 2, false);
     sinceDouble_.start();
@@ -491,7 +546,7 @@ void FormulaRows::mouseDoubleClickEvent(QMouseEvent *event)
 void FormulaRows::mouseMoveEvent(QMouseEvent *event)
 {
     // only while the left button is held: a free mouse never drags a selection along
-    if (!rows_ || !(event->buttons() & Qt::LeftButton)) return;
+    if (!rows_ || previewOnly_ || !(event->buttons() & Qt::LeftButton)) return;
     pointer_ = event->position();
     tt_rows_drag(rows_.get(), pointer_.x(), pointer_.y(), visible(pointer_));
     edited();
@@ -501,7 +556,7 @@ void FormulaRows::mouseReleaseEvent(QMouseEvent *event)
 {
     hold_.stop();
     scroll_.stop();
-    if (!rows_ || event->button() != Qt::LeftButton) return;
+    if (!rows_ || previewOnly_ || event->button() != Qt::LeftButton) return;
     const QPointF p = event->position();
     tt_rows_release(rows_.get(), p.x(), p.y(), event->modifiers() & Qt::ControlModifier, visible(p));
     edited();

@@ -185,6 +185,15 @@
         <translation>LaTeX 环境未闭合</translation>
     </message>
     <message>
+        <source>Incomplete wrapper</source>
+        <comment>the source's $$, \[ or environment is not closed</comment>
+        <translation>环境包裹未完成</translation>
+    </message>
+    <message>
+        <source>Unvalidated source preview</source>
+        <translation>源码未通过校验，仅预览</translation>
+    </message>
+    <message>
         <source>Matrix</source>
         <translation>矩阵</translation>
     </message>

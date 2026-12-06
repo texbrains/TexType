@@ -25,6 +25,10 @@ struct Roles {
     QColor selection;      // behind what is selected
     QColor marker;         // an empty slot
     QColor markerCurrent;  // the empty slot the caret is in
+    // the LaTeX source, in shades of the ink: commands and names in the ink itself, then these
+    QColor codeSoft;   // numbers, strings
+    QColor codeLight;  // operators, brackets
+    QColor codeFaint;  // comments, the line numbers
 };
 
 // The roles of the one colour scheme.

@@ -8,7 +8,8 @@
 //! - `layout`: where each row and its formula stand;
 //! - `pointer`: presses, drags across rows, Shift+press;
 //! - `drag`: a selection dragged to another place, moved or copied;
-//! - `clipboard`: copy, cut and paste.
+//! - `clipboard`: copy, cut and paste;
+//! - `source`: the rows as LaTeX source, and the source's text applied to them as it is typed.
 
 mod across;
 mod clipboard;
@@ -16,6 +17,7 @@ mod drag;
 mod keys;
 pub mod layout;
 mod pointer;
+mod source;
 mod structure;
 
 use crate::editor::Editor;
@@ -26,6 +28,8 @@ pub use across::Across;
 pub use clipboard::{Copied, Pasted, ROWS_TYPE};
 pub use keys::ALIGNMENT_MARKER;
 pub use layout::{Metrics, RowFrame};
+pub use source::SourceDraft;
+pub(crate) use structure::single_environment;
 
 /// A row's own id: kept through edits, so the history and the window know a row again.
 pub type RowId = u64;
@@ -101,6 +105,14 @@ impl Step for DocState {
     fn formula(&self) -> u64 {
         self.rows[self.active].id
     }
+    fn same(&self, other: &Self) -> bool {
+        self.rows.len() == other.rows.len()
+            && self
+                .rows
+                .iter()
+                .zip(&other.rows)
+                .all(|(a, b)| a.latex == b.latex && a.mode == b.mode && a.display == b.display)
+    }
 }
 
 /// A press held down: where it was, and whether the pointer has reached another row (the rows select from then on).
@@ -134,6 +146,8 @@ pub struct Rows {
     pub(crate) drag: Option<drag::Drag>,
     /// edits are being made into one step of the history (the formula edits are not recorded one by one)
     batch: bool,
+    /// the rows' own state while they show a source draft's preview
+    preview: Option<DocState>,
 }
 
 impl Rows {
@@ -166,6 +180,7 @@ impl Rows {
             press: None,
             drag: None,
             batch: false,
+            preview: None,
         };
         let editor = rows.new_editor(latex)?;
         let id = rows.new_id();

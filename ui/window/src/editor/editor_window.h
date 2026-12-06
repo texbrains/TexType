@@ -1,7 +1,11 @@
 // The editor window an add-in opens for one formula (ui/editor/src/office/EditorWindow.tsx, EditorWorkspace.tsx):
 // the formula rows in the centre and every control a module of the module layer: the size, undo and redo, Cancel and
-// Insert (the window's own), the alignment, the formatting and the symbol panel, each movable to any edge and
-// removable (Insert and the layout button cannot be removed); the formula's right-click menu inserts a matrix.
+// Insert (the window's own), the alignment, the formatting, the LaTeX source toggle and the symbol panel, each movable
+// to any edge and removable (Insert and the layout button cannot be removed); the formula's right-click menu inserts a
+// matrix. The LaTeX source opens where its button is: in the panel place of that edge (in place of the symbols when
+// they are there, at their size), without the button on the symbols' edge, else at the bottom; Ctrl+\ moves the
+// focus between the formula and the source, opening it when needed. While the source has the focus or an incomplete
+// draft the rows are shown only; a draft that does not even preview shows in their place.
 // Insert (Ctrl+S) answers with the rows' LaTeX and the size; closing with the title bar inserts a changed formula,
 // else cancels. A refused insert shows the app's reason at the window's foot.
 #pragma once
@@ -23,6 +27,11 @@ class ModuleLayout;
 namespace controls {
 class FloatingBox;
 }
+namespace source {
+class SourceDock;
+}
+class QStackedWidget;
+class QLabel;
 
 namespace editor {
 
@@ -46,6 +55,9 @@ public:
     void refuse(const QString &reason);
 
     formula::FormulaRows *rows() const { return rows_; }
+    source::SourceDock *sourceDock() const { return dock_; }
+    bool sourceOpen() const { return sourceOpen_; }
+    void setSourceOpen(bool open);
     layout::ModuleLayout *modules() const { return modules_; }
     double fontSizePt() const { return fontSizePt_; }
 
@@ -68,8 +80,18 @@ private:
     void cancel();
     void showMessage(const QString &text);
     void refreshHistory();
+    // the source's place (its button's edge), and the rows following its state
+    void placeSource();
+    void followSource();
+    void toggleSourceFocus();
+    // the rows' own LaTeX (not a draft's preview)
+    QString ownLatex();
 
     formula::FormulaRows *rows_;
+    QStackedWidget *centre_;
+    QLabel *draft_;
+    source::SourceDock *dock_;
+    bool sourceOpen_ = false;
     layout::ModuleLayout *modules_;
     formula::Letter letter_ = formula::Letter::ComputerModern;
     double fontSizePt_ = 12;
