@@ -7,6 +7,10 @@
 //!   LaTeX), `latex_box` (a command typed with its candidates), `source_wrapper` (\mathbf, \bar typed around their
 //!   argument), `fences`, `delete` and `delete_range`, `arrays` (rows, columns, Enter and &), `styling` (the typed
 //!   style and the style buttons), `judge` with `judgment` (upright names and units, quick escapes), `mouse`;
+//! - `rows`: the formula rows of the editor window (one editor per row, the selection across rows, one history),
+//!   where they stand, the mouse on them, dragging a selection, the clipboard;
+//! - `source`: LaTeX source as text (a row's stored LaTeX, rows written for the user);
+//! - `drop`: a dragged selection let go in a formula;
 //! - `history`: undo and redo;
 //! - `completion`: the candidates of a command being typed;
 //! - `content`: the atoms of a range, their LaTeX, removing them;
@@ -26,6 +30,7 @@ pub mod completion;
 pub mod content;
 mod delete;
 mod delete_range;
+mod drop;
 pub mod editor;
 mod fences;
 pub mod history;
@@ -37,8 +42,10 @@ mod mouse;
 pub mod navigation;
 pub mod pointer;
 pub mod restore;
+pub mod rows;
 pub mod selection;
 pub mod shapes;
+pub mod source;
 mod source_wrapper;
 pub mod stops;
 pub mod structures;

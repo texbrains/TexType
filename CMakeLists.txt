@@ -28,7 +28,7 @@ set(APP_FFI_DIR "${CMAKE_BINARY_DIR}/include")
 add_custom_command(
     OUTPUT "${APP_FFI_DIR}/app_ffi.h"
     COMMAND "${CBINDGEN}" --config app/cbindgen.toml --output "${APP_FFI_DIR}/app_ffi.h" app
-    DEPENDS app/src/ffi.rs app/cbindgen.toml
+    DEPENDS app/src/ffi/mod.rs app/src/ffi/rows.rs app/cbindgen.toml
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "the C header of the app's interface")
 add_custom_target(app_ffi_header DEPENDS "${APP_FFI_DIR}/app_ffi.h")

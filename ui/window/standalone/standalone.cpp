@@ -1,6 +1,5 @@
-// The editor window on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one). Step 1:
-// a box to type any LaTeX, the letter font and the size, and the formula to move and select in (arrows, Home/End,
-// Tab, Shift, clicks, double and triple clicks, drags).
+// The editor window on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one): a box
+// to type any LaTeX, the letter font and the zoom, and the formula rows to edit in (keys, the mouse, the clipboard).
 //   standalone                                   the window
 //   standalone --pictures <list.txt> --out <dir> [--letter cm|times] [--size <px>]
 //                                                every line of the list drawn into <dir>\<line number>.png and
@@ -9,7 +8,7 @@
 // The captions are for trying the build and are not texts of the product.
 
 #include "../src/controls/button.h"
-#include "../src/formula/editor_field.h"
+#include "../src/formula/formula_rows.h"
 #include "../src/formula/formula_field.h"
 #include "../src/language.h"
 #include "../src/theme/roles.h"
@@ -22,6 +21,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
+#include <QScrollArea>
 #include <QTextStream>
 #include <QVBoxLayout>
 
@@ -50,32 +50,35 @@ public:
         choices->addWidget(cm_);
         choices->addWidget(times_);
         choices->addSpacing(24);
-        for (int size : {16, 24, 32, 48}) {
-            auto *button = Button::forTab(QStringLiteral("%1 px").arg(size));
-            sizes_.append({button, size});
+        for (int percent : {40, 60, 80, 100}) {
+            auto *button = Button::forTab(QStringLiteral("%1 %").arg(percent));
+            zooms_.append({button, percent});
             choices->addWidget(button);
         }
         choices->addStretch();
         column->addLayout(choices);
 
-        field_ = new EditorField;
-        column->addWidget(field_, 0, Qt::AlignLeft);
+        field_ = new FormulaRows;
+        auto *scroll = new QScrollArea;
+        scroll->setWidget(field_);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        column->addWidget(scroll, 1);
         error_ = new QLabel;
         error_->setFont(theme::uiFont(QFont::Normal, theme::TextSizeSmall));
         error_->setWordWrap(true);
         column->addWidget(error_);
-        column->addStretch();
 
         connect(source_, &QLineEdit::textChanged, this, [this] { refresh(); });
         connect(source_, &QLineEdit::returnPressed, this, [this] { field_->setFocus(); });
         connect(cm_, &QAbstractButton::clicked, this, [this] { letter_ = Letter::ComputerModern; refresh(); });
         connect(times_, &QAbstractButton::clicked, this, [this] { letter_ = Letter::Times; refresh(); });
-        for (const auto &[button, size] : sizes_) {
-            const int px = size;
-            connect(button, &QAbstractButton::clicked, this, [this, px] { size_ = px; refresh(); });
+        for (const auto &[button, percent] : zooms_) {
+            const int p = percent;
+            connect(button, &QAbstractButton::clicked, this, [this, p] { zoom_ = p; refresh(); });
         }
         refresh();
-        resize(900, 420);
+        resize(900, 520);
     }
 
 protected:
@@ -86,22 +89,21 @@ private:
     {
         cm_->setChosen(letter_ == Letter::ComputerModern ? Chosen::Brackets : Chosen::No);
         times_->setChosen(letter_ == Letter::Times ? Chosen::Brackets : Chosen::No);
-        for (const auto &[button, size] : sizes_) button->setChosen(size == size_ ? Chosen::Brackets : Chosen::No);
+        for (const auto &[button, percent] : zooms_) button->setChosen(percent == zoom_ ? Chosen::Brackets : Chosen::No);
         field_->setLetter(letter_);
-        field_->setFontSize(size_);
+        field_->setZoom(zoom_ / 100.0);
         field_->setLatex(source_->text());
-        field_->adjustSize();
         error_->setText(field_->error());
     }
 
     QLineEdit *source_;
     Button *cm_;
     Button *times_;
-    QList<std::pair<Button *, int>> sizes_;
-    EditorField *field_;
+    QList<std::pair<Button *, int>> zooms_;
+    FormulaRows *field_;
     QLabel *error_;
     Letter letter_ = Letter::ComputerModern;
-    int size_ = 24;
+    int zoom_ = 60;
 };
 
 int pictures(const QString &list, const QString &out, Letter letter, double size)

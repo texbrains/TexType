@@ -3,9 +3,9 @@
 **Owns**
 
 - the app's windows, written in C++ on Qt Widgets (docs/EDITOR.md): today the theme, the shared controls, the icons,
-  the texts, the formula field (read only: it draws the engine's view) and the editor field (moving and selecting
-  with core/editing: caret, markers, selection; `src/formula`); the editor window, the module layout and the
-  program follow
+  the texts, the formula field (read only: it draws the engine's view), the formula rows being edited (core/editing's
+  rows: caret, markers, selection, candidates, the mouse, the clipboard; `src/formula`); the editor window, the module
+  layout and the program follow
 - the look, in layers (tools/check-structure.mjs, rule 11): `src/theme/palette.h` (the only literal colours),
   `src/theme/roles.h` (what each colour, pattern, line and size is for), the shared controls in `src/controls`
   (`Button`, `FloatingBox`, `MenuItem`, the icons), then the windows, which read roles and use the controls only.
@@ -18,12 +18,12 @@
 
 **Limits**
 
-- C++ and Qt only; the core is reached through the app's C interface only (`app/src/ffi.rs`, header `app_ffi.h`)
+- C++ and Qt only; the core is reached through the app's C interface only (`app/src/ffi`, header `app_ffi.h`)
 - no editing logic (that is `core/editing`), no Office or add-in calls
 - the language is chosen by the app from the settings; a window is shown in Chinese or English
 - Qt 6.12.1 as `tools/qt/build-qt.ps1` builds it: Core, Gui, Widgets, Svg (LGPLv3), nothing GPL-only
 
 Build and test on Windows: `npm run check:window` (CMake preset `windows`, QtTest without a screen). The gallery
 shows every control in every state: `target\cmake\windows\ui\window\gallery.exe --lang zh` (or `en`; `--shot
-file.png` saves it and quits). The standalone window draws any typed LaTeX: `standalone.exe` (`--pictures list.txt
+file.png` saves it and quits). The standalone window edits any typed LaTeX in rows: `standalone.exe` (`--pictures list.txt
 --out dir` draws a list of formulas into pictures).

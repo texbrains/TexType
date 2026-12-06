@@ -8,5 +8,6 @@ publish.workspace = true
 
 [dependencies]
 typeset = { path = "../typeset" }
+regex = "1"
 serde_json = "1"
 

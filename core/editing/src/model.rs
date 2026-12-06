@@ -55,6 +55,8 @@ pub struct Model {
     pub geometry: Option<EditorGeometry>,
     /// what the last layout draws
     pub view: Option<View>,
+    /// the x (sp) of the explicit alignment markers on the formula's main row, in the last layout
+    pub align_markers: Vec<f64>,
 }
 
 impl GeometryModel for Model {
@@ -100,6 +102,7 @@ impl Model {
             started: None,
             geometry: None,
             view: None,
+            align_markers: Vec::new(),
         }
     }
 
@@ -110,17 +113,18 @@ impl Model {
 
     /// Lay the formula out as the editor does and keep its geometry (caret stops, markers, regions).
     pub fn lay_out(&mut self, opts: &EngineSvgOptions) -> Result<(), String> {
-        let (geometry, view) = editor_layout_tree(&self.tree, opts, |laid| {
+        let (geometry, view, markers) = editor_layout_tree(&self.tree, opts, |laid| {
             let geometry = build_editor_geometry(
                 self,
                 &laid.geometry,
                 laid.caret,
                 laid.align_markers.is_empty(),
             );
-            (geometry, laid.view.clone())
+            (geometry, laid.view.clone(), laid.align_markers.clone())
         })?;
         self.geometry = Some(geometry);
         self.view = Some(view);
+        self.align_markers = markers;
         Ok(())
     }
 

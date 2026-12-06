@@ -1,7 +1,7 @@
-# The C header of the app's C interface (src/ffi.rs) for the windows (ui/window); CMake runs cbindgen with this.
+# The C header of the app's C interface (src/ffi) for the windows (ui/window); CMake runs cbindgen with this.
 language = "C"
 include_guard = "APP_FFI_H"
-autogen_warning = "/* Written by cbindgen from app/src/ffi.rs; do not edit. */"
+autogen_warning = "/* Written by cbindgen from app/src/ffi; do not edit. */"
 cpp_compat = true
 usize_is_size_t = true
 

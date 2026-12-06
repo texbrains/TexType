@@ -2,60 +2,24 @@
 //! typing.jsonl, written by tools/editing-record/record.mjs) replay with the same LaTeX, selection, caret level and
 //! input mode after every key. Only while the editor moves to Rust.
 
-use editing::editor::{Editor, Key, Modifiers};
-use editing::model::Mode;
+mod common;
+
+use common::{key_of, mode_name};
+use editing::editor::Editor;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use typeset::render::EngineSvgOptions;
 
-fn key_of(name: &str) -> (Key, Modifiers) {
-    let mut m = Modifiers::default();
-    let mut rest = name;
-    if name.len() > 1 {
-        while let Some((modifier, tail)) = rest
-            .split_once('+')
-            .filter(|(a, _)| matches!(*a, "Shift" | "Ctrl" | "Alt"))
-        {
-            match modifier {
-                "Shift" => m.shift = true,
-                "Ctrl" => m.ctrl = true,
-                _ => m.alt = true,
-            }
-            rest = tail;
-        }
-    }
-    let key = match rest {
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "Tab" => Key::Tab,
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        "ArrowLeft" => Key::Left,
-        "ArrowRight" => Key::Right,
-        "ArrowUp" => Key::Up,
-        "ArrowDown" => Key::Down,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        c => {
-            let ch = c.chars().next().expect("a character");
-            if ch.is_uppercase() {
-                m.shift = true;
-            }
-            Key::Char(ch)
-        }
-    };
-    (key, m)
-}
-
 fn state(e: &Editor) -> (String, usize, usize, usize, &'static str) {
     let m = &e.model;
-    let mode = match m.mode {
-        Mode::Math => "math",
-        Mode::Text => "text",
-        Mode::Latex => "latex",
-    };
-    (m.latex(), m.anchor(), m.position(), m.caret_level(), mode)
+    (
+        m.latex(),
+        m.anchor(),
+        m.position(),
+        m.caret_level(),
+        mode_name(m.mode),
+    )
 }
 
 fn want(v: &Value) -> (String, usize, usize, usize, String) {
