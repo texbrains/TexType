@@ -1,13 +1,17 @@
-// The editor field: the caret shows and moves with the keys and the mouse, a selection and empty slots are drawn;
-// keys and an input method type, Ctrl+Z undoes; a command being typed shows its candidates, a click picks one.
+// The formula rows: the caret shows and moves with the keys and the mouse, a selection and empty slots are drawn; keys
+// and an input method type, Ctrl+Z undoes; a command being typed shows its candidates, a click picks one; Enter splits
+// a row, Backspace joins it again, Up and Down go between rows; a drag selects across rows; rows are copied and pasted
+// as rows.
 // Runs without a screen (QT_QPA_PLATFORM=offscreen). With WINDOW_TEST_PICTURES set to a folder, the pictures it looks
 // at are saved there (for a review page).
 
 #include "../src/formula/candidates_box.h"
-#include "../src/formula/editor_field.h"
+#include "../src/formula/formula_rows.h"
 #include "../src/theme/roles.h"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QMimeData>
 #include <QDir>
 #include <QInputMethodEvent>
 #include <QTest>
@@ -41,11 +45,11 @@ bool shows(const QImage &image, const QColor &over)
 }
 
 struct Shown {
-    EditorField field;
+    FormulaRows field;
     explicit Shown(const char *latex)
     {
         field.setLatex(QString::fromUtf8(latex));
-        field.resize(field.sizeHint());
+        field.resize(400, field.sizeHint().height());
         field.show();
         field.activateWindow();
         field.setFocus();
@@ -101,7 +105,8 @@ private slots:
         Shown s(R"(x+y+z)");
         QVERIFY(QTest::qWaitForWindowActive(&s.field));
         const QImage atEnd = picture(s.field, "click-before");
-        QTest::mouseClick(&s.field, Qt::LeftButton, {}, QPoint(14, s.field.height() / 2));
+        // left of the formula: its start
+        QTest::mouseClick(&s.field, Qt::LeftButton, {}, QPoint(40, 29));
         QVERIFY(atEnd != picture(s.field, "click-after"));
     }
 
@@ -132,7 +137,7 @@ private slots:
     {
         QWidget window;
         window.resize(640, 360);
-        auto *field = new EditorField(&window);
+        auto *field = new FormulaRows(&window);
         field->setLatex(QString());
         field->move(40, 40);
         field->resize(240, 80);
@@ -172,6 +177,78 @@ private slots:
         commit.setCommitString(QStringLiteral("数学"));
         QApplication::sendEvent(&s.field, &commit);
         QCOMPARE(s.field.latex(), QStringLiteral("\\text{a数学b}"));
+    }
+
+    void enterSplitsARowAndBackspaceJoinsIt()
+    {
+        Shown s("a+b");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClick(&s.field, Qt::Key_Left);
+        QTest::keyClick(&s.field, Qt::Key_Return);
+        QCOMPARE(s.field.rowCount(), 2);
+        QCOMPARE(s.field.latex(), QStringLiteral("\\begin{aligned}&a+\\\\&b\\end{aligned}"));
+        QVERIFY(s.field.height() >= s.field.sizeHint().height());
+        picture(s.field, "rows-split");
+        QTest::keyClick(&s.field, Qt::Key_Backspace);
+        QCOMPARE(s.field.rowCount(), 1);
+        QCOMPARE(s.field.latex(), QStringLiteral("a+b"));
+        QTest::keyClick(&s.field, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(s.field.rowCount(), 2);
+    }
+
+    void upAndDownGoBetweenRows()
+    {
+        Shown s("ab");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClick(&s.field, Qt::Key_Return);
+        QTest::keyClicks(&s.field, QStringLiteral("c"));
+        QTest::keyClick(&s.field, Qt::Key_Up);
+        QTest::keyClicks(&s.field, QStringLiteral("x"));
+        QCOMPARE(s.field.latex(), QStringLiteral("\\begin{aligned}&axb\\\\&c\\end{aligned}"));
+        QTest::keyClick(&s.field, Qt::Key_Down);
+        QTest::keyClicks(&s.field, QStringLiteral("y"));
+        QCOMPARE(s.field.latex(), QStringLiteral("\\begin{aligned}&axb\\\\&cy\\end{aligned}"));
+    }
+
+    void aDragAcrossRowsSelectsThem()
+    {
+        Shown s("abc");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClick(&s.field, Qt::Key_Return);
+        QTest::keyClicks(&s.field, QStringLiteral("def"));
+        s.field.resize(400, s.field.sizeHint().height());
+        // from the middle of the first row's formula to the middle of the second's
+        const int middle = s.field.width() / 2;
+        const int first = s.field.sizeHint().height() / 4;
+        const int second = s.field.sizeHint().height() * 5 / 8;
+        QTest::mousePress(&s.field, Qt::LeftButton, {}, QPoint(middle, first));
+        QMouseEvent move(QEvent::MouseMove, QPointF(middle + 4, second), s.field.mapToGlobal(QPointF(middle + 4, second)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&s.field, &move);
+        QTest::mouseRelease(&s.field, Qt::LeftButton, {}, QPoint(middle + 4, second));
+        QVERIFY(shows(picture(s.field, "rows-selection"), roles().selection));
+        QTest::keyClick(&s.field, Qt::Key_C, Qt::ControlModifier);
+        const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+        QVERIFY(data->hasFormat(QStringLiteral("application/x-kernel-multiline-latex")));
+        QVERIFY(QString::fromUtf8(data->data(QStringLiteral("application/x-latex"))).contains(QLatin1Char('\n')));
+    }
+
+    void rowsCopiedArePastedAsRows()
+    {
+        Shown s("a+1");
+        QVERIFY(QTest::qWaitForWindowActive(&s.field));
+        QTest::keyClick(&s.field, Qt::Key_Return);
+        QTest::keyClicks(&s.field, QStringLiteral("b+2"));
+        QTest::keyClick(&s.field, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(&s.field, Qt::Key_C, Qt::ControlModifier);
+        const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+        QCOMPARE(data->text(), QStringLiteral("$$\n  a+1\n$$\n\n$$\n  b+2\n$$"));
+        QVERIFY(data->hasFormat(QStringLiteral("application/mathml+xml")));
+        Shown other("");
+        QVERIFY(QTest::qWaitForWindowActive(&other.field));
+        QTest::keyClick(&other.field, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(other.field.rowCount(), 2);
+        QCOMPARE(other.field.latex(), QStringLiteral("\\begin{aligned}&a+1\\\\&b+2\\end{aligned}"));
     }
 };
 

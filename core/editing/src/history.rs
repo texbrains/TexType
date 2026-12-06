@@ -1,6 +1,7 @@
-//! A formula's undo history (ui/editor/src/history/HistoryManager.ts, its formula edits): each edit keeps the
-//! formula and selection before and after it; typing or deleting next to the previous edit within half a second is
-//! the same step. A composition, a replacement or a paste is a step of its own.
+//! The undo history (ui/editor/src/history/HistoryManager.ts): each step keeps the state before and after it. A
+//! formula edit (`record`): typing or deleting next to the previous edit in the same formula within half a second is
+//! the same step; a composition, a replacement or a paste is a step of its own. A change of the rows (`push`) is
+//! always a step of its own.
 
 /// What an edit did (inferEditKind, then normalized by the text that changed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,16 +21,31 @@ pub struct Snapshot {
     pub position: usize,
 }
 
-#[derive(Debug, Clone)]
-struct Entry {
-    before: Snapshot,
-    after: Snapshot,
+/// A state the history keeps: the text of the formula an edit changes, and which formula that is (edits of different
+/// formulas are never one step).
+pub trait Step: Clone {
+    fn text(&self) -> &str;
+    fn formula(&self) -> u64 {
+        0
+    }
+}
+
+impl Step for Snapshot {
+    fn text(&self) -> &str {
+        &self.latex
+    }
 }
 
 #[derive(Debug, Clone)]
-struct Pending {
-    before: Snapshot,
-    after: Snapshot,
+struct Entry<S> {
+    before: S,
+    after: S,
+}
+
+#[derive(Debug, Clone)]
+struct Pending<S> {
+    before: S,
+    after: S,
     kind: EditKind,
     paste: bool,
     updated: u64,
@@ -39,11 +55,21 @@ const GROUP_MS: u64 = 500;
 const MAX_ENTRIES: usize = 300;
 const TRIM: usize = 50;
 
-#[derive(Debug, Default)]
-pub struct History {
-    undo: Vec<Entry>,
-    redo: Vec<Entry>,
-    pending: Option<Pending>,
+#[derive(Debug)]
+pub struct History<S = Snapshot> {
+    undo: Vec<Entry<S>>,
+    redo: Vec<Entry<S>>,
+    pending: Option<Pending<S>>,
+}
+
+impl<S> Default for History<S> {
+    fn default() -> Self {
+        History {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            pending: None,
+        }
+    }
 }
 
 /// Where two texts differ: the shared start, and the ends of the changed parts (textDifference).
@@ -80,25 +106,18 @@ fn normalize(kind: EditKind, before: &str, after: &str) -> EditKind {
     }
 }
 
-impl History {
-    /// An edit (`now`: ms on any steady clock).
-    pub fn record(
-        &mut self,
-        before: Snapshot,
-        after: Snapshot,
-        kind: EditKind,
-        paste: bool,
-        now: u64,
-    ) {
-        if before.latex == after.latex {
+impl<S: Step> History<S> {
+    /// A formula edit (`now`: ms on any steady clock).
+    pub fn record(&mut self, before: S, after: S, kind: EditKind, paste: bool, now: u64) {
+        if before.text() == after.text() {
             return;
         }
         self.redo.clear();
-        let kind = normalize(kind, &before.latex, &after.latex);
+        let kind = normalize(kind, before.text(), after.text());
         let merge = self.pending.as_ref().is_some_and(|p| {
             // the next edit continues where the pending one ended (formulaEditsAreAdjacent)
-            let (p_start, _, p_after_end) = difference(&p.before.latex, &p.after.latex);
-            let (n_start, n_before_end, _) = difference(&before.latex, &after.latex);
+            let (p_start, _, p_after_end) = difference(p.before.text(), p.after.text());
+            let (n_start, n_before_end, _) = difference(before.text(), after.text());
             let adjacent = match p.kind {
                 EditKind::Insert => n_start == p_after_end,
                 EditKind::DeleteBackward => n_before_end == p_start,
@@ -111,7 +130,8 @@ impl History {
             ) && p.kind == kind
                 && p.paste == paste
                 && now.saturating_sub(p.updated) <= GROUP_MS
-                && p.after.latex == before.latex
+                && p.after.formula() == before.formula()
+                && p.after.text() == before.text()
                 && adjacent
         });
         if merge {
@@ -133,15 +153,23 @@ impl History {
         }
     }
 
-    fn commit(&mut self) {
+    /// A change of the rows: a step of its own.
+    pub fn push(&mut self, before: S, after: S) {
+        self.commit();
+        self.entry(before, after);
+    }
+
+    /// The pending edit becomes a step: the next edit starts another.
+    pub fn commit(&mut self) {
         let Some(p) = self.pending.take() else { return };
-        if p.before.latex == p.after.latex {
+        if p.before.text() == p.after.text() {
             return;
         }
-        self.undo.push(Entry {
-            before: p.before,
-            after: p.after,
-        });
+        self.entry(p.before, p.after);
+    }
+
+    fn entry(&mut self, before: S, after: S) {
+        self.undo.push(Entry { before, after });
         self.redo.clear();
         if self.undo.len() > MAX_ENTRIES {
             self.undo.drain(..TRIM);
@@ -149,7 +177,7 @@ impl History {
     }
 
     /// The state to go back to, if any.
-    pub fn undo(&mut self) -> Option<Snapshot> {
+    pub fn undo(&mut self) -> Option<S> {
         self.commit();
         let entry = self.undo.pop()?;
         let before = entry.before.clone();
@@ -158,7 +186,7 @@ impl History {
     }
 
     /// The state to go forward to, if any.
-    pub fn redo(&mut self) -> Option<Snapshot> {
+    pub fn redo(&mut self) -> Option<S> {
         self.commit();
         let entry = self.redo.pop()?;
         let after = entry.after.clone();

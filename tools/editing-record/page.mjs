@@ -93,12 +93,14 @@ export const evaluate = async (expression) => {
 // after a key the editor's timers run (the candidates show on a timer, the host renders after the input event):
 // the state is read once it has held still for a while
 const frames = () => evaluate("new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))");
+// what must hold still: every row's formula and selection, the active row, the input mode, the candidates showing
+const STILL = `(() => [document.querySelector("[data-active-line-id]")?.dataset.activeLineId, !!document.querySelector("#mathlive-suggestion-popover.is-visible"), ...[...document.querySelectorAll("math-field")].map((el) => { const mf = el._mathfield; return mf ? [mf.getValue(), mf.model.anchor, mf.model.position, mf.model.mode] : null; })])()`;
 export const settle = async () => {
   let last = null;
   for (let still = 0; still < 3; ) {
     await frames();
     await evaluate("new Promise((ok) => setTimeout(() => ok(true), 40))");
-    const now = JSON.stringify(await evaluate(`(() => { const el = document.querySelector("math-field"); const mf = el?._mathfield; return mf ? [mf.getValue(), mf.model.anchor, mf.model.position, mf.model.mode, !!document.querySelector("#mathlive-suggestion-popover.is-visible")] : null; })()`));
+    const now = JSON.stringify(await evaluate(STILL));
     still = now === last ? still + 1 : 0;
     last = now;
   }
@@ -113,6 +115,21 @@ export const STATE = `(() => {
   const m = mf.model;
   const held = mf.kernelCaretLevel;
   return [mf.getValue ? mf.getValue() : el.value, m.anchor, m.position, held && held.offset === m.position ? held.level : 0, m.mode];
+})()`;
+
+/**
+ * The rows' state: every row's formula and selection (anchor, position), the active row, the active row's caret
+ * level and input mode.
+ */
+export const ROWS = `(() => {
+  const active = document.querySelector("[data-active-line-id]")?.dataset.activeLineId;
+  const rows = [...document.querySelectorAll("[data-line-id]")];
+  const index = rows.findIndex((r) => r.dataset.lineId === active);
+  const fields = rows.map((r) => r.querySelector("math-field")?._mathfield);
+  if (index < 0 || fields.some((mf) => !mf)) return null;
+  const mf = fields[index];
+  const held = mf.kernelCaretLevel;
+  return [fields.map((f) => [f.getValue(), f.model.anchor, f.model.position]), index, held && held.offset === mf.model.position ? held.level : 0, mf.model.mode];
 })()`;
 
 const KEYS = {
@@ -137,7 +154,9 @@ export async function press(key) {
     const code = /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : /^[0-9]$/.test(name) ? `Digit${name}` : "";
     const vk = /^[a-z]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : /^[0-9]$/.test(name) ? name.charCodeAt(0) : 0;
     const base = { key: name, code, windowsVirtualKeyCode: vk, modifiers: mods | (upper ? 8 : 0) };
-    await send("Input.dispatchKeyEvent", { type: "keyDown", text: name, unmodifiedText: name, ...base });
+    // a chord with Ctrl or Alt types nothing
+    const text = mods & 3 ? {} : { text: name, unmodifiedText: name };
+    await send("Input.dispatchKeyEvent", { type: "keyDown", ...text, ...base });
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
   await settle();

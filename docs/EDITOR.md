@@ -90,7 +90,7 @@ core/editing     NEW. The editing core, no window: the rows document, caret, sel
                  typing, candidates, undo, clipboard text, the display list to draw. Depends on core/typeset.
                  EDITING.md moves here.
 app              The Rust side of the app as a library (staticlib): the add-ins' pipe, sessions, conversions,
-                 settings, layouts, and the C interface the windows call (app/src/ffi.rs; header written by
+                 settings, layouts, and the C interface the windows call (app/src/ffi; header written by
                  cbindgen). Tauri leaves at step 8.
 ui/window        NEW (README with Owns/Limits). The program: C++ on Qt Widgets, built by CMake. main(), tray,
                  the windows (the editor, later the main window), theme, shared controls, icons, translations.
@@ -103,7 +103,7 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   The window only sends events (`key`, `text`, `pointer`, `command`) and draws what the core returns (layout,
   caret, marker, selection rectangles, candidates). Nothing in `core/editing` knows Qt, so layer 1 tests run it
   directly. Restructuring (e.g. dropping MathLive's offsets) comes after it is proven, with the tests as the net.
-- **The C interface.** Narrow and owned by `app/src/ffi.rs`: start and stop the app (the pipe runs on Rust threads),
+- **The C interface.** Narrow and owned by `app/src/ffi`: start and stop the app (the pipe runs on Rust threads),
   an editor handle (new, event in, view out, LaTeX out), the settings and layouts read and written, and the add-in
   requests that need a window (open the editor for a formula, its outcome back). Coarse messages are UTF-8 JSON
   through `core/protocol`'s types; the view is flat C structs (glyph runs: font, glyph, position, size, colour;

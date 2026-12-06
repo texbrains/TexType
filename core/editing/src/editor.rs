@@ -130,6 +130,15 @@ pub struct Editor {
     pub auto_exit_wrapper: bool,
     /// the undo history, and the clock its steps are timed on
     pub(crate) history: crate::history::History,
+    /// the edits made, for the rows' history to take (set: the editor is one of several rows and keeps no history of
+    /// its own)
+    pub(crate) outbox: Option<
+        Vec<(
+            crate::history::Snapshot,
+            crate::history::Snapshot,
+            crate::history::EditKind,
+        )>,
+    >,
     pub(crate) started: std::time::Instant,
     /// how many candidates a command being typed shows (the setting, 6 to 24)
     pub candidate_count: usize,
@@ -137,6 +146,8 @@ pub struct Editor {
     pub(crate) greek_prefix: bool,
     /// the user's history the candidates follow (the host keeps it between sessions)
     pub personal: crate::completion::Personal,
+    /// Up or Down found nothing above or below inside the formula (the rows move to the next row)
+    pub(crate) vertical_exit: Option<Direction>,
     /// the printable keys typed in a row, each with the state before it (inlineShortcutBuffer)
     pub(crate) shortcut_buffer: Vec<(crate::model::State, Vec<char>)>,
 }
@@ -253,6 +264,8 @@ impl Editor {
             personal: Default::default(),
             candidate_count: 6,
             history: Default::default(),
+            outbox: None,
+            vertical_exit: None,
             started: std::time::Instant::now(),
             pressed: None,
             source_wrapper: None,
@@ -269,9 +282,14 @@ impl Editor {
 
     /// Replace the whole formula (setValue): the caret after it, in math.
     pub fn set_value(&mut self, latex: &str) {
+        self.replace_value(latex)
+            .expect("the editor's own LaTeX parses");
+    }
+
+    /// Replace the whole formula with LaTeX from outside (a paste, rows joined); an error leaves the formula as it was.
+    pub fn replace_value(&mut self, latex: &str) -> Result<(), String> {
         let fraction_order = self.model.fraction_order;
-        let mut model =
-            Model::from_latex(latex, fraction_order).expect("the editor's own LaTeX parses");
+        let mut model = Model::from_latex(latex, fraction_order)?;
         if !latex.is_empty() && model.tree.is(model.root, AtomType::Root) {
             let root = model.root;
             model.tree.atom_mut(root).verbatim_latex = Some(latex.to_string());
@@ -290,6 +308,7 @@ impl Editor {
         self.model.set_selection(last, last);
         self.model.mode = Mode::Math;
         self.unjudged = Some(self.model.latex());
+        Ok(())
     }
 
     pub(crate) fn relayout(&mut self) {
@@ -374,6 +393,12 @@ impl Editor {
         kind: crate::history::EditKind,
     ) {
         let after = self.snapshot();
+        if let Some(outbox) = &mut self.outbox {
+            if before.latex != after.latex {
+                outbox.push((before, after, kind));
+            }
+            return;
+        }
         let now = self.started.elapsed().as_millis() as u64;
         self.history.record(before, after, kind, false, now);
     }
@@ -583,7 +608,11 @@ impl Editor {
                 }
             }
             Key::Up | Key::Down => {
-                vertical(&mut self.model, dir(key == Key::Down), m.shift);
+                if let navigation::Outcome::Exit(d) =
+                    vertical(&mut self.model, dir(key == Key::Down), m.shift)
+                {
+                    self.vertical_exit = Some(d);
+                }
             }
             Key::Home | Key::End => {
                 move_to_slot_edge(&mut self.model, dir(key == Key::End), true);
