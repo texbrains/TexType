@@ -21,7 +21,7 @@ mod reasons;
 #[cfg(windows)]
 pub use conversions::{convert_equations, latex_to_equations, number_equations};
 #[cfg(windows)]
-pub use pipe::start;
+pub use pipe::{show_running, start};
 
 use crate::editor_window::{self, EditError, EditorInput};
 use crate::render::FormulaFonts;
@@ -32,10 +32,9 @@ use protocol::{
 };
 use settings::TextLanguage;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
 
 /// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
-pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquation) -> ResponseBody {
+pub async fn edit_equation(host: Host, mut request: EditEquation) -> ResponseBody {
     let existing = request.word_open_xml.is_some() || request.math_type_object.is_some();
     if existing && request.format.is_none() {
         return error(
@@ -43,7 +42,7 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
             "an existing equation was sent without its format".into(),
         );
     }
-    let settings = match read_settings(app) {
+    let settings = match read_settings() {
         Ok(settings) => settings,
         Err(message) => return error(ErrorCode::SettingsUnreadable, message),
     };
@@ -71,14 +70,13 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
     };
     let input = EditorInput {
         latex,
-        display: request.display,
         font_size_pt,
     };
     // the inserted formula is converted while the editor is open: a formula that does not convert stays there
     let convert = |latex: String, font_size_pt: f64| {
         let request = request.clone();
         async move {
-            tauri::async_runtime::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 inserted(host, &request, format, fonts, &latex, font_size_pt)
             })
             .await
@@ -86,16 +84,16 @@ pub async fn edit_equation(app: &AppHandle, host: Host, mut request: EditEquatio
             .map_err(|error| reasons::worded(&format!("{error:#}"), language))
         }
     };
-    match editor_window::edit(app, input, convert).await {
+    match editor_window::edit(input, convert).await {
         Ok(None) => ResponseBody::Cancelled,
         Ok(Some(body)) => body,
         Err(EditError::Busy) => error(
             ErrorCode::Busy,
             "another formula is open in the editor".into(),
         ),
-        Err(EditError::Window(error)) => self::error(
+        Err(EditError::NoWindow) => self::error(
             ErrorCode::EditorFailed,
-            format!("the editor could not open: {error}"),
+            "the editor could not open: the program has no window".into(),
         ),
     }
 }
@@ -135,35 +133,31 @@ fn inserted(
 }
 
 /// The answer to `getSettings`.
-pub fn settings(app: &AppHandle) -> ResponseBody {
-    settings_answer(read_settings(app))
+pub fn settings() -> ResponseBody {
+    settings_answer(read_settings())
 }
 
 /// The answer to `setInsertFormat`: the settings with the new format, written to the file.
-pub fn set_insert_format(app: &AppHandle, format: EquationFormat) -> ResponseBody {
-    change_settings(app, |settings| settings.insert_format = format)
+pub fn set_insert_format(format: EquationFormat) -> ResponseBody {
+    change_settings(|settings| settings.insert_format = format)
 }
 
 /// The answer to `setNumberFormat`: the settings with the number format the user chose last, written to the file.
-pub fn set_number_format(app: &AppHandle, format: NumberFormat) -> ResponseBody {
-    change_settings(app, |settings| settings.number_format = format)
+pub fn set_number_format(format: NumberFormat) -> ResponseBody {
+    change_settings(|settings| settings.number_format = format)
 }
 
-fn change_settings(
-    app: &AppHandle,
-    change: impl FnOnce(&mut settings::UserSettings),
-) -> ResponseBody {
-    settings_answer(update_settings(app, change))
+fn change_settings(change: impl FnOnce(&mut settings::UserSettings)) -> ResponseBody {
+    settings_answer(update_settings(change))
 }
 
 /// Reads the settings file, changes it and writes it back; the settings as written.
 pub(crate) fn update_settings(
-    app: &AppHandle,
     change: impl FnOnce(&mut settings::UserSettings),
 ) -> Result<settings::UserSettings, String> {
-    let mut settings = read_settings(app)?;
+    let mut settings = read_settings()?;
     change(&mut settings);
-    let path = settings_path(app)?;
+    let path = settings_path();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|error| format!("the settings folder cannot be created: {error}"))?;
@@ -187,7 +181,7 @@ fn user_fonts(settings: &settings::UserSettings) -> FormulaFonts {
 }
 
 /// The language the user's messages are worded in.
-fn language(settings: &settings::UserSettings) -> TextLanguage {
+pub(crate) fn language(settings: &settings::UserSettings) -> TextLanguage {
     settings.language.resolve(system_is_chinese)
 }
 
@@ -206,16 +200,21 @@ fn system_is_chinese() -> bool {
     true
 }
 
-pub(crate) fn read_settings(app: &AppHandle) -> Result<settings::UserSettings, String> {
-    settings::read(&settings_path(app)?)
+pub(crate) fn read_settings() -> Result<settings::UserSettings, String> {
+    settings::read(&settings_path())
         .map_err(|error| format!("the settings file cannot be read: {error}"))
 }
 
-fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_config_dir()
-        .map(|dir| dir.join("settings.json"))
-        .map_err(|error| format!("the settings folder is unknown: {error}"))
+/// The settings file: settings.json in the app's configuration folder, as the system names it (Windows: the roaming
+/// application data).
+pub fn settings_path() -> PathBuf {
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("APPDATA").expect("Windows sets APPDATA"));
+    #[cfg(not(windows))]
+    let base = PathBuf::from(std::env::var_os("HOME").expect("the system sets HOME"))
+        .join("Library/Application Support");
+    base.join(protocol::product::IDENTIFIER)
+        .join("settings.json")
 }
 
 fn error(code: ErrorCode, message: String) -> ResponseBody {

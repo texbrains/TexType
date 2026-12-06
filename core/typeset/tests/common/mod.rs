@@ -22,7 +22,8 @@ pub fn repo() -> PathBuf {
 }
 
 pub fn cache() -> FontCache {
-    let text = std::fs::read_to_string(repo().join("ui/kernel/data/tfm.json")).expect("tfm.json");
+    let text =
+        std::fs::read_to_string(repo().join("core/typeset/data/tfm.json")).expect("tfm.json");
     let tfm: HashMap<String, TfmData> = serde_json::from_str(&text).expect("tfm data");
     FontCache::new(Rc::new(tfm), FontSetup::default())
 }

@@ -1,5 +1,5 @@
 //! The rows against today's editor: the sessions recorded from the TypeScript editor page (testing/corpus/editing/
-//! rows.jsonl, written by tools/editing-record/rows.mjs) replay with the same rows, selections, active row, caret level
+//! rows.jsonl, recorded from the TypeScript editor before its removal) replay with the same rows, selections, active row, caret level
 //! and input mode after every key, but the sessions rows-known-differences.json lists with their reasons. Only while the
 //! editor moves to Rust.
 

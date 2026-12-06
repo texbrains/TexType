@@ -28,6 +28,8 @@ public:
     int heightForWidth(int width) const override;
     // A template's cell (for tests): its rectangle, by catalogue id.
     QRect cellOf(const QString &id) const;
+    // How many templates the tab shown has.
+    int count() const { return int(cells_.size()); }
 
 signals:
     void picked(const QString &id);
@@ -70,6 +72,7 @@ public:
     SymbolPanel(Qt::Orientation orientation, formula::Letter letter, int tab, std::function<void(int)> setTab,
                 QWidget *parent = nullptr);
     TemplateGrid *grid() const { return grid_; }
+    int tabCount() const;
 
 signals:
     void picked(const QString &id);

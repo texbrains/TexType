@@ -1,10 +1,8 @@
 //! The editor geometry against the TypeScript editor's: for every formula of the picture corpus, in both font
 //! profiles, the caret stops (place, band, region, underline, levels), the empty-slot markers and the drawn box must
-//! be the TypeScript editor's (target/typeset-compare/geometry.jsonl, written by
-//! tools/typeset-compare/editor-geometry.mjs; skipped when that file is absent). The offsets come from the dump (the
-//! editing model's order is the editing core's, ported later); the atoms are found by their paths. Formulas the Rust
+//! be the TypeScript editor's (testing/corpus/tex-layout/geometry.jsonl, recorded from it before its removal: the
+//! expected results). The offsets come from the recording; the atoms are found by their paths. Formulas the Rust
 //! engine reads or lays out differently are listed in testing/corpus/tex-layout/geometry-known-differences.json.
-//! Only while the editor moves to Rust.
 
 mod common;
 
@@ -129,11 +127,9 @@ fn stop_difference(tree: &Tree, got: &Option<CaretGeometry>, want: &Value) -> Op
 
 #[test]
 fn the_geometry_is_the_typescript_editors() {
-    let reference = common::repo().join("target/typeset-compare/geometry.jsonl");
-    let Ok(text) = std::fs::read_to_string(&reference) else {
-        eprintln!("skipped: run node tools/typeset-compare/editor-geometry.mjs first");
-        return;
-    };
+    let text =
+        std::fs::read_to_string(common::repo().join("testing/corpus/tex-layout/geometry.jsonl"))
+            .expect("the recorded geometry");
     let mut differing = Vec::new();
     let mut compared = 0;
     for line in text.lines().filter(|l| !l.is_empty()) {

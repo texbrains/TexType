@@ -26,6 +26,8 @@ if ($Restore) {
   if (Test-Path (& $file 'rtf.txt')) { $data.SetText([IO.File]::ReadAllText((& $file 'rtf.txt')), [Windows.Forms.TextDataFormat]::Rtf) }
   if (Test-Path (& $file 'image.png')) { $data.SetImage([Drawing.Image]::FromFile((& $file 'image.png'))) }
   if (Test-Path (& $file 'files.txt')) { $f = New-Object Collections.Specialized.StringCollection; $f.AddRange([IO.File]::ReadAllLines((& $file 'files.txt'))); $data.SetFileDropList($f) }
-  if ((Get-Content $marker -Raw).Trim()) { $C::SetDataObject($data, $true) } else { $C::Clear() }
-  'clipboard restored: ' + (Get-Content $marker -Raw).Trim()
+  # (an empty file reads as nothing: the clipboard was empty)
+  $saved = [IO.File]::ReadAllText($marker).Trim()
+  if ($saved) { $C::SetDataObject($data, $true) } else { $C::Clear() }
+  'clipboard restored: ' + $(if ($saved) { $saved } else { 'empty' })
 }

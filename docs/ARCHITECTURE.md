@@ -16,24 +16,24 @@ core/                 Rust. What both platforms need. No windows, no Office call
   settings              the one settings store; three scopes; presets
   protocol              messages between app and add-ins; product identifiers
   mathcraft             OCR engine and model downloads (the partner's engine, unchanged)
-  editing               the editing core: the formula being edited, caret stops, moves, selection, clicks, restore
-                        (ui/kernel/EDITING.md; ported from ui/kernel/src, proven by recorded sessions)
+  editing               the editing core: the formula rows being edited, caret stops, moves, selection, clicks,
+                        typing, candidates, undo, the clipboard's text, the LaTeX source read back (ported from the
+                        TypeScript editor, proven by the sessions recorded from it, testing/corpus/editing)
   typeset               the formula engine: LaTeX -> atoms -> TeX's math typesetting -> the list of things to draw
                         (view: SVG pictures and the Qt windows draw it), LaTeX -> MathML for Word and MathType
-                        equations, and the editor's geometry (caret stops, markers, regions)
+                        equations, the editor's geometry (caret stops, markers, regions), and the fonts' metrics and
+                        glyph outlines it draws with (core/typeset/data)
 legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier products for the one-click
                       conversion. Used only by app/src/legacy.rs, behind the optional feature `legacy-import`.
-ui/                   TypeScript. The interface inside the app's windows, and how a formula is drawn. Not a web version.
-  kernel                formula model and editing, the layout engine the editor still uses
-  editor                the formula editor (in the main window and for one formula of an add-in)
-  app-ui                main window, recognition screens, settings and status screens
-  window                C++ on Qt Widgets: the windows that replace the TypeScript ones (docs/EDITOR.md); today
-                        the theme, the shared controls, the icons and the translations
-app/                  Rust (+ Tauri for the windows until the Qt switch). One program: main application and service;
-                      its library (src/lib.rs) is what the Qt windows link
-  src/ffi               the C interface the Qt windows call (header written by cbindgen, app/cbindgen.toml)
-  src/shell             window, tray, shortcuts
-  src/editor_window     opens the editor for the user or for one formula of an add-in
+ui/
+  window                C++ on Qt Widgets (docs/EDITOR.md): the program TexType.exe (main(), tray, one copy per
+                        user), its windows (the editor: the main window with Copy, the add-ins' window with Insert),
+                        theme, shared controls, icons, translations, the test door
+app/                  Rust. The program's service and the command line: its library (src/lib.rs) is what
+                      ui/window links; src/main.rs is the command line over the same modules
+  src/ffi               the C interface the program calls (header written by cbindgen, app/cbindgen.toml): the app
+                        started, the windows the add-ins' requests need, the editor's rows, settings and layouts
+  src/editor_window     one formula of an add-in open in the program's editor window, the outcome back
   src/render            headless drawing and MathML for the add-ins (core/typeset)
   src/recognition       recognition jobs, engines, models
   src/sessions          one add-in request from start to finish
@@ -64,8 +64,8 @@ Word / PowerPoint / WPS (Windows)        Word / PowerPoint (Mac)     WPS (Mac)
        | named pipe                             | AppleScriptTask + files  | loopback HTTP
        +----------------+-----------------------+--------------------------+
                   app (Rust): sessions -> editor_window / render / recognition / settings
-                        |                               |
-                  core crates (Rust)              ui packages (TypeScript, in the app's windows)
+                        |                               | C interface (app/src/ffi)
+                  core crates (Rust)              the program's windows (ui/window, C++ on Qt)
   OLE object (C++, Windows): stores the formula record and previews, draws the preview; double-click is caught by the add-in
 ```
 
@@ -79,7 +79,7 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
 
 | What is being drawn | Engine | Where |
 |---|---|---|
-| The formula in the editor, and every picture in our own look (OLE object preview, Word and presentation picture formulas, exported images) | Our own layout engine: TeX's algorithm, checked against real LaTeX | `core/typeset` for pictures; `ui/kernel` in the editor until it moves to the core |
+| The formula in the editor, and every picture in our own look (OLE object preview, Word and presentation picture formulas, exported images) | Our own layout engine: TeX's algorithm, checked against real LaTeX | `core/typeset` |
 | A native Word equation (OMML) | Word itself | — (we write OMML in `core/convert`) |
 | The picture of a MathType equation | Our own lightweight engine that follows MathType's rules, with MathType's fonts; checked against genuine MathType pictures | `core/convert` |
 
@@ -90,9 +90,8 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
   an error that names the command, as in VisualTeX.
 - For the add-ins, the app draws pictures and writes MathML with `core/typeset`, which measures text in installed
   fonts (Chinese in `\text`) with `core/convert`'s fonts. No web view takes part.
-- `core/typeset` is a port of the kernel's parser and layout engine, proven by identical output: every stored picture
-  (testing/corpus/tex-layout/svg-*.jsonl) and every case of the comparison with LaTeX; while both exist,
-  `tools/typeset-compare` dumps the TypeScript engine's results for the Rust tests.
+- `core/typeset` is a port of the TypeScript editor's parser and layout engine, proven by identical output: every
+  stored picture (testing/corpus/tex-layout/svg-*.jsonl) and every case of the comparison with LaTeX.
 - A MathType equation opened in our editor is shown in our own look while it is edited; in the document its picture
   is drawn by MathType's rules.
 
@@ -101,7 +100,6 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
 | Part | Language | Why this one |
 |---|---|---|
 | `core/`, `app/` | Rust | One implementation for Windows and macOS; the OCR engine is already Rust |
-| `ui/` (but `ui/window`) | TypeScript | The editing kernel and layout engine exist in TypeScript; replaced by `ui/window` and the Rust core (docs/EDITOR.md) |
 | `ui/window` | C++ on Qt Widgets 6.12.1 (LGPLv3, built by `tools/qt/build-qt.ps1`) | A mature toolkit for text input, text editing and exact glyph drawing, on Windows and the Mac (decision 2026-12-05) |
 | `hosts/windows` | C# (.NET Framework), C++ for the OLE object | Required by Office and WPS on Windows |
 | `hosts/macos/office-vba` | VBA | Required by Word and PowerPoint add-in files on macOS |
@@ -118,7 +116,7 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 |---|---|---|
 | S1 | One owner. Every part states what it owns and what it must not do (`//!` header or `README.md`). A behaviour is changed in the part that owns it. | ✔ the statement exists |
 | S2 | The core depends only on the core. It has no window library and no host library. | ✔ |
-| S3 | Interface packages form one chain: `kernel` <- `editor` <- `app-ui`. No relative import leaves a package. | ✔ |
+| S3 | The windows are one program: `ui/window` (C++ on Qt), which reaches the core only through the app's C interface. | ✔ the one program |
 | S4 | Add-ins make object-model calls. Formats, conversions and settings come from the app. | review |
 | S5 | One definition. Settings, messages and the formula record are defined once in the core. | review |
 | S6 | One name. The product's technical identifiers are in `product.toml` only. The earlier products' names appear only in `docs/` and `legacy-import/`. | ✔ |
@@ -127,8 +125,8 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 | S9 | A file holds one responsibility. A source file over 1,000 lines is split along a real seam, or named in the check with the reason it stays whole (code taken over from MathLive or mhchem keeps its shape). | ✔ |
 | S10 | No Python in the product. | ✔ |
 | S11 | Nothing is added for symmetry. A new part needs a feature that requires it. | review |
-| S12 | Window styles in layers, each with one job. (1) The palette, in `ui/editor/src/styles/tokens.css`: the only place a literal colour, gradient or colour mix is written; a colour scheme is a palette. (2) The roles, in the same file: what each colour, pattern, line and size is for (surface, text, line, the hover dot screen, the on hatch, the chosen-mark, the box frame, rule and shadow); components read roles only. (3) `styles/base.css`: elements only (`@layer base`). (4) The shared pieces in `ui/editor/src/controls`: `Button` (every button and its states), `Box` (every floating box), `MenuItem` (rows in a box), `icons.tsx` (the one icon family). (5) Every other stylesheet is a `*.module.css` beside the one component that imports it (`@layer components`), for arrangement and spacing; looks come from the roles and the shared pieces. A component sets only its own `--local-*` properties inline. No `!important`, no `:global`. The Qt windows (`ui/window`) have the same layers in C++: `src/theme/palette.h`, `src/theme/roles.h`, the controls in `src/controls`; the controls paint themselves, no Qt style sheets. | ✔ |
-| S13 | One look. Corners are square (or a circle), shadows are roles, nothing floats except through `Box`, every icon comes from `controls/icons.tsx` (no outside icon set), and only the colours a formula is given (data, in two named files) are written in code. No style layer from outside the components. In `ui/window`: literal colours only in `palette.h`, icons only through `controls/icons.cpp`, floating windows and shadows only in `controls/floating_box.cpp`. | ✔ |
+| S12 | Window styles in layers, each with one job: (1) the palette, `ui/window/src/theme/palette.h`: the only place a literal colour is written; a colour scheme is a palette; (2) the roles, `src/theme/roles.h`: what each colour, pattern, line and size is for (surface, text, line, the hover dot screen, the on hatch, the chosen-mark, the box frame, rule and shadow); windows read roles only; (3) the shared controls in `src/controls`: `Button` (every button and its states), `FloatingBox` (everything that floats), `MenuItem` (rows in a box), the icons (the one icon family). The controls paint themselves; no Qt style sheets. | ✔ |
+| S13 | One look. Corners are square, shadows are roles, literal colours only in `palette.h`, icons only through `controls/icons.cpp`, floating windows and shadows only in `controls/floating_box.cpp`. The only colours a formula is given (data) are named in `palette.h` too. | ✔ |
 | S14 | One place for the windows' texts. In `ui/window` every visible text is written in English in `src/texts.cpp` through `tr()` and translated in `translations/window_zh_CN.ts`; no other file translates or hands a widget a visible text, and the translation file has no unfinished entry. | ✔ |
 
 ### Where does a change go?
@@ -136,11 +134,12 @@ These rules keep a change in one place. `node tools/check-structure.mjs` checks 
 | The change is about | It goes to |
 |---|---|
 | What is stored with a formula | `core/formula-format` |
-| How a formula looks | `ui/kernel` |
-| A control or panel in the editor | `ui/editor` (a new control is a module of `ui/editor/src/layout`); in the Qt windows, `ui/window` |
+| How a formula looks | `core/typeset` |
+| How a formula is edited (keys, caret, selection, candidates, undo, the LaTeX source read back) | `core/editing` |
+| A control or panel in the editor | `ui/window` (a new control is a module of the module layer, `ui/window/src/layout`) |
 | A text a Qt window shows, or its Chinese | `ui/window/src/texts.cpp`, `ui/window/translations/window_zh_CN.ts` |
-| Where a window's modules may go, editing the layout | `ui/editor/src/layout` (`layoutRules.ts`: defaults, checks, moves) |
-| A setting | defined in `core/settings`, shown in `ui/app-ui` |
+| Where a window's modules may go, editing the layout | `ui/window/src/layout` (`layout_rules.cpp`: defaults, checks, moves) |
+| A setting | defined in `core/settings`, shown in `ui/window` |
 | How Word or WPS Writer is told to do something, numbering and references included | `hosts/windows/Word` (and `hosts/macos`) |
 | The same for PowerPoint or WPS Presentation | `hosts/windows/PowerPoint` (and `hosts/macos`) |
 | A conversion between formula formats | `core/convert` |
@@ -164,7 +163,7 @@ One file, defined in `core/settings`, edited in the app, read by the add-ins thr
 A narrower scope wins over a wider one.
 
 The file also keeps each window's layout (`layouts`, by window name): where the user put its modules. The module
-ids and the default layout belong to the window (`ui/editor/src/layout`); a stored id the window no longer has is
+ids and the default layout belong to the window (`ui/window/src/layout`); a stored id the window no longer has is
 dropped there, and a new module goes to its default place.
 
 ## MathType
@@ -221,6 +220,7 @@ cargo test --workspace              # Rust tests
 powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1   # Windows: Qt 6.12.1 from source, once (C:\TexTypeQt)
 node tools/check-window.mjs         # Windows: build and test the Qt windows (CMake preset windows; needs cbindgen:
                                     # cargo install cbindgen --locked --version 0.29.4)
+npm run package                     # Windows: the packaging folder target/package/TexType (program, Qt, notices)
 MATHCRAFT_MODELS=<dir> cargo test -p mathcraft --test parity   # OCR against the reference results
 cargo run -p app -- ocr <image> --models <dir>                 # recognise one image
 ```

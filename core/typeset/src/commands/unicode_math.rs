@@ -101,7 +101,7 @@ pub const COMMANDS: &[Command] = &[
     )
     .mode(Both)
     .editor(matrix::MATH_BOLD_ITALIC),
-    // the uncommon integrals (ui/kernel/data/kernel/rare-integral-symbols.json)
+    // the uncommon integrals (the earlier editor's rare-integral-symbols table)
     f(&["sumint"], "", integral('\u{2a0b}', false)),
     f(&["intbar"], "", integral('\u{2a0d}', false)).editor(calculus::DASHINT),
     f(&["intBar"], "", integral('\u{2a0e}', false)).editor(calculus::DDASHINT),

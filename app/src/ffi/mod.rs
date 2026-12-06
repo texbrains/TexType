@@ -370,10 +370,12 @@ pub unsafe extern "C" fn tt_string_free(text: *mut c_char) {
     }
 }
 
+mod program;
 mod rows;
 mod source;
 mod toolbar;
 mod window_settings;
+pub use program::*;
 pub use rows::*;
 pub use source::*;
 pub use toolbar::*;

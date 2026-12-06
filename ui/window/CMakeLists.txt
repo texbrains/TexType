@@ -31,16 +31,44 @@ qt_add_library(window STATIC
     src/source/source_edit.h src/source/source_edit.cpp
     src/source/source_dock.h src/source/source_dock.cpp
     src/editor/editor_window.h src/editor/editor_window.cpp
+    src/program/program.h src/program/program.cpp
+    src/program/test_door.h src/program/test_door.cpp
 )
 target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg app_ffi)
 
 file(GLOB icon_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS assets/icons/*.svg)
 qt_add_resources(window icons PREFIX /icons BASE assets/icons FILES ${icon_files})
+qt_add_resources(window app_icon PREFIX /app BASE assets/app FILES assets/app/icon.ico)
 qt_add_translations(window TS_FILES translations/window_zh_CN.ts RESOURCE_PREFIX /i18n)
 
 qt_add_executable(gallery gallery/gallery.cpp)
 target_link_libraries(gallery PRIVATE window)
 set_target_properties(gallery PROPERTIES WIN32_EXECUTABLE ON)
+
+# the program: its file named after the product, with the program's icon
+qt_add_executable(program program/main.cpp $<$<PLATFORM_ID:Windows>:program/program.rc>)
+target_link_libraries(program PRIVATE window)
+set_target_properties(program PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME TexType)
+
+# The packaging folder (`npm run package`: cmake --install into target/package/TexType): the program, the Qt
+# libraries, plugins and translations it needs beside it (Qt's deploy script), the C++ runtime, the notices and the
+# bundled fonts.
+install(TARGETS program RUNTIME DESTINATION .)
+# only what the windows use: no touch input (TUIO pulls in Qt Network), network or TLS plugins, no style plugin (the
+# program uses Fusion, built in), no Direct3D shader compilers or the runtime's installer (its DLLs are installed below)
+qt_generate_deploy_script(TARGET program OUTPUT_SCRIPT program_deploy CONTENT "
+qt_deploy_runtime_dependencies(EXECUTABLE $<TARGET_FILE_NAME:program> BIN_DIR .
+    DEPLOY_TOOL_OPTIONS --skip-plugin-types generic,networkinformation,tls,styles --no-system-d3d-compiler
+    --no-system-dxc-compiler --no-compiler-runtime --no-opengl-sw)
+")
+install(SCRIPT "${program_deploy}")
+# Qt's plugins and translations in their folders beside the program
+install(FILES program/qt.conf DESTINATION .)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+include(InstallRequiredSystemLibraries)
+install(DIRECTORY notices/ DESTINATION notices)
+# the bundled fonts the app draws MathType pictures with and installs (resources/fonts, read beside the program)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/resources/fonts/ DESTINATION resources/fonts PATTERN README.md EXCLUDE)
 
 qt_add_executable(standalone standalone/standalone.cpp)
 target_link_libraries(standalone PRIVATE window)

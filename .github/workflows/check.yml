@@ -29,20 +29,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
 
       # rust-toolchain.toml pins the version; this installs it.
       - name: Rust toolchain
         run: rustup toolchain install --profile minimal
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install UI packages
-        run: npm ci
-
-      # The app embeds the built UI (app/tauri.conf.json frontendDist), so it is built before cargo.
-      - name: Build UI
-        run: npm run build:ui
 
       # The Qt windows need the pinned Qt, built from source once per change of the build script and cached.
       - name: Qt from the cache

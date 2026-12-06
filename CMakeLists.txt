@@ -25,10 +25,12 @@ corrosion_import_crate(MANIFEST_PATH Cargo.toml CRATES app CRATE_TYPES staticlib
 
 find_program(CBINDGEN cbindgen REQUIRED)
 set(APP_FFI_DIR "${CMAKE_BINARY_DIR}/include")
+# the header follows every file of the interface (a new file is found at the next configure)
+file(GLOB APP_FFI_SOURCES CONFIGURE_DEPENDS app/src/ffi/*.rs)
 add_custom_command(
     OUTPUT "${APP_FFI_DIR}/app_ffi.h"
     COMMAND "${CBINDGEN}" --config app/cbindgen.toml --output "${APP_FFI_DIR}/app_ffi.h" app
-    DEPENDS app/src/ffi/mod.rs app/src/ffi/rows.rs app/src/ffi/source.rs app/src/ffi/toolbar.rs app/src/ffi/window_settings.rs app/cbindgen.toml
+    DEPENDS ${APP_FFI_SOURCES} app/cbindgen.toml
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "the C header of the app's interface")
 add_custom_target(app_ffi_header DEPENDS "${APP_FFI_DIR}/app_ffi.h")

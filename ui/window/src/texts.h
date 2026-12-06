@@ -16,6 +16,11 @@ public:
     static QString insertAndClose();
     static QString cancelAndInsert();
     static QString enterAFormula();
+    static QString copy();
+    static QString copied();
+    static QString enterAFormulaToCopy();
+    static QString openMainWindow();
+    static QString quit();
     static QString undo();
     static QString redo();
     static QString undoAndRedo();

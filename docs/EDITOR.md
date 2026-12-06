@@ -168,12 +168,13 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   `app` library through Corrosion (Cargo underneath, the same workspace, lock file and toolchain 1.96.0), and the
   C header through cbindgen. `npm run check` adds the C++ build and its tests on Windows. Cargo alone still builds
   and tests the core crates on every platform.
-- **Tauri and the web UI.** The TypeScript editor stays the one Office uses until step 8. At step 8 the program is
-  `ui/window` and `ui/kernel`, `ui/editor`, `ui/app-ui`, Vite, React, CodeMirror, `@tauri-apps/cli`, `tauri`,
-  WebView2, `tools/typeset-compare` and the recording tool's page build are removed. The main window, recognition and
-  settings screens are built in Qt when their turn comes; nothing new is built in Tauri. Packaging (Tauri's NSIS/DMG
-  bundler) is replaced when the installer is made; until then builds are a folder with the program, the Qt
-  libraries and the assets.
+- **Tauri and the web UI.** Removed at step 8: the program is `ui/window` (TexType.exe), the app's service its
+  library. `ui/kernel`, `ui/editor`, `ui/app-ui`, Vite, React, CodeMirror, `@tauri-apps/cli`, `tauri`, WebView2,
+  `tools/typeset-compare` and the recording tools went with it; the engine's data moved to `core/typeset/data` and
+  `core/editing/data`, and the sessions recorded from the TypeScript editor stay in `testing/corpus` as expected
+  results. The main window, recognition and settings screens are built in Qt when their turn comes. Packaging
+  (Tauri's NSIS/DMG bundler) is replaced when the installer is made; until then a build is the packaging folder
+  (`npm run package`: the program, the Qt libraries, the C++ runtime, the notices and the bundled fonts).
 
 ## 4. Steps
 

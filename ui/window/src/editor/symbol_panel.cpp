@@ -303,4 +303,9 @@ void SymbolPanel::paintEvent(QPaintEvent *)
     painter.fillRect(QRect(0, y, width(), 1), roles().line);
 }
 
+int SymbolPanel::tabCount() const
+{
+    return int(tabs_->findChildren<QAbstractButton *>().size());
+}
+
 } // namespace editor

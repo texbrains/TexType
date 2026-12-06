@@ -8,6 +8,11 @@ QString Texts::cancel() { return tr("Cancel"); }
 QString Texts::insertAndClose() { return tr("Insert and close"); }
 QString Texts::cancelAndInsert() { return tr("Cancel and insert"); }
 QString Texts::enterAFormula() { return tr("Enter a formula before inserting"); }
+QString Texts::copy() { return tr("Copy"); }
+QString Texts::enterAFormulaToCopy() { return tr("Enter a formula before copying"); }
+QString Texts::copied() { return tr("Copied", "the formula is on the clipboard"); }
+QString Texts::openMainWindow() { return tr("Open TexType"); }
+QString Texts::quit() { return tr("Quit"); }
 QString Texts::undo() { return tr("Undo"); }
 QString Texts::redo() { return tr("Redo"); }
 QString Texts::undoAndRedo() { return tr("Undo and redo"); }

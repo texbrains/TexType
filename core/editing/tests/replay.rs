@@ -1,9 +1,8 @@
 //! The editing core against the TypeScript editing core: the sessions recorded on every formula of the picture corpus
-//! (target/typeset-compare/editing.jsonl, written by tools/typeset-compare/editing-record.mjs; skipped when that file
-//! is absent) replay with the same selection and caret level after every step: Right/Left walks, Tab/Shift+Tab walks,
-//! Shift+Right/Shift+Left walks, Home/End and Up/Down (with and without Shift) from every stop, clicks, double clicks
-//! and triple clicks. Formulas the Rust engine reads differently (geometry-known-differences.json) are not compared.
-//! Only while the editor moves to Rust.
+//! (testing/corpus/editing/replay.jsonl, recorded from it before its removal: the expected results) replay with the
+//! same selection and caret level after every step: Right/Left walks, Tab/Shift+Tab walks, Shift+Right/Shift+Left
+//! walks, Home/End and Up/Down (with and without Shift) from every stop, clicks, double clicks and triple clicks.
+//! Formulas the Rust engine reads differently (geometry-known-differences.json) are not compared.
 
 use editing::navigation::{
     go_to_stop, move_horizontal, move_to_slot_edge, tab, vertical, Direction,
@@ -225,11 +224,8 @@ fn replay(source: &str, w: &Value) -> Result<Option<String>, String> {
 
 #[test]
 fn the_sessions_replay_as_the_typescript_core_recorded_them() {
-    let Ok(text) = std::fs::read_to_string(repo().join("target/typeset-compare/editing.jsonl"))
-    else {
-        eprintln!("skipped: run node tools/typeset-compare/editing-record.mjs first");
-        return;
-    };
+    let text = std::fs::read_to_string(repo().join("testing/corpus/editing/replay.jsonl"))
+        .expect("the recorded sessions");
     let known: Value = serde_json::from_str(
         &std::fs::read_to_string(
             repo().join("testing/corpus/tex-layout/geometry-known-differences.json"),

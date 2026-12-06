@@ -22,6 +22,7 @@
 
 struct TtRows;
 struct TtRowFrame;
+struct TtCopied;
 
 namespace formula {
 
@@ -56,6 +57,10 @@ public:
     // The style for what is typed next.
     void setTypingStyle(bool bold, bool italic, std::optional<QColor> colour, std::optional<QColor> background);
     bool hasSelection() const;
+    // Every row on the clipboard, whatever is selected (the main window's Copy).
+    void copyAll();
+    // Text pasted at the selection as a paste of plain text (the test door; the clipboard is not used).
+    void pasteText(const QString &text);
     // Back one step (`redo`: forward one); whether there is one.
     bool undo(bool redo);
     bool canUndo(bool redo) const;
@@ -116,6 +121,7 @@ private:
     QPointF origin(size_t row) const;
     void updateCandidates();
     void copy(bool cut);
+    void toClipboard(const TtCopied &copied);
     void paste();
     // Whether a widget point is in the part of the rows the scroll area shows.
     bool visible(const QPointF &point) const;

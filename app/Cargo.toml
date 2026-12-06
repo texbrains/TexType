@@ -22,21 +22,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff"] }
 
-# Windows and macOS get the windows (Tauri). Other systems build the command line only, which keeps the
-# modules testable on any machine.
+# Windows and macOS get the program's parts (the add-ins' service and the windows' C interface). Other systems build
+# the command line only, which keeps the modules testable on any machine.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-tauri = { version = "2", features = ["custom-protocol"] }
 convert = { path = "../core/convert" }
 settings = { path = "../core/settings" }
 typeset = { path = "../core/typeset" }
 editing = { path = "../core/editing" }
-tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
 
 [features]
 default = ["legacy-import"]

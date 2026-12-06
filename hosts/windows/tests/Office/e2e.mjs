@@ -1,14 +1,11 @@
-// TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (Chrome DevTools Protocol
-// into its WebView2, input sent to the page only), the document read back through COM. Stops at the first failure.
+// TexType in real Word or WPS Writer: the add-in's Ribbon buttons, the app's editor window (driven through the app's
+// test door, no global input), the document read back through COM. Stops at the first failure.
 //   node hosts/windows/tests/Office/e2e.mjs <word|wps> <mode>
 // See README.md for what each mode checks and what has to be set up first.
-import { spawn } from "node:child_process";
-import { openSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Page } from "./editor-page.mjs";
 import {
-  run, HOST, MODE, WPS, PORT, root, work, sleep, log, ps, word, state, eqs, popupList, press, menu, insertFormat,
-  selectEq, reopen, waitFor, page, setPage, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
+  run, HOST, MODE, WPS, root, work, sleep, log, ps, word, state, eqs, popupList, press, menu, insertFormat,
+  selectEq, reopen, waitFor, page, startApp, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
 } from "./harness.mjs";
 import { types, places, paste } from "./level2.mjs";
 import { budgets } from "./budgets.mjs";
@@ -203,42 +200,30 @@ async function edge() {
   log(await word("track", { Where: "off" }));
 }
 
-// The LaTeX source view's completion list and colours, which read the command catalogue.
+// The LaTeX source view's completion list, which reads the command table.
 async function source() {
   log(await word("caret", { Where: "end" }));
   await openEditor("行内公式");
-  check(
-    await page.eval("(() => { const b = document.querySelector('[data-source-toggle]'); b?.click(); return Boolean(b); })()"),
-    "opened the LaTeX source",
-  );
-  await sleep(600);
-  await page.eval("document.querySelector('[data-source-editor] .cm-content').focus()");
+  await page.button("source");
+  check((await page.state()).source !== null, "opened the LaTeX source");
+  await page.focus("source");
   await page.type("\\alpha+\\fr");
-  await sleep(800);
-  const options = await page.eval("[...document.querySelectorAll('.cm-tooltip-autocomplete li')].slice(0, 6).map((li) => li.textContent)");
+  const options = (await page.state()).completions.slice(0, 6);
   log("source completion for \\fr", JSON.stringify(options));
-  check(options.some((o) => o.includes("\\frac")), "the source view offers \\frac");
-  const colour = await page.eval("[...document.querySelectorAll('[data-source-editor] [class*=cm-latex-command-]')].map((e) => e.className).join(' ')");
-  check(colour.includes("cm-latex-command-greek"), "\\alpha is coloured as a Greek letter");
+  check(options.includes("\\frac"), "the source view offers \\frac");
   await finish(CANCEL);
 
   // a formula the app cannot convert stays in the window, which says why: an unknown command typed is dropped by the
-  // editor, a pasted one stays (shown as its text), so it is pasted into the field's keyboard sink
+  // editor, a pasted one stays
   await openEditor("行内公式");
-  await page.eval(`(() => {
-    const sink = document.querySelector('math-field').shadowRoot.activeElement;
-    const data = new DataTransfer();
-    data.setData('text/plain', 'x+\\\\nosuchcommand');
-    sink.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  })()`);
-  await sleep(500);
+  await page.paste("x+\\nosuchcommand");
   const pasted = await page.value();
   log("editor value", pasted);
   check(/nosuchcommand/.test(pasted), "the pasted formula holds the unknown command");
   check(await page.button(INSERT), "pressed insert with an unknown command");
-  const toast = await waitFor("the refusal shown", () => page.eval("document.querySelector('[role=status]')?.textContent ?? null"));
-  log("toast", toast);
-  check(/nosuchcommand/.test(toast), "the window names the unknown command");
+  const message = await waitFor("the refusal shown", async () => (await page.state()).message);
+  log("message", message);
+  check(/nosuchcommand/.test(message), "the window names the unknown command");
   check((await page.openFormula()) !== "null", "the formula is still open");
   await finish(CANCEL);
   check((await state()).equations.length === 0, "nothing was written");
@@ -746,23 +731,10 @@ try {
   log("work folder", work);
   log(await word("newdoc", MODE === "file-undo" ? { Where: "equation" } : {}));
 
-  const exe = path.join(root, "target", "debug", "app.exe");
-  const out = openSync(path.join(work, "app.log"), "a");
-  app = spawn(exe, [], {
-    cwd: path.dirname(exe), stdio: ["ignore", out, out],
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-debugging-address=127.0.0.1` },
-  });
-  log("app pid", app.pid);
-  const target = await waitFor("editor page on the debug port", async () =>
-    (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page" && /editor\.html/.test(t.url)), 40000);
-  setPage(new Page(target));
-  await page.open();
-  // the toolbar, made from the command catalogue: nine tabs, the common tab's 45 templates
-  const toolbar = await waitFor("toolbar drawn", async () => {
-    const t = await page.eval("({ tabs: document.querySelectorAll('[data-category]').length, templates: document.querySelectorAll('[aria-label=\"公式模板\"] button').length })");
-    return t.tabs ? t : null;
-  });
-  check(toolbar.tabs === 9 && toolbar.templates === 45, "toolbar has 9 tabs and the 45 common templates");
+  app = await startApp();
+  // the symbol panel, made from the command table: nine tabs, the common tab's 45 templates
+  const toolbar = await page.state();
+  check(toolbar.tabs === 9 && toolbar.templates === 45, "the symbol panel has 9 tabs and the 45 common templates");
 
   if (WPS) {
     // only a newly started WPS reads the add-in registration
@@ -789,7 +761,6 @@ try {
   log("FAILED", error.message);
   try { await popups(); } catch {}
 } finally {
-  if (page?.errors.length) log("page errors", JSON.stringify(page.errors.slice(0, 10)));
   if (failed) {
     // what was on screen: the host's window and the editor page
     try {
@@ -797,8 +768,7 @@ try {
       log(await ps("capture-window.ps1", ["-Handle", stdout.trim(), "-Out", path.join(work, "host.png")]));
     } catch (error) { log("host screenshot:", error.message); }
     try {
-      const shot = await page.send("Page.captureScreenshot", { format: "png" });
-      writeFileSync(path.join(work, "editor.png"), Buffer.from(shot.data, "base64"));
+      await page.picture(path.join(work, "editor.png"));
       log("screenshot editor.png");
     } catch (error) { log("editor screenshot:", error.message); }
   }
@@ -820,7 +790,7 @@ try {
       log("WPS closed", JSON.stringify(await popupList()));
     } catch (error) { log("WPS close:", error.message); }
   }
-  try { page?.ws.close(); } catch {}
+  page?.close();
   if (app) { app.kill(); log("app stopped"); }
   log(failed ? "RESULT: FAILED" : "RESULT: PASSED");
   process.exitCode = failed ? 1 : 0;

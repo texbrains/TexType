@@ -1,44 +1,17 @@
-//! The main application and the background service the add-ins talk to.
-//!
-//! One program with two faces: the light main window (formula editor,
-//! recognition, settings) and the service behind the add-ins (editor windows,
-//! rendering, recognition, settings, automation). On Windows and macOS it opens
-//! its window with Tauri when started without arguments; with arguments, and on
-//! other systems, it is a command line over the same modules.
+//! The app's command line over its modules. The program with the windows and the
+//! service behind the add-ins is ui/window (Qt), which links this crate's library.
 //!
 //! Each module below owns one job. A module talks to the core crates and to
 //! `platform`; modules do not reach into each other's internals.
 
 mod automation;
-#[cfg(any(windows, target_os = "macos"))]
-#[cfg_attr(
-    target_os = "macos",
-    expect(
-        dead_code,
-        reason = "only the Windows pipe opens add-in formulas until the Mac channels exist"
-    )
-)]
-mod editor_window;
 mod install;
-#[cfg(any(windows, target_os = "macos"))]
-mod layouts;
 #[cfg(feature = "legacy-import")]
 mod legacy;
 mod platform;
 mod recognition;
 #[cfg(any(windows, target_os = "macos"))]
-use app::render;
-#[cfg(any(windows, target_os = "macos"))]
-#[cfg_attr(
-    target_os = "macos",
-    expect(
-        dead_code,
-        reason = "only the Windows pipe opens add-in formulas until the Mac channels exist"
-    )
-)]
-mod sessions;
-#[cfg(any(windows, target_os = "macos"))]
-mod shell;
+use app::{render, sessions};
 
 use anyhow::{bail, Result};
 
@@ -52,10 +25,6 @@ const USAGE: &str = "usage:
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(any(windows, target_os = "macos"))]
-    if args.is_empty() {
-        return shell::run();
-    }
     if args.first().map(String::as_str) == Some("version") {
         println!(
             "{} {} (protocol {})",

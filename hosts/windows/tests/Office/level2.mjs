@@ -9,13 +9,9 @@ import { TYPES } from "./formulas.mjs";
 
 const KINDS = [["inline", "行内公式"], ["display", "行间公式"], ["numbered", "编号公式"]];
 const FORMATS = [["Word 公式", "omath", "equations"], ["MathType", "object", "objects"]];
-// the formula set in the editor as LaTeX (typing it key by key would test the keyboard, not the formula), with the
-// input event the editor's window follows
-export const setLatex = (latex) => page.eval(`(() => {
-  const field = document.querySelector('math-field');
-  field.setValue(${latex === null ? "field.value + '+1'" : JSON.stringify(latex)});
-  field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
-})()`);
+// the formula set in the editor as LaTeX (typing it key by key would test the keyboard, not the formula); null: "+1"
+// added to the formula shown
+export const setLatex = async (latex) => page.set(latex ?? `${await page.value()}+1`);
 
 // Every formula type inline, display and numbered, as Word equations and as MathType objects: each written where it
 // belongs (an inline one at the end of its text, a display one in a paragraph of its own, a numbered one with its

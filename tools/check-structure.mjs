@@ -100,46 +100,10 @@ if (existsSync(join(root, 'legacy-import'))) {
   }
 }
 
-// ---- Rule 3: UI packages depend in one direction. ---------------------------
-const UI_MAY_USE = {
-  kernel: [],
-  editor: ['kernel'],
-  'app-ui': ['editor', 'kernel'],
-};
-// ui/window is the C++ program on Qt Widgets (CMake), outside the npm packages; Rule 11 checks it.
-const UI_NATIVE = new Set(['window']);
+// ---- Rule 3: the windows are one program. -----------------------------------
+// ui/ holds the program (C++ on Qt Widgets, CMake) and nothing else; Rule 9 checks its look and texts.
 for (const name of dirs(join(root, 'ui'))) {
-  if (UI_NATIVE.has(name)) continue;
-  if (!(name in UI_MAY_USE)) {
-    fail('ui', `ui/${name} is not in the layering table of tools/check-structure.mjs`);
-    continue;
-  }
-  const allowed = new Set(UI_MAY_USE[name]);
-  const manifestPath = join(root, 'ui', name, 'package.json');
-  const manifest = existsSync(manifestPath) ? JSON.parse(read(manifestPath)) : {};
-  for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
-    const local = dep.match(/^@app\/(.+)$/);
-    if (local && !allowed.has(local[1])) {
-      fail('ui', `ui/${name} depends on ${dep}: allowed are [${[...allowed].join(', ')}]`);
-    }
-  }
-  for (const file of allFiles) {
-    const path = rel(file);
-    if (!path.startsWith(`ui/${name}/`) || !/\.(ts|tsx|js|mjs)$/.test(path)) continue;
-    for (const match of read(file).matchAll(/from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-      const spec = match[1] ?? match[2];
-      const local = spec.match(/^@app\/([^/]+)/);
-      if (local && local[1] !== name && !allowed.has(local[1])) {
-        fail('ui', `${path} imports ${spec}: ui/${name} may use [${[...allowed].join(', ')}]`);
-      }
-      if (spec.startsWith('.')) {
-        const target = rel(join(file, '..', spec));
-        if (!target.startsWith(`ui/${name}/`)) {
-          fail('ui', `${path} reaches outside its package with ${spec}: import the package by name`);
-        }
-      }
-    }
-  }
+  if (name !== 'window') fail('ui', `ui/${name}: the windows are ui/window (C++ on Qt), nothing else lives in ui/`);
 }
 
 // ---- Rule 4: the earlier products are named only where they are imported. ----
@@ -162,19 +126,11 @@ for (const file of allFiles) {
   }
   // testing/corpus and testing/fixtures hold stored formulas and documents, which carry the identifiers by nature.
   const IDENTIFIERS_ALLOWED = ['docs/', 'testing/corpus/', 'testing/fixtures/'];
-  if (path !== 'product.toml' && path !== 'README.md' && path !== 'app/tauri.conf.json' && !IDENTIFIERS_ALLOWED.some((prefix) => path.startsWith(prefix))) {
+  if (path !== 'product.toml' && path !== 'README.md' && !IDENTIFIERS_ALLOWED.some((prefix) => path.startsWith(prefix))) {
     for (const value of productValues) {
       if (text.includes(value)) fail('names', `${path} spells out "${value}": read it from core/protocol (product.toml)`);
     }
   }
-}
-
-// ---- Rule 5b: Tauri's config must repeat product.toml exactly (Tauri cannot read product.toml). ----
-{
-  const product = Object.fromEntries([...read(join(root, 'product.toml')).matchAll(/^(\w+)\s*=\s*"([^"]+)"/gm)].map((m) => [m[1], m[2]]));
-  const tauri = JSON.parse(read(join(root, 'app', 'tauri.conf.json')));
-  if (tauri.identifier !== product.identifier) fail('names', `app/tauri.conf.json identifier "${tauri.identifier}" differs from product.toml "${product.identifier}"`);
-  if (tauri.productName !== product.name) fail('names', `app/tauri.conf.json productName "${tauri.productName}" differs from product.toml "${product.name}"`);
 }
 
 // ---- Rule 6: no Python in the product. ---------------------------------------
@@ -182,15 +138,6 @@ for (const file of allFiles) {
 // Over MAX_LINES a source file is split along a real seam, or named here with the reason it stays whole.
 const MAX_LINES = 1000;
 const LARGE_FILES = {
-  'ui/kernel/src/kernel/core/parser.ts': 'the LaTeX parser taken over from MathLive, kept in its shape',
-  'ui/kernel/src/kernel/latex-commands/mhchem.ts': "mhchem as MathJax and KaTeX wrote it (third-party code)",
-  'ui/kernel/src/kernel/latex-commands/styling.ts': 'MathLive\'s styling commands, kept in their shape',
-  'ui/kernel/src/kernel/formats/atom-to-math-ml.ts': 'MathLive\'s MathML conversion, kept in its shape',
-  'ui/kernel/src/kernel/public/mathfield-element.ts': 'MathLive\'s editor element; no editor tests yet',
-  'ui/kernel/src/kernel/editor-mathfield/mathfield-private.ts': 'MathLive\'s editor internals; no editor tests yet',
-  'ui/kernel/src/kernel/editor-mathfield/keyboard-input.ts': 'MathLive\'s keyboard input; no editor tests yet',
-  'ui/kernel/src/kernel/editor-model/delete.ts': 'MathLive\'s deletion; no editor tests yet',
-  'ui/kernel/src/kernel/editor-model/array.ts': 'MathLive\'s array editing; no editor tests yet',
   // The Word equation converters are byte-exact ports of a C# converter, one file per C# class or reader, kept in
   // that shape so a fix in the reference maps onto one place.
   'core/convert/src/omml/write/proj/projection.rs': 'port of the MathML -> OMML projection class, kept in its shape',
@@ -251,97 +198,7 @@ for (const parent of ['ui', 'hosts/windows', 'hosts/macos', 'resources', 'instal
   }
 }
 
-// ---- Rule 9: the windows' CSS is layered and owned by one component each. ------
-// ui/editor/src/styles/tokens.css defines every custom property (@layer tokens); styles/base.css styles elements
-// only (@layer base); every other stylesheet is a *.module.css beside the one component that imports it, inside
-// @layer components. A component sets only its own --local-* properties inline. Nothing overrides by force.
-const STYLE_ROOTS = ['ui/editor/src/', 'ui/app-ui/src/'];
-const TOKENS = 'ui/editor/src/styles/tokens.css';
-const BASE = 'ui/editor/src/styles/base.css';
-const styleFiles = allFiles.map(rel).filter((path) => STYLE_ROOTS.some((r) => path.startsWith(r)));
-const cssImports = new Map();
-for (const path of styleFiles.filter((p) => /\.(ts|tsx)$/.test(p))) {
-  const text = read(join(root, path));
-  for (const [, spec] of text.matchAll(/import\s+(?:\w+\s+from\s+)?["']([^"']+\.css)["']/g)) {
-    const target = rel(join(root, path, '..', spec));
-    cssImports.set(target, [...(cssImports.get(target) ?? []), path]);
-  }
-  for (const [, name] of text.matchAll(/["'`](--[\w-]+)["'`]\s*[:,]/g)) {
-    if (!name.startsWith('--local-')) fail('styles', `${path} sets ${name}: a component sets only --local-* properties`);
-  }
-}
-const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
-for (const path of styleFiles.filter((p) => p.endsWith('.css'))) {
-  const css = withoutComments(read(join(root, path)));
-  if (css.includes('!important')) fail('styles', `${path} uses !important`);
-  if (css.includes(':global')) fail('styles', `${path} uses :global`);
-  if (path !== TOKENS) {
-    for (const [, name] of css.matchAll(/[{;\s](--[\w-]+)\s*:/g)) {
-      if (!name.startsWith('--local-')) fail('styles', `${path} defines ${name}: custom properties live in ${TOKENS}`);
-    }
-  }
-  if (path === TOKENS || path === BASE) {
-    const layer = path === TOKENS ? 'tokens' : 'base';
-    if (!new RegExp(`@layer ${layer}\\s*\\{`).test(css)) fail('styles', `${path} must be inside @layer ${layer}`);
-    if (path === BASE && /[.#][A-Za-z_]|\[/.test(css.replace(/@layer[^{;]*[{;]/g, '').replace(/\{[^{}]*\}/g, '{}'))) {
-      fail('styles', `${BASE} styles elements only (no class, id or attribute selectors)`);
-    }
-    continue;
-  }
-  if (!path.endsWith('.module.css')) {
-    fail('styles', `${path}: a component's stylesheet is a *.module.css beside it`);
-    continue;
-  }
-  if (!/^\s*@layer components\s*\{[\s\S]*\}\s*$/.test(css)) fail('styles', `${path} must hold one @layer components block`);
-  const importers = cssImports.get(path) ?? [];
-  if (importers.length !== 1) {
-    fail('styles', `${path} is imported by ${importers.length} files: a module belongs to exactly one component`);
-  } else if (importers[0].split('/').slice(0, -1).join('/') !== path.split('/').slice(0, -1).join('/')) {
-    fail('styles', `${path} is imported from ${importers[0]}: a module sits beside its component`);
-  }
-}
-for (const [target, importers] of cssImports) {
-  if ((target === TOKENS || target === BASE) && !importers.every((p) => p === 'ui/editor/src/index.ts')) {
-    fail('styles', `${target} is imported by ${importers.join(', ')}: only ui/editor/src/index.ts loads it`);
-  }
-}
-
-// ---- Rule 10: one look, defined once. ---------------------------------------------
-// Literal colours, gradients and colour mixes live in the palette and roles (tokens.css) only; corners are square
-// (or a circle) and shadows come from the roles; every floating box is controls/Box; every icon comes from
-// controls/icons.tsx, and no icon set from outside is used. Colours a formula is given (data written into it, not the
-// window's look) are the only literal colours in code, in the files named here.
-const FORMULA_COLOUR_FILES = new Set([
-  'ui/editor/src/workspace/FormulaColorPopover.tsx',
-  'ui/editor/src/workspace/FormulaFormattingControls.tsx',
-]);
-const ICONS = 'ui/editor/src/controls/icons.tsx';
-const BOX_CSS = 'ui/editor/src/controls/Box.module.css';
-const literalColour = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/;
-const paint = /\b(?:repeating-)?(?:linear|radial|conic)-gradient\(|color-mix\(/;
-for (const path of styleFiles.filter((p) => p !== TOKENS && /\.(css|ts|tsx)$/.test(p))) {
-  const source = read(join(root, path));
-  const text = path.endsWith('.css') ? withoutComments(source) : source.replace(/^\s*\/\/.*$/gm, '');
-  if (literalColour.test(text) && !FORMULA_COLOUR_FILES.has(path)) {
-    fail('look', `${path} writes a literal colour: colours live in ${TOKENS}`);
-  }
-  if (paint.test(text)) fail('look', `${path} paints a gradient or mixes colours: patterns and shades are roles in ${TOKENS}`);
-  if (/from\s+["']lucide-react["']/.test(text)) fail('look', `${path} uses an outside icon set: icons come from ${ICONS}`);
-  if (path !== ICONS && /<svg[\s>]/.test(text)) fail('look', `${path} draws an icon of its own: icons come from ${ICONS}`);
-  if (path.endsWith('.css')) {
-    for (const [, value] of text.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
-      if (!/^(?:0|50%)$/.test(value.trim())) fail('look', `${path} rounds a corner (${value.trim()}): corners are square`);
-    }
-    for (const [, value] of text.matchAll(/box-shadow\s*:\s*([^;}]+)/g)) {
-      if (!/^(?:none|var\(--[\w-]+\))$/.test(value.trim())) fail('look', `${path} draws its own shadow: shadows are roles`);
-    }
-    if (path !== BOX_CSS && /position\s*:\s*fixed/.test(text)) {
-      fail('look', `${path} floats something of its own: every floating box is controls/Box`);
-    }
-  }
-}
-
-// ---- Rule 11: the Qt windows' look and texts, defined once (Rule 10 for ui/window). ------------------
+// ---- Rule 9: the windows' look and texts, defined once. ------------------------------------------------
 // Literal colours only in theme/palette.h; SVG drawings only through controls/icons.cpp; floating windows and
 // shadows only in controls/floating_box.cpp; corners square; no Qt style sheets (the controls paint themselves);
 // tr() only in texts.cpp, and no visible string handed to a widget elsewhere; the translation file complete.

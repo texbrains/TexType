@@ -1,33 +1,34 @@
 //! The Windows named pipe the add-ins connect to: `\\.\pipe\<pipe_name>-<Windows session id>`, one pipe instance
 //! per connection, messages framed as core/protocol says. The pipe's default security lets only this user (and
-//! administrators) write to it; remote clients are refused.
+//! administrators) write to it; remote clients are refused. Another copy of the app asks for the main window on it;
+//! with the test door open (`--test-door`, for the Office runs) a test client drives the add-ins' editor window.
 
 use super::{
     convert_equations, edit_equation, latex_to_equations, number_equations, set_insert_format,
     set_number_format, settings,
 };
 use protocol::{
-    decode_request, encode_response, frame, welcome, ErrorCode, Host, Request, RequestBody,
-    Response, ResponseBody, MAX_MESSAGE_BYTES,
+    decode_request, encode_response, frame, welcome, ErrorCode, Hello, Host, Request, RequestBody,
+    Response, ResponseBody, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
 };
-use std::io;
-use tauri::AppHandle;
+use std::io::{self, Read, Write};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
-/// Starts listening. Fails when the pipe exists already: another copy of the app is running for this user.
-pub fn start(app: &AppHandle) -> io::Result<()> {
+/// Starts listening on the runtime. Fails when the pipe exists already: another copy of the app is running for this
+/// user.
+pub fn start(runtime: &tokio::runtime::Runtime, test_door: bool) -> io::Result<()> {
     let name = pipe_name();
     // A pipe belongs to the async runtime's reactor, so it is created inside the runtime.
-    let first = tauri::async_runtime::block_on(async {
-        ServerOptions::new().first_pipe_instance(true).create(&name)
-    })?;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { serve(app, name, first).await });
+    let _inside = runtime.enter();
+    let first = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(&name)?;
+    runtime.spawn(serve(name, first, test_door));
     Ok(())
 }
 
-fn pipe_name() -> String {
+pub(crate) fn pipe_name() -> String {
     let mut session = 0u32;
     // SAFETY: plain Win32 calls; `session` is a valid out pointer for the call's duration.
     let found = unsafe {
@@ -40,7 +41,7 @@ fn pipe_name() -> String {
     format!(r"\\.\pipe\{}-{session}", protocol::product::PIPE_NAME)
 }
 
-async fn serve(app: AppHandle, name: String, mut listening: NamedPipeServer) {
+async fn serve(name: String, mut listening: NamedPipeServer, test_door: bool) {
     loop {
         if let Err(error) = listening.connect().await {
             eprintln!("an add-in could not connect: {error}");
@@ -54,9 +55,8 @@ async fn serve(app: AppHandle, name: String, mut listening: NamedPipeServer) {
                 return;
             }
         };
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = connection(&app, connected).await {
+        tokio::spawn(async move {
+            if let Err(error) = connection(connected, test_door).await {
                 eprintln!("an add-in connection ended with an error: {error}");
             }
         });
@@ -64,7 +64,7 @@ async fn serve(app: AppHandle, name: String, mut listening: NamedPipeServer) {
 }
 
 /// One add-in's connection: `hello`, then requests one at a time, until the add-in closes it.
-async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()> {
+async fn connection(mut pipe: NamedPipeServer, test_door: bool) -> io::Result<()> {
     let Some(bytes) = read_message(&mut pipe).await? else {
         return Ok(());
     };
@@ -127,21 +127,30 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
             RequestBody::Hello(_) => {
                 refusal(ErrorCode::BadRequest, "hello is sent once per connection")
             }
-            RequestBody::GetSettings => settings(app),
-            RequestBody::SetInsertFormat { format } => set_insert_format(app, format),
-            RequestBody::SetNumberFormat { format } => set_number_format(app, format),
-            RequestBody::ConvertEquations(request) => convert_equations(app, host, request).await,
-            RequestBody::LatexToEquations(request) => latex_to_equations(app, host, request).await,
+            RequestBody::GetSettings => settings(),
+            RequestBody::SetInsertFormat { format } => set_insert_format(format),
+            RequestBody::SetNumberFormat { format } => set_number_format(format),
+            RequestBody::ConvertEquations(request) => convert_equations(host, request).await,
+            RequestBody::LatexToEquations(request) => latex_to_equations(host, request).await,
             RequestBody::NumberEquations(request) => number_equations(request).await,
+            RequestBody::EditorTest(_) if !test_door => {
+                refusal(ErrorCode::BadRequest, "the test door is closed")
+            }
+            RequestBody::EditorTest(action) => match crate::editor_window::test(action).await {
+                Some(state) => ResponseBody::EditorState { state },
+                None => refusal(ErrorCode::EditorFailed, "the editor window did not answer"),
+            },
+            RequestBody::ShowMainWindow => {
+                crate::editor_window::show_main();
+                ResponseBody::Shown
+            }
             RequestBody::EditEquation(edit) => {
                 let mut probe = [0u8; 1];
                 tokio::select! {
-                    body = edit_equation(app, host, edit) => body,
+                    body = edit_equation(host, edit) => body,
                     // the add-in sends nothing while it waits: end of file, an error or stray bytes mean it is gone
                     _ = pipe.read(&mut probe) => {
-                        if let Err(error) = crate::editor_window::abort(app) {
-                            eprintln!("the editor could not be closed: {error}");
-                        }
+                        crate::editor_window::abort();
                         return Ok(());
                     }
                 }
@@ -155,6 +164,37 @@ async fn connection(app: &AppHandle, mut pipe: NamedPipeServer) -> io::Result<()
             },
         )
         .await?;
+    }
+    Ok(())
+}
+
+/// Asks the copy of the app that runs already (its pipe exists) to show its main window.
+pub fn show_running() -> io::Result<()> {
+    let mut pipe = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(pipe_name())?;
+    let hello = RequestBody::Hello(Hello {
+        protocol: PROTOCOL_VERSION,
+        host: Host::App,
+        host_version: String::new(),
+        addin_version: env!("CARGO_PKG_VERSION").to_owned(),
+    });
+    for (id, body) in [(1, hello), (2, RequestBody::ShowMainWindow)] {
+        let request = serde_json::to_vec(&Request { id, body }).expect("a request serializes");
+        pipe.write_all(&frame(&request))?;
+        let mut length = [0u8; 4];
+        pipe.read_exact(&mut length)?;
+        let mut answer = vec![0; (u32::from_le_bytes(length) as usize).min(MAX_MESSAGE_BYTES)];
+        pipe.read_exact(&mut answer)?;
+        match serde_json::from_slice::<Response>(&answer) {
+            Ok(Response {
+                body: ResponseBody::Error { message, .. },
+                ..
+            }) => return Err(io::Error::other(message)),
+            Ok(_) => {}
+            Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        }
     }
     Ok(())
 }

@@ -324,5 +324,26 @@
         <comment>a matrix's rows and columns</comment>
         <translation>%1 行 %2 列</translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Enter a formula before copying</source>
+        <translation>请输入公式后再复制</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <comment>the formula is on the clipboard</comment>
+        <translation>已复制</translation>
+    </message>
+    <message>
+        <source>Open TexType</source>
+        <translation>打开 TexType</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>退出</translation>
+    </message>
 </context>
 </TS>

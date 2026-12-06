@@ -111,3 +111,49 @@ fn unknown_or_broken_requests_are_refused() {
         Ok(RequestBody::GetSettings)
     ));
 }
+
+#[test]
+fn another_copy_of_the_app_asks_for_the_main_window() {
+    // the app's own messages: not in the add-ins' stored contract
+    let request =
+        decode_request(br#"{"id":1,"body":{"type":"showMainWindow"}}"#).expect("a request");
+    assert_eq!(request.body, RequestBody::ShowMainWindow);
+    let hello: Hello =
+        serde_json::from_str(r#"{"protocol":2,"host":"app","hostVersion":"","addinVersion":""}"#)
+            .expect("a hello from the app");
+    assert_eq!(hello.host, Host::App);
+    let shown = encode_response(&Response {
+        id: 1,
+        body: ResponseBody::Shown,
+    });
+    assert_eq!(shown, br#"{"id":1,"body":{"type":"shown"}}"#);
+}
+
+#[test]
+fn the_test_door_reads_actions_and_answers_the_window_state() {
+    let request = decode_request(
+        br#"{"id":3,"body":{"type":"editorTest","action":"keys","keys":"a+{End}"}}"#,
+    )
+    .expect("a test door request");
+    assert_eq!(
+        request.body,
+        RequestBody::EditorTest(protocol::EditorTest::Keys {
+            keys: "a+{End}".into()
+        })
+    );
+    let state = protocol::EditorState {
+        open: true,
+        visible: true,
+        latex: "a+".into(),
+        message: None,
+        source: None,
+        completions: Vec::new(),
+        tabs: 9,
+        templates: 45,
+    };
+    let answer = encode_response(&Response {
+        id: 3,
+        body: ResponseBody::EditorState { state },
+    });
+    assert!(answer.starts_with(br#"{"id":3,"body":{"type":"editorState","state":{"open":true"#));
+}

@@ -39,6 +39,54 @@ pub enum RequestBody {
     /// Numbers Word equations again from their own OMML, never through LaTeX: each gets `number`, or loses its number
     /// when it is none. Answered with `equationsConverted`, one result per equation, in order.
     NumberEquations(NumberEquations),
+    /// From another copy of the app (host `app`), started while this one runs: shows the main window. Answered with
+    /// `shown`. Not an add-in message.
+    ShowMainWindow,
+    /// The test door, served only by an app started with `--test-door` (the Office runs): an action in the add-ins'
+    /// editor window, done through the window's own paths, answered with `editorState` once it is done. Not an add-in
+    /// message.
+    EditorTest(EditorTest),
+}
+
+/// What the test door does in the add-ins' editor window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum EditorTest {
+    /// Nothing: the state only.
+    State,
+    /// Keys typed into the part of the window that has the focus: characters, and named keys in braces (`{End}`,
+    /// `{Enter}`, `{Down}`, `{Ctrl+A}`).
+    Keys { keys: String },
+    /// The formula set to this LaTeX, as if it had been opened with it.
+    Set { latex: String },
+    /// Text pasted into the formula (the user's clipboard is not used).
+    Paste { text: String },
+    /// A button pressed: `insert`, `cancel`, or `source` (the LaTeX source shown or hidden).
+    Press { button: String },
+    /// The focus moved to `formula` or `source`.
+    Focus { part: String },
+    /// The window drawn into a PNG file at this path.
+    Picture { path: String },
+}
+
+/// The add-ins' editor window as the test door reads it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorState {
+    /// A formula is open in the window.
+    pub open: bool,
+    pub visible: bool,
+    /// The rows' LaTeX.
+    pub latex: String,
+    /// The message the window shows (a refused insert), if any.
+    pub message: Option<String>,
+    /// The LaTeX source's text while it is open.
+    pub source: Option<String>,
+    /// The completions the source shows, in order.
+    pub completions: Vec<String>,
+    /// The symbol panel's tabs, and the templates of the tab shown.
+    pub tabs: usize,
+    pub templates: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,6 +261,9 @@ pub enum Host {
     WpsWriter,
     #[serde(rename = "wps-presentation")]
     WpsPresentation,
+    /// Another copy of the app, or the test door's client (not an add-in).
+    #[serde(rename = "app")]
+    App,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,6 +297,12 @@ pub enum ResponseBody {
     },
     /// The user closed the editor without inserting.
     Cancelled,
+    /// The answer to `showMainWindow`.
+    Shown,
+    /// The answer to `editorTest`.
+    EditorState {
+        state: EditorState,
+    },
     Error {
         code: ErrorCode,
         message: String,
