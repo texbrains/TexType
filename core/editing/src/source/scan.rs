@@ -183,7 +183,7 @@ pub fn command_end(s: &str, start: usize) -> usize {
 
 /// How many required arguments a command takes (the command table's `m` arguments; an infix fraction's parts are
 /// around it, not after it).
-fn required_arguments(name: &str) -> usize {
+pub fn required_arguments(name: &str) -> usize {
     let Some(c) = commands::lookup(&format!("\\{name}")) else {
         return 0;
     };

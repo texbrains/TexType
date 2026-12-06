@@ -38,7 +38,7 @@ public:
     static Button *forPrimary(const QString &label, QWidget *parent = nullptr);
 
     // A secondary or primary action in a narrow column: an icon instead of its words, square. The words stay as
-    // its tooltip.
+    // its tooltip. An icon button made compact draws its icon at the column's width (the LaTeX logo).
     void setCompact(controls::Icon drawing);
     // The colour a colour icon applies (its bar), or the colour a sample stands for.
     void setApplying(std::optional<QColor> colour);

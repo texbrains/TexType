@@ -257,7 +257,7 @@ public:
     QWidget *panel() const { return panel_; }
     bool hasPanel() const { return panel_ != nullptr; }
 
-    void fill(const QList<Frame *> &start, const QList<Frame *> &end, Frame *panel, const QString &panelId)
+    void fill(const QList<Frame *> &start, const QList<Frame *> &end, QWidget *panel, const QString &panelId)
     {
         delete layout();
         for (QObject *child : children())
@@ -449,6 +449,11 @@ Frame *ModuleLayout::frameFor(const QString &id, Qt::Orientation orientation, st
 
 void ModuleLayout::rebuild()
 {
+    // the transient panel outlives the docks it is shown in
+    if (transient_.panel) {
+        transient_.panel->hide();
+        transient_.panel->setParent(this);
+    }
     for (Frame *frame : std::as_const(frames_)) {
         frame->hide();
         frame->deleteLater();
@@ -466,9 +471,14 @@ void ModuleLayout::rebuild()
         };
         const QList<Frame *> start = tools(Half::Start);
         const QList<Frame *> end = tools(Half::End);
-        const QString panelId = panelOn(layout_, specs_, edge);
-        Frame *panel = panelId.isEmpty() ? nullptr : frameFor(panelId, orientationOf(edge), std::nullopt);
-        docks_[size_t(edge)]->fill(start, end, panel, panelId);
+        // the edge's own panel, or in its place (at its size) the transient panel
+        const QString own = panelOn(layout_, specs_, edge);
+        const bool transient = transient_.shown && transient_.panel && !editing_ && transient_.edge == edge;
+        QWidget *panel = transient ? transient_.panel.data()
+                         : own.isEmpty() ? nullptr
+                                         : frameFor(own, orientationOf(edge), std::nullopt);
+        docks_[size_t(edge)]->fill(start, end, panel, own.isEmpty() ? transient_.id : own);
+        if (transient) transient_.panel->show();
     }
 
     if (tray_) {
@@ -709,7 +719,31 @@ ModuleLayout::Aim ModuleLayout::aim(const QString &id, QPoint at) const
 int ModuleLayout::panelSize(const QString &id, Edge edge) const
 {
     const QString key = id + (horizontal(edge) ? QStringLiteral(":h") : QStringLiteral(":v"));
-    return panelSizes_.value(key, panelSizeOf(edge).initial);
+    const int initial = id == transient_.id ? (horizontal(edge) ? transient_.initial.height() : transient_.initial.width())
+                                            : panelSizeOf(edge).initial;
+    return panelSizes_.value(key, initial);
+}
+
+void ModuleLayout::showTransient(QWidget *panel, const QString &id, Edge edge, QSize initial)
+{
+    if (transient_.panel && transient_.panel != panel) transient_.panel->deleteLater();
+    panel->setParent(this);
+    transient_ = {panel, id, edge, initial, true};
+    rebuild();
+}
+
+void ModuleLayout::hideTransient()
+{
+    if (!transient_.shown) return;
+    transient_.shown = false;
+    rebuild();
+}
+
+std::optional<Edge> ModuleLayout::edgeOf(const QString &id) const
+{
+    const std::optional<Place> place = placeOf(layout_, id);
+    if (!place || place->removed) return std::nullopt;
+    return place->edge;
 }
 
 void ModuleLayout::setPanelSize(const QString &id, Edge edge, int size)

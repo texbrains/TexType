@@ -7,12 +7,12 @@ use std::sync::OnceLock;
 use typeset::commands::CatalogueRow;
 
 /// The catalogue rows (the command table's).
-fn catalogue() -> &'static [CatalogueRow] {
+pub(crate) fn catalogue() -> &'static [CatalogueRow] {
     static ROWS: OnceLock<Vec<CatalogueRow>> = OnceLock::new();
     ROWS.get_or_init(typeset::commands::catalogue)
 }
 
-fn frequency(command: &str) -> f64 {
+pub(crate) fn frequency(command: &str) -> f64 {
     static FREQUENCY: OnceLock<HashMap<String, f64>> = OnceLock::new();
     FREQUENCY
         .get_or_init(|| {
@@ -27,7 +27,7 @@ fn frequency(command: &str) -> f64 {
 }
 
 /// The sample formula a bare command's cell draws, where it is not the command itself (completion-previews.json).
-fn native_preview(command: &str) -> String {
+pub(crate) fn native_preview(command: &str) -> String {
     static PREVIEWS: OnceLock<HashMap<String, String>> = OnceLock::new();
     PREVIEWS
         .get_or_init(|| {
@@ -42,7 +42,7 @@ fn native_preview(command: &str) -> String {
 }
 
 /// The command table's math commands, with their backslash (the parser's commands, symbols and macros).
-fn native_commands() -> &'static [String] {
+pub(crate) fn native_commands() -> &'static [String] {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut names: Vec<String> = Vec::new();

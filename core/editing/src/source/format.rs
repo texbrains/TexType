@@ -569,6 +569,19 @@ pub fn indent(source: &str) -> String {
         .join("\n")
 }
 
+/// The level a line of the source is indented to after the source above it (latexIndentationAt): the structure open
+/// there, less what the line closes first.
+pub fn line_level(before: &str, line: &str) -> usize {
+    let (mut depth, mut dollar_open) = (0usize, false);
+    for raw in before.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+        scan_structure(before_comment(raw), &mut depth, &mut dollar_open);
+    }
+    depth.saturating_sub(leading_closings(
+        before_comment(line.trim_start()),
+        dollar_open,
+    ))
+}
+
 /// Source as the user gets it (a copy as text): indented, bold spelled for other programs, ≌/∽ in exam-zh's spelling
 /// when the setting is on.
 pub fn for_user(source: &str, exam_zh: bool) -> String {
@@ -627,5 +640,12 @@ mod tests {
             indent("$$\n\\begin{matrix}\na\n\\end{matrix}\n$$"),
             "$$\n  \\begin{matrix}\n    a\n  \\end{matrix}\n$$"
         );
+    }
+
+    #[test]
+    fn a_new_line_is_indented_by_what_is_open_above() {
+        assert_eq!(line_level("$$\n\\begin{matrix}\n", "a"), 2);
+        assert_eq!(line_level("$$\n\\begin{matrix}\n  a\n", "\\end{matrix}"), 1);
+        assert_eq!(line_level("$$\n  x\n", "$$"), 0);
     }
 }

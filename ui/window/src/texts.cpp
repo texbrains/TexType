@@ -46,6 +46,8 @@ QString Texts::showLatexSource() { return tr("Show LaTeX source"); }
 QString Texts::hideLatexSource() { return tr("Hide LaTeX source"); }
 QString Texts::unclosedLatex() { return tr("Unclosed LaTeX"); }
 QString Texts::incompleteEnvironment() { return tr("Incomplete LaTeX environment"); }
+QString Texts::incompleteWrapper() { return tr("Incomplete wrapper", "the source's $$, \\[ or environment is not closed"); }
+QString Texts::unvalidatedPreview() { return tr("Unvalidated source preview"); }
 QString Texts::matrix() { return tr("Matrix"); }
 QString Texts::insertMatrix() { return tr("Insert matrix"); }
 QString Texts::matrixBorder() { return tr("Matrix border"); }

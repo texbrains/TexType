@@ -130,7 +130,7 @@ pub struct TtCopied {
 
 /// The formula rows being edited (opaque to C).
 pub struct TtRows {
-    rows: Rows,
+    pub(super) rows: Rows,
     /// where the rows stand now (the room alignment markers add moves what is drawn after them)
     frames: Vec<editing::rows::RowFrame>,
     views: Vec<TtView>,
@@ -138,11 +138,15 @@ pub struct TtRows {
     candidates: Vec<TtCandidate>,
     texts: Vec<CString>,
     copied: Vec<Option<CString>>,
+    /// the source's completions and their texts, the last draft's error
+    pub(super) completions: Vec<super::source::TtCompletion>,
+    pub(super) completion_texts: Vec<CString>,
+    pub(super) draft_error: CString,
 }
 
 impl TtRows {
     /// The drawings after a change (every row lays its formula out itself), moved by the room alignment markers add.
-    fn sync(&mut self) {
+    pub(super) fn sync(&mut self) {
         self.frames = self.rows.frames();
         self.views = self
             .rows
@@ -176,7 +180,7 @@ impl TtRows {
 ///
 /// # Safety
 /// `rows` came from `tt_rows_new` and is not freed.
-unsafe fn live<'a>(rows: *mut TtRows) -> &'a mut TtRows {
+pub(super) unsafe fn live<'a>(rows: *mut TtRows) -> &'a mut TtRows {
     // SAFETY: the caller hands a live object (above)
     unsafe { &mut *rows }
 }
@@ -185,7 +189,7 @@ unsafe fn live<'a>(rows: *mut TtRows) -> &'a mut TtRows {
 ///
 /// # Safety
 /// `text` is null or a NUL-terminated string.
-unsafe fn text_of(text: *const c_char) -> Option<String> {
+pub(super) unsafe fn text_of(text: *const c_char) -> Option<String> {
     // SAFETY: null or NUL-terminated (above)
     (!text.is_null()).then(|| {
         unsafe { CStr::from_ptr(text) }
@@ -227,6 +231,9 @@ pub unsafe extern "C" fn tt_rows_new(
                 candidates: Vec::new(),
                 texts: Vec::new(),
                 copied: Vec::new(),
+                completions: Vec::new(),
+                completion_texts: Vec::new(),
+                draft_error: CString::default(),
             };
             r.sync();
             Box::into_raw(Box::new(r))

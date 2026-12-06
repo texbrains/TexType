@@ -8,8 +8,9 @@
 //!   argument), `fences`, `delete` and `delete_range`, `arrays` (rows, columns, Enter and &), `styling` (the typed
 //!   style and the style buttons), `judge` with `judgment` (upright names and units, quick escapes), `mouse`;
 //! - `rows`: the formula rows of the editor window (one editor per row, the selection across rows, one history),
-//!   where they stand, the mouse on them, dragging a selection, the clipboard;
-//! - `source`: LaTeX source as text (a row's stored LaTeX, rows written for the user);
+//!   where they stand, the mouse on them, dragging a selection, the clipboard, the LaTeX source applied to them;
+//! - `source`: LaTeX source as text (a row's stored LaTeX, rows written for the user, the source view's text read
+//!   back, a draft's completeness and preview, the completions of a command typed in it);
 //! - `drop`: a dragged selection let go in a formula;
 //! - `history`: undo and redo;
 //! - `completion`: the candidates of a command being typed;

@@ -158,7 +158,9 @@ void Button::paintEvent(QPaintEvent *)
         // an icon rises a little under the pointer and settles when pressed
         qreal rise = 0;
         if (kind_ == Kind::Icon || (kind_ == Kind::Secondary && compact_)) rise = pressed ? 1 : hovered ? -1 : 0;
-        paintIcon(painter, box.translated(0, rise), *drawing_, colour, pointerKind, applies_);
+        // a compact icon button draws at a column's width (the LaTeX logo)
+        const bool small = pointerKind || (compact_ && kind_ == Kind::Icon);
+        paintIcon(painter, box.translated(0, rise), *drawing_, colour, small, applies_);
     } else {
         painter.setFont(uiFont(weight, TextSizeSmall));
         painter.setPen(colour);
