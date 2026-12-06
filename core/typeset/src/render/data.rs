@@ -81,7 +81,7 @@ fn faces(text: &str) -> Vec<(String, String)> {
 
 macro_rules! data {
     ($path:literal) => {
-        include_str!(concat!("../../../../ui/kernel/data/", $path))
+        include_str!(concat!("../../data/", $path))
     };
 }
 
@@ -134,7 +134,7 @@ pub fn double_struck() -> &'static Value {
 
 /// exam-zh's signs: the generated TypeScript table, read line by line (unitsPerEm 1000; sizes 10, 7, 5 pt).
 pub fn exam_zh_source() -> &'static str {
-    include_str!("../../../../ui/kernel/src/layout/exam-zh-signs.generated.ts")
+    include_str!("../../data/exam-zh-signs.generated.ts")
 }
 
 /// The outlines of a TeX font for a profile ("cm" or "ntx": the newtx profile's own, then the main ones); None
@@ -160,428 +160,234 @@ pub fn glyph_table(ntx: bool, tfm: &str) -> Option<&'static GlyphTable> {
 }
 
 pub(super) const CM_GLYPHS: &[(&str, &str)] = &[
-    (
-        "cmbsy10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbsy10.json"),
-    ),
-    (
-        "cmbsy5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbsy5.json"),
-    ),
-    (
-        "cmbsy7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbsy7.json"),
-    ),
-    (
-        "cmbx10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx10.json"),
-    ),
-    (
-        "cmbx5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx5.json"),
-    ),
-    (
-        "cmbx6",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx6.json"),
-    ),
-    (
-        "cmbx7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx7.json"),
-    ),
-    (
-        "cmbx8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx8.json"),
-    ),
-    (
-        "cmbx9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmbx9.json"),
-    ),
-    (
-        "cmex10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmex10.json"),
-    ),
-    (
-        "cmex7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmex7.json"),
-    ),
-    (
-        "cmex8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmex8.json"),
-    ),
-    (
-        "cmex9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmex9.json"),
-    ),
-    (
-        "cmmi10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi10.json"),
-    ),
-    (
-        "cmmi5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi5.json"),
-    ),
-    (
-        "cmmi6",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi6.json"),
-    ),
-    (
-        "cmmi7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi7.json"),
-    ),
-    (
-        "cmmi8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi8.json"),
-    ),
-    (
-        "cmmi9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmi9.json"),
-    ),
-    (
-        "cmmib10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmib10.json"),
-    ),
-    (
-        "cmmib5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmib5.json"),
-    ),
-    (
-        "cmmib7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmmib7.json"),
-    ),
-    (
-        "cmr10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr10.json"),
-    ),
-    (
-        "cmr5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr5.json"),
-    ),
-    (
-        "cmr6",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr6.json"),
-    ),
-    (
-        "cmr7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr7.json"),
-    ),
-    (
-        "cmr8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr8.json"),
-    ),
-    (
-        "cmr9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmr9.json"),
-    ),
-    (
-        "cmss10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmss10.json"),
-    ),
-    (
-        "cmss8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmss8.json"),
-    ),
-    (
-        "cmss9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmss9.json"),
-    ),
-    (
-        "cmsy10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy10.json"),
-    ),
-    (
-        "cmsy5",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy5.json"),
-    ),
-    (
-        "cmsy6",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy6.json"),
-    ),
-    (
-        "cmsy7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy7.json"),
-    ),
-    (
-        "cmsy8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy8.json"),
-    ),
-    (
-        "cmsy9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmsy9.json"),
-    ),
-    (
-        "cmti10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmti10.json"),
-    ),
-    (
-        "cmti7",
-        include_str!("../../../../ui/kernel/data/glyphs/cmti7.json"),
-    ),
-    (
-        "cmti8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmti8.json"),
-    ),
-    (
-        "cmti9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmti9.json"),
-    ),
-    (
-        "cmtt10",
-        include_str!("../../../../ui/kernel/data/glyphs/cmtt10.json"),
-    ),
-    (
-        "cmtt8",
-        include_str!("../../../../ui/kernel/data/glyphs/cmtt8.json"),
-    ),
-    (
-        "cmtt9",
-        include_str!("../../../../ui/kernel/data/glyphs/cmtt9.json"),
-    ),
-    (
-        "esint10",
-        include_str!("../../../../ui/kernel/data/glyphs/esint10.json"),
-    ),
-    (
-        "eufm10",
-        include_str!("../../../../ui/kernel/data/glyphs/eufm10.json"),
-    ),
-    (
-        "eufm5",
-        include_str!("../../../../ui/kernel/data/glyphs/eufm5.json"),
-    ),
-    (
-        "eufm7",
-        include_str!("../../../../ui/kernel/data/glyphs/eufm7.json"),
-    ),
-    (
-        "eurm10",
-        include_str!("../../../../ui/kernel/data/glyphs/eurm10.json"),
-    ),
-    (
-        "eurm5",
-        include_str!("../../../../ui/kernel/data/glyphs/eurm5.json"),
-    ),
-    (
-        "eurm7",
-        include_str!("../../../../ui/kernel/data/glyphs/eurm7.json"),
-    ),
-    (
-        "line10",
-        include_str!("../../../../ui/kernel/data/glyphs/line10.json"),
-    ),
-    (
-        "msam10",
-        include_str!("../../../../ui/kernel/data/glyphs/msam10.json"),
-    ),
-    (
-        "msam5",
-        include_str!("../../../../ui/kernel/data/glyphs/msam5.json"),
-    ),
-    (
-        "msam7",
-        include_str!("../../../../ui/kernel/data/glyphs/msam7.json"),
-    ),
-    (
-        "msbm10",
-        include_str!("../../../../ui/kernel/data/glyphs/msbm10.json"),
-    ),
-    (
-        "msbm5",
-        include_str!("../../../../ui/kernel/data/glyphs/msbm5.json"),
-    ),
-    (
-        "msbm7",
-        include_str!("../../../../ui/kernel/data/glyphs/msbm7.json"),
-    ),
-    (
-        "rsfs10",
-        include_str!("../../../../ui/kernel/data/glyphs/rsfs10.json"),
-    ),
-    (
-        "rsfs5",
-        include_str!("../../../../ui/kernel/data/glyphs/rsfs5.json"),
-    ),
-    (
-        "rsfs7",
-        include_str!("../../../../ui/kernel/data/glyphs/rsfs7.json"),
-    ),
-    (
-        "stmary10",
-        include_str!("../../../../ui/kernel/data/glyphs/stmary10.json"),
-    ),
-    (
-        "stmary5",
-        include_str!("../../../../ui/kernel/data/glyphs/stmary5.json"),
-    ),
-    (
-        "stmary7",
-        include_str!("../../../../ui/kernel/data/glyphs/stmary7.json"),
-    ),
+    ("cmbsy10", include_str!("../../data/glyphs/cmbsy10.json")),
+    ("cmbsy5", include_str!("../../data/glyphs/cmbsy5.json")),
+    ("cmbsy7", include_str!("../../data/glyphs/cmbsy7.json")),
+    ("cmbx10", include_str!("../../data/glyphs/cmbx10.json")),
+    ("cmbx5", include_str!("../../data/glyphs/cmbx5.json")),
+    ("cmbx6", include_str!("../../data/glyphs/cmbx6.json")),
+    ("cmbx7", include_str!("../../data/glyphs/cmbx7.json")),
+    ("cmbx8", include_str!("../../data/glyphs/cmbx8.json")),
+    ("cmbx9", include_str!("../../data/glyphs/cmbx9.json")),
+    ("cmex10", include_str!("../../data/glyphs/cmex10.json")),
+    ("cmex7", include_str!("../../data/glyphs/cmex7.json")),
+    ("cmex8", include_str!("../../data/glyphs/cmex8.json")),
+    ("cmex9", include_str!("../../data/glyphs/cmex9.json")),
+    ("cmmi10", include_str!("../../data/glyphs/cmmi10.json")),
+    ("cmmi5", include_str!("../../data/glyphs/cmmi5.json")),
+    ("cmmi6", include_str!("../../data/glyphs/cmmi6.json")),
+    ("cmmi7", include_str!("../../data/glyphs/cmmi7.json")),
+    ("cmmi8", include_str!("../../data/glyphs/cmmi8.json")),
+    ("cmmi9", include_str!("../../data/glyphs/cmmi9.json")),
+    ("cmmib10", include_str!("../../data/glyphs/cmmib10.json")),
+    ("cmmib5", include_str!("../../data/glyphs/cmmib5.json")),
+    ("cmmib7", include_str!("../../data/glyphs/cmmib7.json")),
+    ("cmr10", include_str!("../../data/glyphs/cmr10.json")),
+    ("cmr5", include_str!("../../data/glyphs/cmr5.json")),
+    ("cmr6", include_str!("../../data/glyphs/cmr6.json")),
+    ("cmr7", include_str!("../../data/glyphs/cmr7.json")),
+    ("cmr8", include_str!("../../data/glyphs/cmr8.json")),
+    ("cmr9", include_str!("../../data/glyphs/cmr9.json")),
+    ("cmss10", include_str!("../../data/glyphs/cmss10.json")),
+    ("cmss8", include_str!("../../data/glyphs/cmss8.json")),
+    ("cmss9", include_str!("../../data/glyphs/cmss9.json")),
+    ("cmsy10", include_str!("../../data/glyphs/cmsy10.json")),
+    ("cmsy5", include_str!("../../data/glyphs/cmsy5.json")),
+    ("cmsy6", include_str!("../../data/glyphs/cmsy6.json")),
+    ("cmsy7", include_str!("../../data/glyphs/cmsy7.json")),
+    ("cmsy8", include_str!("../../data/glyphs/cmsy8.json")),
+    ("cmsy9", include_str!("../../data/glyphs/cmsy9.json")),
+    ("cmti10", include_str!("../../data/glyphs/cmti10.json")),
+    ("cmti7", include_str!("../../data/glyphs/cmti7.json")),
+    ("cmti8", include_str!("../../data/glyphs/cmti8.json")),
+    ("cmti9", include_str!("../../data/glyphs/cmti9.json")),
+    ("cmtt10", include_str!("../../data/glyphs/cmtt10.json")),
+    ("cmtt8", include_str!("../../data/glyphs/cmtt8.json")),
+    ("cmtt9", include_str!("../../data/glyphs/cmtt9.json")),
+    ("esint10", include_str!("../../data/glyphs/esint10.json")),
+    ("eufm10", include_str!("../../data/glyphs/eufm10.json")),
+    ("eufm5", include_str!("../../data/glyphs/eufm5.json")),
+    ("eufm7", include_str!("../../data/glyphs/eufm7.json")),
+    ("eurm10", include_str!("../../data/glyphs/eurm10.json")),
+    ("eurm5", include_str!("../../data/glyphs/eurm5.json")),
+    ("eurm7", include_str!("../../data/glyphs/eurm7.json")),
+    ("line10", include_str!("../../data/glyphs/line10.json")),
+    ("msam10", include_str!("../../data/glyphs/msam10.json")),
+    ("msam5", include_str!("../../data/glyphs/msam5.json")),
+    ("msam7", include_str!("../../data/glyphs/msam7.json")),
+    ("msbm10", include_str!("../../data/glyphs/msbm10.json")),
+    ("msbm5", include_str!("../../data/glyphs/msbm5.json")),
+    ("msbm7", include_str!("../../data/glyphs/msbm7.json")),
+    ("rsfs10", include_str!("../../data/glyphs/rsfs10.json")),
+    ("rsfs5", include_str!("../../data/glyphs/rsfs5.json")),
+    ("rsfs7", include_str!("../../data/glyphs/rsfs7.json")),
+    ("stmary10", include_str!("../../data/glyphs/stmary10.json")),
+    ("stmary5", include_str!("../../data/glyphs/stmary5.json")),
+    ("stmary7", include_str!("../../data/glyphs/stmary7.json")),
 ];
 pub(super) const NTX_GLYPHS: &[(&str, &str)] = &[
     (
         "ntx-Bold-tlf-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-Bold-tlf-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-Bold-tlf-ot1.json"),
     ),
     (
         "ntx-BoldItalic-tlf-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-BoldItalic-tlf-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-BoldItalic-tlf-ot1.json"),
     ),
     (
         "ntx-BoldItalic-tlf-sc-ot1",
-        include_str!(
-            "../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-BoldItalic-tlf-sc-ot1.json"
-        ),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-BoldItalic-tlf-sc-ot1.json"),
     ),
     (
         "ntx-Italic-tlf-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-Italic-tlf-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-Italic-tlf-ot1.json"),
     ),
     (
         "ntx-Italic-tlf-sc-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-Italic-tlf-sc-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-Italic-tlf-sc-ot1.json"),
     ),
     (
         "ntx-Regular-tlf-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntx-Regular-tlf-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntx-Regular-tlf-ot1.json"),
     ),
     (
         "ntxbexa",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbexa.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbexa.json"),
     ),
     (
         "ntxbexx",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbexx.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbexx.json"),
     ),
     (
         "ntxbmi",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbmi.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbmi.json"),
     ),
     (
         "ntxbmi5",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbmi5.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbmi5.json"),
     ),
     (
         "ntxbmi7",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbmi7.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbmi7.json"),
     ),
     (
         "ntxbmia",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbmia.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbmia.json"),
     ),
     (
         "ntxbsy",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbsy.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbsy.json"),
     ),
     (
         "ntxbsy5",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbsy5.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbsy5.json"),
     ),
     (
         "ntxbsy7",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbsy7.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbsy7.json"),
     ),
     (
         "ntxbsyc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbsyc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbsyc.json"),
     ),
     (
         "ntxbsym",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxbsym.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxbsym.json"),
     ),
     (
         "ntxexa",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxexa.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxexa.json"),
     ),
     (
         "ntxexx",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxexx.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxexx.json"),
     ),
     (
         "ntxmi",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxmi.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxmi.json"),
     ),
     (
         "ntxmi5",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxmi5.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxmi5.json"),
     ),
     (
         "ntxmi7",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxmi7.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxmi7.json"),
     ),
     (
         "ntxmia",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxmia.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxmia.json"),
     ),
     (
         "ntxsy",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxsy.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxsy.json"),
     ),
     (
         "ntxsy5",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxsy5.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxsy5.json"),
     ),
     (
         "ntxsy7",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxsy7.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxsy7.json"),
     ),
     (
         "ntxsyc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxsyc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxsyc.json"),
     ),
     (
         "ntxsym",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxsym.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxsym.json"),
     ),
     (
         "ntxth-Italic-tlf-ot1",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/ntxth-Italic-tlf-ot1.json"),
+        include_str!("../../data/profiles/ntx/glyphs/ntxth-Italic-tlf-ot1.json"),
     ),
     (
         "rm-qhvb",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvb.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvb.json"),
     ),
     (
         "rm-qhvbi-sc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvbi-sc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvbi-sc.json"),
     ),
     (
         "rm-qhvbi",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvbi.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvbi.json"),
     ),
     (
         "rm-qhvr",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvr.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvr.json"),
     ),
     (
         "rm-qhvri-sc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvri-sc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvri-sc.json"),
     ),
     (
         "rm-qhvri",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/rm-qhvri.json"),
+        include_str!("../../data/profiles/ntx/glyphs/rm-qhvri.json"),
     ),
     (
         "txbtt",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txbtt.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txbtt.json"),
     ),
     (
         "txbttsc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txbttsc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txbttsc.json"),
     ),
     (
         "txbttsl",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txbttsl.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txbttsl.json"),
     ),
     (
         "txtt",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txtt.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txtt.json"),
     ),
     (
         "txttsc",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txttsc.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txttsc.json"),
     ),
     (
         "txttsl",
-        include_str!("../../../../ui/kernel/data/profiles/ntx/glyphs/txttsl.json"),
+        include_str!("../../data/profiles/ntx/glyphs/txttsl.json"),
     ),
 ];

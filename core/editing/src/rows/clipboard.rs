@@ -40,14 +40,36 @@ impl Rows {
         if let Some((start, end)) = self.across_range().filter(|(s, e)| s.row != e.row) {
             return self.copy_across(start, end);
         }
-        let row = &self.rows[self.active];
-        let m = &row.editor.model;
-        let last = m.last_offset();
+        let m = &self.rows[self.active].editor.model;
         let (lo, hi) = if m.selection_is_collapsed() {
-            (0, last)
+            (0, m.last_offset())
         } else {
             m.range()
         };
+        self.copy_range(self.active, lo, hi)
+    }
+
+    /// Every row as the clipboard takes it, whatever is selected (the main window's Copy).
+    pub fn copy_all(&self) -> Copied {
+        let last = self.rows.len() - 1;
+        let end = self.rows[last].editor.model.last_offset();
+        if last > 0 {
+            return self.copy_across(
+                Point { row: 0, offset: 0 },
+                Point {
+                    row: last,
+                    offset: end,
+                },
+            );
+        }
+        self.copy_range(0, 0, end)
+    }
+
+    /// Stops `lo` to `hi` of a row's formula as the clipboard takes them.
+    fn copy_range(&self, row: usize, lo: usize, hi: usize) -> Copied {
+        let row = &self.rows[row];
+        let m = &row.editor.model;
+        let last = m.last_offset();
         let atoms = m.atoms_in(lo, hi);
         let tree = &m.tree;
         // all text, or all of a command being typed: plain text only
@@ -104,7 +126,12 @@ impl Rows {
         let lines: Vec<String> = (start.row..=end.row)
             .map(|i| {
                 let m = &self.rows[i].editor.model;
-                let (lo, hi) = m.range();
+                let lo = if i == start.row { start.offset } else { 0 };
+                let hi = if i == end.row {
+                    end.offset
+                } else {
+                    m.last_offset()
+                };
                 stored(&m.latex_of(lo, hi, true), upright)
             })
             .collect();

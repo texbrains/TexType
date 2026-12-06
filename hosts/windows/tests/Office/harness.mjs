@@ -1,10 +1,11 @@
 // What every mode of e2e.mjs shares: the host and the run's work folder, the test document's actions (document.ps1),
 // the Ribbon, the editor window and the checks.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync, appendFileSync } from "node:fs";
+import { mkdirSync, appendFileSync, openSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Page } from "./editor-page.mjs";
 
 export const run = promisify(execFile);
 export const HOST = process.argv[2] ?? "word";
@@ -37,7 +38,6 @@ let wppMathType = false;
 const wppPlace = (place, button) => (wppMathType && button !== "插入公式" && place > 1 ? place - 1 : place);
 // Ribbon clicks posted in WPS: the window they reached (Writer's Ribbon host, a presentation's frame)
 const WPS_RIBBON = /bosa_sdm|PP12FrameClass|PPTFrameClass/;
-export const PORT = 9341;
 export const kit = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(kit, "..", "..", "..", "..");
 const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(4, 15);
@@ -124,9 +124,20 @@ export async function waitFor(what, test, timeout = 20000, every = 300) {
   }
 }
 
-// the app's editor page (set by the run once the app is up)
+// the app's editor window (set by the run once the app is up)
 export let page = null;
-export function setPage(p) { page = p; }
+
+// The program from the packaging folder (target/package, `npm run package`), with its test door open; its add-ins'
+// editor window becomes `page`. Returns the program's process.
+export async function startApp() {
+  const exe = path.join(root, "target", "package", "TexType", "TexType.exe");
+  const out = openSync(path.join(work, "app.log"), "a");
+  const app = spawn(exe, ["--test-door"], { cwd: path.dirname(exe), stdio: ["ignore", out, out] });
+  log("app pid", app.pid);
+  page = new Page(root);
+  await waitFor("the app's test door", () => page.open().then(() => true, () => false), 40000);
+  return app;
+}
 
 export async function popups() {
   const shown = await popupList();
@@ -140,7 +151,7 @@ export const same = (actual, expected, what) => check(JSON.stringify(actual) ===
 export async function openEditor(button) {
   log(await press(button));
   try {
-    await waitFor("editor shown", async () => (await page.openFormula()) !== "null" && (await page.eval("!!document.querySelector('math-field')")));
+    await waitFor("editor shown", async () => (await page.state()).open);
   } catch (error) {
     await popups();
     throw error;
@@ -153,7 +164,7 @@ export async function finish(re) {
   try {
     await waitFor("editor closed", async () => (await page.openFormula()) === "null");
   } catch (error) {
-    log("toast", JSON.stringify(await page.eval("document.querySelector('[role=status]')?.textContent ?? null")));
+    log("message", JSON.stringify((await page.state()).message));
     throw error;
   }
   await sleep(1200);
@@ -163,8 +174,8 @@ export async function finish(re) {
     throw new Error("a message box appeared");
   }
 }
-export const INSERT = "/^(完成并插入|更新公式|Insert|Update)$/";
-export const CANCEL = "/^(取消|Cancel)$/";
+export const INSERT = "insert";
+export const CANCEL = "cancel";
 
 // Writes with the editor, then checks one Undo (the document exactly as before) and one Redo (exactly as after).
 export async function undoableCase(snapshot, name, button, typed, place, expected, end = false) {

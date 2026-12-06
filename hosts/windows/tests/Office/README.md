@@ -8,12 +8,14 @@
 **Limits**
 
 - drives the hosts without global input: COM for the document, UI Automation and window messages for the Ribbon,
-  the Chrome DevTools Protocol for the editor page
+  the app's test door for the editor window (`editor-page.mjs`: keys through the window's own key path, its buttons
+  clicked by the window, its state read back)
 - each run writes its own documents; nothing here is a stored fixture
 
 ## Run
 
-1. Build the add-in and the app, and register the add-in (see `hosts/windows/README.md`). Close Word and WPS.
+1. Build the add-in and register it (see `hosts/windows/README.md`), and make the app's packaging folder
+   (`npm run package`). Close Word and WPS, and TexType if it runs.
 2. Run one mode in one host. Word quits at the end; WPS is closed before the run (only a newly started WPS reads the
    add-in registration) and at the end.
 
@@ -22,7 +24,7 @@ node hosts/windows/tests/Office/e2e.mjs word full
 node hosts/windows/tests/Office/e2e.mjs wps inserts
 ```
 
-Each run starts `target/debug/app.exe` with a debug port for its editor page (9341) and works in
+Each run starts `target/package/TexType/TexType.exe --test-door` and works in
 `target/office-tests/<host>-<mode>-<time>/`: the document, `e2e.log`, `app.log`, and on a failure screenshots of the
 host and the editor. It stops at the first failure and ends with `RESULT: PASSED` or `RESULT: FAILED`.
 
@@ -31,7 +33,7 @@ host and the editor. It stops at the first failure and ends with `RESULT: PASSED
 | `full` | insert inline and display, edit, Undo/Redo, save and reopen, five edits in a row, Cancel, edit the display equation |
 | `inserts` | inline at a paragraph's end, display after an inline equation, inside text, at a paragraph's start, in a table cell, inside an equation (joined), in an empty paragraph (the host makes it display) |
 | `edge` | inside a hyperlink (insert and edit), at the start of its text and in front of it, inside a content control, a fraction and a join in its numerator, in a heading with its own indents, spacing and alignment (its formatting kept), with Track Changes on |
-| `source` | the LaTeX source view's completion and command colours; an unknown command keeps the window open with the reason |
+| `source` | the LaTeX source view's completion; an unknown command keeps the window open with the reason |
 | `file-undo` | an equation written in the file, edited and undone |
 | `convert` | LaTeX in the text to Word equations (a display formula in running text gets its own paragraph) and, with MathType chosen, to MathType objects; the whole document to MathType, back to Word equations and to LaTeX; the selection to LaTeX and back; formulas failing in the middle of a batch (one the app cannot convert, one in a locked content control) are listed and stay, the others are written, one Undo |
 | `mathtype` | the Ribbon's "Insert as" menu, an inline and a display MathType object (lowered onto the baseline; the display one in an MTDisplayEquation paragraph after a tab), edits of both, save and reopen, resizing with the handles (a corner in proportion; a side: Word stretches one way, WPS keeps the proportions; kept through save and reopen, normal size again after an edit), Word equations again after switching back |

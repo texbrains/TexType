@@ -40,11 +40,12 @@ public static class RibbonXml
                         new XAttribute("insertAfterMso", "TabHome"),
                         groups))));
 
-    private static readonly (string Text, string Callback)[] AskedTexts =
+    // each written text, the attribute that asks for it instead, and the callback that answers
+    private static readonly (string Text, string Asking, string Callback)[] AskedTexts =
     [
-        ("label", nameof(IRibbonCallbacks.GetLabel)),
-        ("screentip", nameof(IRibbonCallbacks.GetScreentip)),
-        ("title", nameof(IRibbonCallbacks.GetTitle)),
+        ("label", "getLabel", nameof(IRibbonCallbacks.GetLabel)),
+        ("screentip", "getScreentip", nameof(IRibbonCallbacks.GetScreentip)),
+        ("title", "getTitle", nameof(IRibbonCallbacks.GetTitle)),
     ];
 
     /// <summary>
@@ -57,11 +58,11 @@ public static class RibbonXml
         var copy = new XElement(ribbon);
         foreach (var element in copy.Descendants())
         {
-            foreach (var (text, callback) in AskedTexts)
+            foreach (var (text, asking, callback) in AskedTexts)
             {
                 if (element.Attribute(text) is not { } written) continue;
                 written.Remove();
-                element.SetAttributeValue(callback, callback);
+                element.SetAttributeValue(asking, callback);
             }
         }
         return copy.ToString(SaveOptions.DisableFormatting);

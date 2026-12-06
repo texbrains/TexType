@@ -15,6 +15,8 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QClipboard>
+#include <QMimeData>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -210,6 +212,26 @@ private slots:
         QVERIFY(message);
         QTest::keyClick(s.window.rows(), Qt::Key_S, Qt::ControlModifier);
         QCOMPARE(inserted.count(), 2);
+    }
+
+    void theMainWindowCopiesEveryRow()
+    {
+        // (the offscreen platform keeps its own clipboard)
+        EditorWindow shown({}, EditorWindow::Purpose::Copy);
+        shown.open(QStringLiteral("a+1"), 12);
+        shown.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&shown));
+        QSignalSpy inserted(&shown, &EditorWindow::inserted);
+        QTest::keyClick(shown.rows(), Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(inserted.count(), 0);
+        QCOMPARE(QGuiApplication::clipboard()->mimeData()->data(QStringLiteral("application/x-latex")), QByteArray("a+1"));
+        QCOMPARE(shown.message(), Texts::copied());
+        // no Insert or Cancel in the main window: Copy only
+        bool insert = false;
+        for (auto *b : shown.findChildren<QAbstractButton *>())
+            if (b->text() == Texts::insert() || b->text() == Texts::cancel()) insert = true;
+        QVERIFY(!insert);
+        picture(shown, "main-window");
     }
 
     void theLayoutIsKeptInTheSettingsFileAndReadBack()

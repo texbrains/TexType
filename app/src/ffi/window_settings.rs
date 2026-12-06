@@ -4,21 +4,18 @@ use super::c_string;
 use std::ffi::{c_char, CStr};
 use std::path::{Path, PathBuf};
 
-/// The settings file the app uses (the app's configuration folder, as the system names it).
-fn settings_path() -> PathBuf {
-    #[cfg(windows)]
-    let base = PathBuf::from(std::env::var_os("APPDATA").expect("Windows sets APPDATA"));
-    #[cfg(not(windows))]
-    let base = PathBuf::from(std::env::var_os("HOME").expect("the system sets HOME"))
-        .join("Library/Application Support");
-    base.join(protocol::product::IDENTIFIER)
-        .join("settings.json")
+/// Whether the windows show Chinese: the language setting, the system's when it follows the system (also when the
+/// settings file cannot be read: the windows still open, and the add-ins report the file).
+#[no_mangle]
+pub extern "C" fn tt_windows_chinese() -> bool {
+    let settings = crate::sessions::read_settings().unwrap_or_default();
+    crate::sessions::language(&settings) == settings::TextLanguage::Zh
 }
 
 /// The settings file the app uses (UTF-8; free with `tt_string_free`).
 #[no_mangle]
 pub extern "C" fn tt_settings_path() -> *mut c_char {
-    c_string(&settings_path().to_string_lossy()).into_raw()
+    c_string(&crate::sessions::settings_path().to_string_lossy()).into_raw()
 }
 
 /// A path from C.

@@ -761,6 +761,18 @@ pub unsafe extern "C" fn tt_rows_copy(rows: *mut TtRows, cut: bool) -> TtCopied 
     copied(r, c)
 }
 
+/// Every row copied, whatever is selected (the main window's Copy).
+///
+/// # Safety
+/// `rows` is live.
+#[no_mangle]
+pub unsafe extern "C" fn tt_rows_copy_all(rows: *mut TtRows) -> TtCopied {
+    // SAFETY: live (above)
+    let r = unsafe { live(rows) };
+    let c = r.rows.copy_all();
+    copied(r, c)
+}
+
 /// A paste of what the clipboard offers (UTF-8, null: not offered): rows, LaTeX, text.
 ///
 /// # Safety

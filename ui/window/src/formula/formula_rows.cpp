@@ -451,14 +451,30 @@ void FormulaRows::keyPressEvent(QKeyEvent *event)
 
 void FormulaRows::copy(bool cut)
 {
-    const TtCopied copied = tt_rows_copy(rows_.get(), cut);
+    toClipboard(tt_rows_copy(rows_.get(), cut));
+    if (cut) edited();
+}
+
+void FormulaRows::copyAll()
+{
+    if (rows_) toClipboard(tt_rows_copy_all(rows_.get()));
+}
+
+void FormulaRows::pasteText(const QString &text)
+{
+    const QByteArray utf8 = text.toUtf8();
+    tt_rows_paste(rows_.get(), nullptr, nullptr, utf8.constData());
+    edited();
+}
+
+void FormulaRows::toClipboard(const TtCopied &copied)
+{
     auto *mime = new QMimeData;
     mime->setText(QString::fromUtf8(copied.text));
     if (copied.latex) mime->setData(LatexType, QByteArray(copied.latex));
     if (copied.mathml) mime->setData(MathMlType, QByteArray(copied.mathml));
     if (copied.rows) mime->setData(RowsType, QByteArray(copied.rows));
     QGuiApplication::clipboard()->setMimeData(mime);
-    if (cut) edited();
 }
 
 void FormulaRows::paste()

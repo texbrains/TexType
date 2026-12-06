@@ -156,20 +156,16 @@ pub struct Editor {
 fn wrapper_kinds() -> &'static HashMap<String, String> {
     static KINDS: OnceLock<HashMap<String, String>> = OnceLock::new();
     KINDS.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../ui/kernel/data/kernel/source-wrapper-kinds.json"
-        ))
-        .expect("the wrapper kinds are JSON")
+        serde_json::from_str(include_str!("../data/source-wrapper-kinds.json"))
+            .expect("the wrapper kinds are JSON")
     })
 }
 
 fn wrapper_targets() -> &'static HashMap<String, String> {
     static TARGETS: OnceLock<HashMap<String, String>> = OnceLock::new();
     TARGETS.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../ui/kernel/data/kernel/source-wrapper-targets.json"
-        ))
-        .expect("the wrapper targets are JSON")
+        serde_json::from_str(include_str!("../data/source-wrapper-targets.json"))
+            .expect("the wrapper targets are JSON")
     })
 }
 

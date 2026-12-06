@@ -14,15 +14,10 @@ use protocol::{
     ErrorCode, Formula, FoundLatex, Host, LatexToEquations, NumberEquations, ResponseBody,
 };
 use settings::TextLanguage;
-use tauri::AppHandle;
 
 /// The answer to `convertEquations`.
-pub async fn convert_equations(
-    app: &AppHandle,
-    host: Host,
-    request: ConvertEquations,
-) -> ResponseBody {
-    let (fonts, language) = match read_settings(app) {
+pub async fn convert_equations(host: Host, request: ConvertEquations) -> ResponseBody {
+    let (fonts, language) = match read_settings() {
         Ok(settings) => (user_fonts(&settings), language(&settings)),
         Err(message) => {
             return ResponseBody::Error {
@@ -54,12 +49,8 @@ pub async fn convert_equations(
 }
 
 /// The answer to `latexToEquations`: the formulas in each paragraph, in the format the user inserts in.
-pub async fn latex_to_equations(
-    app: &AppHandle,
-    host: Host,
-    request: LatexToEquations,
-) -> ResponseBody {
-    let (format, fonts, language) = match read_settings(app) {
+pub async fn latex_to_equations(host: Host, request: LatexToEquations) -> ResponseBody {
+    let (format, fonts, language) = match read_settings() {
         Ok(settings) => (
             settings.insert_format,
             user_fonts(&settings),
@@ -222,7 +213,7 @@ fn failure_as_is(conversion: impl FnOnce() -> Result<Converted>) -> Converted {
 
 /// Runs a conversion off the async runtime (the engine lays out formulas and draws pictures).
 async fn blocking(work: impl FnOnce() -> ResponseBody + Send + 'static) -> ResponseBody {
-    tauri::async_runtime::spawn_blocking(work)
+    tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|error| ResponseBody::Error {
             code: ErrorCode::ConversionFailed,

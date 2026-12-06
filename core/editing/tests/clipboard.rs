@@ -1,5 +1,5 @@
 //! Copy and paste against today's editor: the copies and pastes recorded from the TypeScript editor page
-//! (testing/corpus/editing/clipboard.jsonl, written by tools/editing-record/clipboard.mjs) give the same clipboard
+//! (testing/corpus/editing/clipboard.jsonl, recorded from the TypeScript editor before its removal) give the same clipboard
 //! (text for other programs, LaTeX, rows) and the same rows after a paste. Only while the editor moves to Rust.
 
 mod common;

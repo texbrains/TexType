@@ -7,7 +7,8 @@
 // focus between the formula and the source, opening it when needed. While the source has the focus or an incomplete
 // draft the rows are shown only; a draft that does not even preview shows in their place.
 // Insert (Ctrl+S) answers with the rows' LaTeX and the size; closing with the title bar inserts a changed formula,
-// else cancels. A refused insert shows the app's reason at the window's foot.
+// else cancels; a refused insert shows the app's reason at the window's foot. The main window has Copy (Ctrl+S)
+// instead: every row on the clipboard.
 #pragma once
 
 #include "format_controls.h"
@@ -46,7 +47,11 @@ public:
         std::function<void(const QJsonValue &)> write;
     };
 
-    explicit EditorWindow(LayoutStore store, QWidget *parent = nullptr);
+    // What the window is for: an add-in's formula (Cancel and Insert), or the program's main window (Copy puts the
+    // formula on the clipboard; closing it only hides it).
+    enum class Purpose { Insert, Copy };
+
+    explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Insert, QWidget *parent = nullptr);
     ~EditorWindow() override;
 
     // A formula to edit (empty: a new one) at a size in points; Insert reads "Update" for a formula opened to edit.
@@ -56,6 +61,8 @@ public:
 
     formula::FormulaRows *rows() const { return rows_; }
     source::SourceDock *sourceDock() const { return dock_; }
+    // The message the window shows at its foot (empty: none).
+    QString message() const;
     bool sourceOpen() const { return sourceOpen_; }
     void setSourceOpen(bool open);
     layout::ModuleLayout *modules() const { return modules_; }
@@ -87,6 +94,7 @@ private:
     // the rows' own LaTeX (not a draft's preview)
     QString ownLatex();
 
+    Purpose purpose_;
     formula::FormulaRows *rows_;
     QStackedWidget *centre_;
     QLabel *draft_;

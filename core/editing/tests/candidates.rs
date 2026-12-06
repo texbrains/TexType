@@ -1,5 +1,5 @@
 //! The candidates for a typed command rank as today's editor ranks them (testing/corpus/editing/candidates.jsonl,
-//! written by tools/editing-record/candidates.mjs): for every prefix of every catalogue and table command, given the
+//! recorded from the TypeScript editor before its removal): for every prefix of every catalogue and table command, given the
 //! bare commands today's editor knows (the recording's first line), the list is today's, in its order.
 
 use editing::completion::{suggest, suggest_among, Personal};

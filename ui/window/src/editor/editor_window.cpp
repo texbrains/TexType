@@ -107,7 +107,7 @@ formula::RowsAlignment rowsAlignment(Alignment alignment)
 
 } // namespace
 
-EditorWindow::EditorWindow(LayoutStore store, QWidget *parent) : QWidget(parent)
+EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, QWidget *parent) : QWidget(parent), purpose_(purpose)
 {
     // the colours the colour buttons apply at first: red text, a yellow background
     const auto colours = palette::formulaColours();
@@ -181,10 +181,20 @@ EditorWindow::EditorWindow(LayoutStore store, QWidget *parent) : QWidget(parent)
                         refreshHistory();
                         return group;
                     }});
-    modules.append({ActionsSpec, Texts::cancelAndInsert(), [this](Qt::Orientation orientation) {
+    const QString actions = purpose_ == Purpose::Copy ? Texts::copy() : Texts::cancelAndInsert();
+    modules.append({ActionsSpec, actions, [this](Qt::Orientation orientation) {
                         auto *group = new QWidget;
                         const bool compact = orientation == Qt::Vertical;
                         QBoxLayout *box = line(orientation, group, compact ? 2 : 8);
+                        if (purpose_ == Purpose::Copy) {
+                            auto *copy = controls::Button::forPrimary(Texts::copy(), group);
+                            if (compact) copy->setCompact(controls::Icon::Check);
+                            copy->setToolTip(Texts::withShortcut(Texts::copy(), QStringLiteral("Ctrl+S")));
+                            copy->setFocusPolicy(Qt::NoFocus);
+                            connect(copy, &QAbstractButton::clicked, this, &EditorWindow::insert);
+                            box->addWidget(copy);
+                            return group;
+                        }
                         auto *cancel = controls::Button::forSecondary(Texts::cancel(), group);
                         const QString insertName = update_ ? Texts::update() : Texts::insert();
                         auto *insert = controls::Button::forPrimary(insertName, group);
@@ -260,6 +270,15 @@ void EditorWindow::open(const QString &latex, double fontSizePt)
 void EditorWindow::insert()
 {
     if (finishing_) return;
+    if (purpose_ == Purpose::Copy) {
+        // the rows' own formula, not a draft's preview
+        const bool previewing = rows_->previewing();
+        rows_->endPreview();
+        const bool empty = rows_->latex().isEmpty();
+        if (!empty) rows_->copyAll();
+        if (previewing) dock_->reapply();
+        return showMessage(empty ? Texts::enterAFormulaToCopy() : Texts::copied());
+    }
     const QString latex = ownLatex();
     if (latex.isEmpty()) return showMessage(Texts::enterAFormula());
     finishing_ = true;
@@ -281,11 +300,19 @@ void EditorWindow::cancel()
 
 void EditorWindow::closeEvent(QCloseEvent *event)
 {
-    // the title bar's close: a changed formula is inserted, anything else is cancelled
+    if (purpose_ == Purpose::Copy) return event->accept();
+    // the title bar's close: a changed formula is inserted, anything else is cancelled; the window stays until the
+    // formula ends (a refused insert keeps it open with the reason)
+    event->ignore();
     const QString latex = ownLatex();
     if (!latex.isEmpty() && QString::number(fontSizePt_) + QLatin1Char('\n') + latex != opened_) insert();
     else cancel();
-    event->accept();
+}
+
+QString EditorWindow::message() const
+{
+    if (!message_ || !message_->isVisible()) return {};
+    return message_->findChild<QLabel *>()->text();
 }
 
 void EditorWindow::showMessage(const QString &text)

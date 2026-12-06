@@ -1,5 +1,5 @@
-//! The input judgment equals the TypeScript editor's (tools/typeset-compare/judgment-record.mjs ->
-//! testing/corpus/editing/judgment.jsonl): every recorded formula with each option set, and the escape at the caret.
+//! The input judgment equals the TypeScript editor's (testing/corpus/editing/judgment.jsonl, recorded from it before its
+//! removal): every recorded formula with each option set, and the escape at the caret.
 
 use editing::judgment::{apply, escape_word_at_end, Options};
 use serde_json::Value;

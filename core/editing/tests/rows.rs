@@ -371,3 +371,17 @@ fn a_selection_is_one_box_per_slot() {
         1
     );
 }
+
+#[test]
+fn copy_all_takes_every_row_whatever_is_selected() {
+    let mut r = rows("a+1");
+    r.rows[0].editor.model.set_selection(0, 1);
+    assert_eq!(r.copy_all().latex.as_deref(), Some("a+1"));
+    r.key(Key::End, plain());
+    r.key(Key::Enter, plain());
+    type_text(&mut r, "b");
+    assert_eq!(latex(&r), ["a+1", "b"]);
+    let c = r.copy_all();
+    assert_eq!(c.latex.as_deref(), Some("a+1\nb"));
+    assert!(c.rows.is_some());
+}

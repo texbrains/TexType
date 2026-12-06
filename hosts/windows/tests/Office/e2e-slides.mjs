@@ -3,14 +3,12 @@
 //   node hosts/windows/tests/Office/e2e-slides.mjs powerpoint|wpp full
 // WPS Presentation (wpp): the deck is made in PowerPoint, then opened in WPS; Undo and Redo are not checked (WPS ignores
 // them through COM).
-import { spawn } from "node:child_process";
-import { openSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { Page } from "./editor-page.mjs";
 import { TYPES } from "./formulas.mjs";
 import { setLatex } from "./level2.mjs";
 import {
-  run, MODE, PORT, root, work, doc, sleep, log, ps, b64, menu, press, insertFormat, waitFor, page, setPage, popups, check,
+  run, MODE, root, work, doc, sleep, log, ps, b64, menu, press, insertFormat, waitFor, page, startApp, popups, check,
   same, openEditor, finish, INSERT, CANCEL, popupList, WPP,
 } from "./harness.mjs";
 
@@ -321,17 +319,7 @@ let app = null;
 let failed = null;
 try {
   log("work folder", work);
-  const exe = path.join(root, "target", "debug", "app.exe");
-  const out = openSync(path.join(work, "app.log"), "a");
-  app = spawn(exe, [], {
-    cwd: path.dirname(exe), stdio: ["ignore", out, out],
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-debugging-address=127.0.0.1` },
-  });
-  log("app pid", app.pid);
-  const target = await waitFor("editor page on the debug port", async () =>
-    (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page" && /editor\.html/.test(t.url)), 40000);
-  setPage(new Page(target));
-  await page.open();
+  app = await startApp();
   // a PowerPoint left from an earlier run would not load a new build of the add-in: quit (killed, PowerPoint asks
   // about its safe mode on the next start)
   log(await slidesIn(false, "quit").catch((error) => error.message));
@@ -357,7 +345,6 @@ try {
   log("FAILED", error.message);
   try { await popups(); } catch {}
 } finally {
-  if (page?.errors.length) log("page errors", JSON.stringify(page.errors.slice(0, 10)));
   if (failed) {
     try {
       const host = WPP ? "wps | ? { $_.MainWindowTitle -like 'test.pptx*' }" : "POWERPNT | ? { $_.MainWindowHandle -ne 0 }";
@@ -365,8 +352,7 @@ try {
       log(await ps("capture-window.ps1", ["-Handle", stdout.trim(), "-Out", path.join(work, "host.png")]));
     } catch (error) { log("host screenshot:", error.message); }
     try {
-      const shot = await page.send("Page.captureScreenshot", { format: "png" });
-      writeFileSync(path.join(work, "editor.png"), Buffer.from(shot.data, "base64"));
+      await page.picture(path.join(work, "editor.png"));
     } catch (error) { log("editor screenshot:", error.message); }
   }
   try {
@@ -375,7 +361,7 @@ try {
   } catch (error) { log("message boxes:", error.message); }
   if (failed && process.env.KEEP_OPEN) log("the host stays open (KEEP_OPEN)");
   else try { log(await slides("quit")); } catch (error) { log("quit:", error.message); }
-  try { page?.ws.close(); } catch {}
+  page?.close();
   if (app) { app.kill(); log("app stopped"); }
   log(failed ? "RESULT: FAILED" : "RESULT: PASSED");
   process.exitCode = failed ? 1 : 0;

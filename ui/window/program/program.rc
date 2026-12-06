@@ -1,0 +1,2 @@
+// The program file's icon (Windows).
+IDI_ICON1 ICON "../assets/app/icon.ico"

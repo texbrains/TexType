@@ -1,5 +1,5 @@
 //! Typing against today's editor: the sessions recorded from the TypeScript editor page (testing/corpus/editing/
-//! typing.jsonl, written by tools/editing-record/record.mjs) replay with the same LaTeX, selection, caret level and
+//! typing.jsonl, recorded from the TypeScript editor before its removal) replay with the same LaTeX, selection, caret level and
 //! input mode after every key. Only while the editor moves to Rust.
 
 mod common;
