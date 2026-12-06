@@ -11,10 +11,12 @@
 
 #include "formula_field.h"
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct TtRows;
@@ -23,6 +25,11 @@ struct TtRowFrame;
 namespace formula {
 
 class CandidatesBox;
+
+// How the rows place their formulas.
+enum class RowsAlignment { Left, Center, Right };
+// A style button on the selection.
+enum class SelectionStyle { Bold, Italic, Color, Background };
 
 class FormulaRows : public QWidget {
     Q_OBJECT
@@ -37,6 +44,21 @@ public:
     // The formulas' size: 54 px times the zoom.
     void setZoom(double zoom);
 
+    void setAlignment(RowsAlignment alignment);
+
+    // A catalogue template inserted at the selection (a symbol panel button); a matrix of that size and border (the
+    // right-click menu's picker). False when nothing changed.
+    bool insertTemplate(const QString &id);
+    bool insertMatrix(int rows, int columns, int border);
+    // A style on the selection (none: the colour removed); false when nothing changed.
+    bool styleSelection(SelectionStyle style, std::optional<QColor> colour);
+    // The style for what is typed next.
+    void setTypingStyle(bool bold, bool italic, std::optional<QColor> colour, std::optional<QColor> background);
+    bool hasSelection() const;
+    // Back one step (`redo`: forward one); whether there is one.
+    bool undo(bool redo);
+    bool canUndo(bool redo) const;
+
     QString error() const { return error_; }
     // The rows' LaTeX as one formula (several rows in aligned).
     QString latex() const;
@@ -47,6 +69,10 @@ public:
 signals:
     // An image pasted (its recognised LaTeX goes in where the caret was).
     void imagePasted(const QImage &image);
+    // The rows changed (an edit, a move): the window's controls follow.
+    void changed();
+    // A right-click at a point of the rows.
+    void menuRequested(QPoint at);
 
 protected:
     void paintEvent(QPaintEvent *event) override;

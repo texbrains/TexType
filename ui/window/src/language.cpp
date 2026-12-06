@@ -7,8 +7,18 @@
 
 namespace language {
 
+namespace {
+Shown installed = Shown::English;
+} // namespace
+
+Shown shown()
+{
+    return installed;
+}
+
 void install(QApplication &app, Shown shown)
 {
+    installed = shown;
     if (shown == Shown::English) return;
     // ours, and Qt's own texts (context menus of text boxes, standard buttons): Qt's catalogue qt_zh_CN, which
     // windeployqt makes of the modules' translations

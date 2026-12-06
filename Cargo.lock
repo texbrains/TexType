@@ -59,6 +59,7 @@ dependencies = [
  "mathcraft",
  "protocol",
  "serde",
+ "serde_json",
  "settings",
  "tauri",
  "tauri-build",

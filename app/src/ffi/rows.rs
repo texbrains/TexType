@@ -58,12 +58,14 @@ pub enum TtAlignment {
     Right,
 }
 
-/// A row: its top and height (the hairline under it not included), its formula's reference point and how far the
-/// formula's drawing (with every caret and marker) reaches from it.
+/// A row: its top and height (the hairline under it not included), where its hairline runs (between the insets), its
+/// formula's reference point and how far the formula's drawing (with every caret and marker) reaches from it.
 #[repr(C)]
 pub struct TtRowFrame {
     pub top: f64,
     pub height: f64,
+    pub rule_left: f64,
+    pub rule_right: f64,
     pub x: f64,
     pub baseline: f64,
     pub extent: TtExtent,
@@ -328,6 +330,8 @@ pub unsafe extern "C" fn tt_rows_frames(rows: *mut TtRows, frames: *mut TtRowFra
             *frames.add(i) = TtRowFrame {
                 top: f.top,
                 height: f.height,
+                rule_left: r.rows.metrics.inset_left,
+                rule_right: r.rows.metrics.width - r.rows.metrics.inset_right,
                 x: f.x,
                 baseline: f.baseline,
                 extent: TtExtent {
@@ -776,4 +780,69 @@ pub unsafe extern "C" fn tt_rows_paste(
         text: text.as_deref(),
     });
     r.sync();
+}
+
+/// A catalogue row inserted at the selection (a toolbar button, the matrix picker): one step; false when nothing
+/// changed.
+///
+/// # Safety
+/// `rows` is live.
+pub(super) unsafe fn insert_row(rows: *mut TtRows, row: &typeset::commands::CatalogueRow) -> bool {
+    // SAFETY: live (above)
+    let r = unsafe { live(rows) };
+    let inserted = r.rows.edit(|e| e.insert_command(row));
+    r.sync();
+    inserted
+}
+
+/// The style for what is typed next (the formatting buttons): bold, italic, and the text and background colours
+/// (UTF-8 #rrggbb, null: none). It goes with the caret from row to row.
+///
+/// # Safety
+/// `rows` is live; the colours are null or NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn tt_rows_set_typing_style(
+    rows: *mut TtRows,
+    bold: bool,
+    italic: bool,
+    color: *const c_char,
+    background: *const c_char,
+) {
+    // SAFETY: live; null or NUL-terminated (above)
+    let (r, color, background) = unsafe { (live(rows), text_of(color), text_of(background)) };
+    let style = editing::styling::TypingStyle {
+        bold,
+        italic: italic.then_some(true),
+        color,
+        background_color: background,
+    };
+    let any = style != editing::styling::TypingStyle::default();
+    r.rows.set_typing_style(any.then_some(style));
+}
+
+/// Whether there is a step to undo (`redo`: to redo).
+///
+/// # Safety
+/// `rows` is live.
+#[no_mangle]
+pub unsafe extern "C" fn tt_rows_can_undo(rows: *mut TtRows, redo: bool) -> bool {
+    // SAFETY: live (above)
+    let r = unsafe { live(rows) };
+    if redo {
+        r.rows.can_redo()
+    } else {
+        r.rows.can_undo()
+    }
+}
+
+/// Whether something is selected (the style buttons then apply to it; else they set what is typed next).
+///
+/// # Safety
+/// `rows` is live.
+#[no_mangle]
+pub unsafe extern "C" fn tt_rows_has_selection(rows: *mut TtRows) -> bool {
+    // SAFETY: live (above)
+    let r = unsafe { live(rows) };
+    let m = &r.rows.active_editor().model;
+    r.rows.across().is_some() || !(m.selection_is_collapsed() || m.selection_is_placeholder())
 }

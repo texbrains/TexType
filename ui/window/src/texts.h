@@ -69,6 +69,10 @@ public:
     static QString coloursOf(const QString &name);
     // A size in points: "12 pt".
     static QString points(double pt);
+    // A Chinese size name with its points: "小四 (12 pt)".
+    static QString sizeAndPoints(const QString &name, double pt);
+    // The Chinese size names Word lists (0 初号 to 15 八号), the same in every language.
+    static QString chineseSize(int index);
     // A matrix's size: "2 × 3".
     static QString matrixSize(int rows, int columns);
     // in a candidate's cell, for a command that draws nothing by itself

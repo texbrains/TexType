@@ -19,6 +19,15 @@ qt_add_library(window STATIC
     src/formula/formula_field.h src/formula/formula_field.cpp
     src/formula/formula_rows.h src/formula/formula_rows.cpp
     src/formula/candidates_box.h src/formula/candidates_box.cpp
+    src/layout/layout_rules.h src/layout/layout_rules.cpp
+    src/layout/module_layout.h src/layout/module_layout.cpp
+    src/formula/picture.h src/formula/picture.cpp
+    src/editor/popup.h src/editor/popup.cpp
+    src/editor/format_controls.h src/editor/format_controls.cpp
+    src/editor/size_control.h src/editor/size_control.cpp
+    src/editor/symbol_panel.h src/editor/symbol_panel.cpp
+    src/editor/matrix_menu.h src/editor/matrix_menu.cpp
+    src/editor/editor_window.h src/editor/editor_window.cpp
 )
 target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg app_ffi)
 
@@ -46,5 +55,19 @@ qt_add_executable(tst_editor tests/tst_editor.cpp)
 target_link_libraries(tst_editor PRIVATE window Qt6::Test)
 add_test(NAME editor COMMAND tst_editor)
 set_tests_properties(editor PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_layout tests/tst_layout.cpp)
+target_link_libraries(tst_layout PRIVATE window Qt6::Test)
+add_test(NAME layout COMMAND tst_layout)
+set_tests_properties(layout PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_window tests/tst_window.cpp)
+target_link_libraries(tst_window PRIVATE window Qt6::Test)
+add_test(NAME window COMMAND tst_window)
+set_tests_properties(window PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

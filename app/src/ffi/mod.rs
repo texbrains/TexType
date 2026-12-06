@@ -371,4 +371,8 @@ pub unsafe extern "C" fn tt_string_free(text: *mut c_char) {
 }
 
 mod rows;
+mod toolbar;
+mod window_settings;
 pub use rows::*;
+pub use toolbar::*;
+pub use window_settings::*;

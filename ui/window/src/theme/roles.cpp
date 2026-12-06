@@ -30,6 +30,7 @@ Roles rolesOf(const palette::Palette &palette)
         .primary = palette.ink,
         .onPrimary = palette.paper,
         .boxFrame = palette.ink,
+        .zone = ink(0.08),
         .caret = palette.ink,
         .selection = ink(0.14),
         .marker = ink(0.10),
