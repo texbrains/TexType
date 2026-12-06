@@ -98,14 +98,21 @@ internal sealed class ExistingEquation : IEquationEdit
     /// <summary>
     /// A package holding the equation alone. Word exports an equation inside a hyperlink as plain text unless its whole
     /// paragraph is exported (Word 16, measured: a range one character wider does not always do), so there the
-    /// equation is taken out of its paragraph's export.
+    /// equation is taken out of its paragraph's export. Word now and then exports an equation's range as an empty
+    /// paragraph (Word 16: one of sixty display equations numbered in a document that had seen long conversions); that
+    /// equation, too, is taken out of its paragraph's export.
     /// </summary>
     public static string Export(Range equation)
     {
         var links = equation.Hyperlinks;
         try
         {
-            if (links.Count == 0) return equation.WordOpenXML;
+            if (links.Count == 0)
+            {
+                var export = equation.WordOpenXML;
+                if (EquationXml.MainBody(EquationXml.ParsePackage(export)).Descendants(EquationXml.M + "oMath").Any())
+                    return export;
+            }
         }
         finally
         {
