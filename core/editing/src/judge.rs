@@ -113,6 +113,20 @@ impl Editor {
         restore_caret(&mut self.model, &caret);
     }
 
+    /// The judgment over LaTeX that came from outside the keys (a paste: normalizeCompletedUprightDisplay): upright
+    /// letters and units, no quick escapes; the caret kept.
+    pub(crate) fn judge_pasted(&mut self) {
+        let before = self.model.latex();
+        let options = Options {
+            upright: self.judgment.upright,
+            ..Options::default()
+        };
+        let after = judgment::apply(&before, options);
+        if after != before {
+            self.set_judged_value(&after);
+        }
+    }
+
     /// The automatic judgment over the whole formula (kernelJudgeInput); `finishing`: the word at the caret is
     /// finished too. Returns whether the formula changed.
     pub(crate) fn judge_input(&mut self, finishing: bool) -> bool {

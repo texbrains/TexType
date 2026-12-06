@@ -126,7 +126,11 @@ fn copies_and_pastes_give_what_today_s_editor_gave() {
                     text: Some(pasted),
                     ..Pasted::default()
                 });
-                let (got, want) = (rows_of(&r), want_rows(&w["state"]));
+                // the rows as the formulas they read as
+                let read = |rows: Vec<String>| -> Vec<String> {
+                    rows.iter().map(|l| formula(l)).collect()
+                };
+                let (got, want) = (read(rows_of(&r)), read(want_rows(&w["state"])));
                 if got != want {
                     differing.push((
                         id.clone(),

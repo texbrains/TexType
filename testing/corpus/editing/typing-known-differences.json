@@ -1,14 +1,20 @@
 {
-  "what": "Recorded typing sessions (target/editing-record/typing.jsonl) where the Rust engine reads the formula as TeX does and today's editor page does not, so the session is not compared (core/editing/tests/typing.rs). The test fails if a listed session no longer differs.",
+  "what": "Recorded typing sessions (target/editing-record/typing.jsonl) where the Rust core does differently from today's editor page, with the reason, so the session is not compared (core/editing/tests/typing.rs). The test fails if a listed session no longer differs.",
   "sessions": {
-    "random 1": "a typed no-break space is TeX's ~ (decision of e3ed741); the editor page drops it",
-    "random 167": "a typed no-break space is TeX's ~ (decision of e3ed741); the editor page drops it",
-    "random 208": "a typed no-break space is TeX's ~ (decision of e3ed741); the editor page drops it",
-    "random 232": "a typed no-break space is TeX's ~ (decision of e3ed741); the editor page drops it",
-    "random 68": "a typed superscript digit (²) is a superscript; the editor page reads a literal ^ and a group",
-    "random 70": "{\\bf x} is LaTeX's font switch to the end of the group; the editor page reads a one-argument macro",
-    "random 153": "{\\bf x} is LaTeX's font switch to the end of the group; the editor page reads a one-argument macro",
-    "random 88": "the editor page opens \\text{\\bfseries a\\mdseries b...} as \\bfseries a\\textmd{...}, a text command in math that TeX refuses",
-    "random 94": "\\renewcommand\\arraystretch{2} is read as a definition the engine refuses; the editor page drops it"
+    "random 0": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 6": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 42": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 45": "the letters of an opened formula (dx, ee) are judged at the first edit; today's page judges them one key later",
+    "random 100": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 101": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 104": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 158": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 173": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 198": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 203": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 210": "the letters of an opened formula (dx, ee) are judged at the first edit; today's page judges them one key later",
+    "random 221": "the letters of an opened formula (dx, ee) are judged at the first edit; today's page judges them one key later",
+    "random 241": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
+    "random 296": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ"
   }
 }

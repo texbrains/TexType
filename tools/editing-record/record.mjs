@@ -4,13 +4,13 @@
 // caret's level and the input mode are stored. Node built-in modules only.
 //   node tools/editing-record/record.mjs --browser <chrome or msedge>  ->  testing/corpus/editing/typing.jsonl
 // Only for the move of the editor to Rust; removed with the TypeScript editor.
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sessions } from "./sessions.mjs";
-import { close, evaluate, openFormula, press, root, settle, STATE } from "./page.mjs";
+import { close, evaluate, formulas, openFormula, press, root, settle, STATE } from "./page.mjs";
 
 const out = [];
-for (const session of sessions(JSON.parse(readFileSync(join(root, "testing/corpus/tex-layout/svg-extra-cm.jsonl"), "utf8").replace(/\n(?=.)/g, ",\n").replace(/^/, "[").replace(/,?\s*$/, "]")).map((r) => r.source).filter(Boolean))) {
+for (const session of sessions(formulas())) {
   await openFormula(session.latex);
   await settle();
   // the caret where the session starts: the formula's end (as opened), or its start

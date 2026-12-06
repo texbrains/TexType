@@ -3,11 +3,27 @@
 // (test tooling only). Node built-in modules only. Only for the move of the editor to Rust.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
+
+/**
+ * The formulas the sessions are made of: every formula of the TeX-typeset cases (testing/corpus/tex-layout/cases),
+ * which TeX set without an error; not the engine's own stress list of odd input.
+ */
+export function formulas() {
+  const dir = join(root, "testing/corpus/tex-layout/cases");
+  const out = [];
+  for (const group of readdirSync(dir).sort())
+    for (const file of readdirSync(join(dir, group)).sort()) {
+      if (!file.endsWith("-display.json")) continue;
+      const c = JSON.parse(readFileSync(join(dir, group, file), "utf8"));
+      if (c.errors.length === 0 && c.source.trim()) out.push(c.source);
+    }
+  return [...new Set(out)];
+}
 const browser = process.argv[process.argv.indexOf("--browser") + 1];
 if (!browser || !existsSync(browser)) throw new Error("--browser <path to Chrome or Edge> is needed");
 const dist = join(root, "ui/app-ui/dist");

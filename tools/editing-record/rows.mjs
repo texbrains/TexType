@@ -4,9 +4,9 @@
 // selection, the active row, its caret level and input mode are stored. Node built-in modules only.
 //   node tools/editing-record/rows.mjs --browser <chrome or msedge>  ->  testing/corpus/editing/rows.jsonl
 // Only for the move of the editor to Rust; removed with the TypeScript editor.
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { close, evaluate, openFormula, press, root, ROWS } from "./page.mjs";
+import { close, evaluate, formulas, openFormula, press, root, ROWS } from "./page.mjs";
 
 /** A small seeded generator (mulberry32), so the random sessions are the same every run. */
 function generator(seed) {
@@ -61,20 +61,16 @@ const ALPHABET = [..."abx12+=(^_/", "\\", " ", "Enter", "Enter", "Backspace", "B
 function sessions(corpus) {
   const out = SCRIPTED.map(([name, latex, keys]) => ({ name, latex, keys }));
   const random = generator(20261206);
-  const formulas = [...new Set(corpus)].filter((s) => s.length < 40);
+  const pool = [...new Set(corpus)].filter((s) => s.length < 40);
   for (let i = 0; i < 150; i++) {
-    const latex = formulas[Math.floor(random() * formulas.length)];
+    const latex = pool[Math.floor(random() * pool.length)];
     const keys = Array.from({ length: 12 }, () => ALPHABET[Math.floor(random() * ALPHABET.length)]);
     out.push({ name: `random ${i}`, latex, keys });
   }
   return out;
 }
 
-const corpus = readFileSync(join(root, "testing/corpus/tex-layout/svg-extra-cm.jsonl"), "utf8")
-  .split("\n")
-  .filter(Boolean)
-  .map((line) => JSON.parse(line).source)
-  .filter(Boolean);
+const corpus = formulas();
 const out = [];
 for (const session of sessions(corpus)) {
   await openFormula(session.latex);
