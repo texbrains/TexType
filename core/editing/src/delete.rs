@@ -23,6 +23,16 @@ pub struct StructuralSlot {
     pub after: Option<AtomId>,
 }
 
+/// The slot an atom stands in, after its left neighbour (kernelFreshStructuralSlot).
+pub(crate) fn fresh_slot(tree: &Tree, atom: AtomId) -> Option<StructuralSlot> {
+    let a = tree.atom(atom);
+    Some(StructuralSlot {
+        parent: a.parent?,
+        branch: a.parent_branch?,
+        after: left_sibling(tree, atom),
+    })
+}
+
 fn named(tree: &Tree, atom: AtomId, b: BranchName) -> Option<Vec<AtomId>> {
     tree.branch(atom, b).cloned()
 }

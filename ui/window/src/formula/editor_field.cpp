@@ -1,6 +1,7 @@
 #include "editor_field.h"
 
 #include "../theme/roles.h"
+#include "candidates_box.h"
 #include "paint.h"
 
 #include <QApplication>
@@ -115,7 +116,45 @@ void EditorField::edited()
 {
     updateGeometry();
     caretMoved();
+    updateCandidates();
     QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+}
+
+void EditorField::updateCandidates()
+{
+    size_t count = 0;
+    const TtCandidate *list = editor_ ? tt_editor_candidates(editor_.get(), &count) : nullptr;
+    if (count == 0 || !hasFocus()) {
+        if (candidates_) candidates_->hide();
+        return;
+    }
+    if (!candidates_) {
+        candidates_ = new CandidatesBox(window());
+        connect(candidates_, &CandidatesBox::picked, this, [this](int index) {
+            tt_editor_pick_candidate(editor_.get(), size_t(index));
+            edited();
+        });
+    }
+    QList<CandidatesBox::Cell> cells;
+    for (size_t i = 0; i < count; ++i)
+        cells.append({QString::fromUtf8(list[i].command), QString::fromUtf8(list[i].preview), int(list[i].number),
+                      list[i].current});
+    candidates_->setCells(cells, letter_);
+    // centred on the caret, a small gap off its line: below it, or above where there is more room
+    const QWidget *host = candidates_->parentWidget();
+    const QRectF caret = caretRect();
+    const QPoint top = mapTo(host, caret.topLeft().toPoint());
+    const QPoint bottom = mapTo(host, caret.bottomLeft().toPoint());
+    constexpr int Gap = 6;
+    constexpr int Margin = 8;
+    const QSize size = candidates_->size();
+    const int x = qBound(Margin, top.x() - size.width() / 2, qMax(Margin, host->width() - Margin - size.width()));
+    const int below = host->height() - Margin - (bottom.y() + Gap);
+    const int above = top.y() - Gap - Margin;
+    const int y = below >= size.height() || below >= above ? bottom.y() + Gap : top.y() - Gap - size.height();
+    candidates_->move(x, qMax(Margin, y));
+    candidates_->raise();
+    candidates_->show();
 }
 
 QRectF EditorField::caretRect() const
@@ -277,6 +316,7 @@ void EditorField::focusOutEvent(QFocusEvent *event)
 {
     QWidget::focusOutEvent(event);
     preedit_.clear();
+    if (candidates_) candidates_->hide();
     blink_.stop();
     update();
 }

@@ -1,6 +1,7 @@
 //! LaTeX's text accents (plain.tex's `\'`, `\^`, `\"` ...) and LaTeX 2.09's font switches, part of the latex
 //! package.
 
+use super::catalogue::{matrix, structure};
 use super::kinds::{style, AccentFallback, Structure, Structure::TextAccent};
 use super::{structure, Command, Mode::Both, Package};
 
@@ -62,12 +63,24 @@ const TT: &[(&str, &str)] = &[
 ];
 
 pub const COMMANDS: &[Command] = &[
-    f(&["bf"], "m:rest*", style(None, BF)).mode(Both),
-    f(&["it"], "m:rest*", style(None, IT)).mode(Both),
-    f(&["rm"], "m:rest*", style(None, RM)).mode(Both),
-    f(&["sf"], "m:rest*", style(None, SF)).mode(Both),
-    f(&["tt"], "m:rest*", style(None, TT)).mode(Both),
-    f(&["cal"], "m:rest*", style(None, super::latex::CAL)).mode(Both),
+    f(&["bf"], "m:rest*", style(None, BF))
+        .mode(Both)
+        .editor(matrix::LEGACY_BF),
+    f(&["it"], "m:rest*", style(None, IT))
+        .mode(Both)
+        .editor(matrix::LEGACY_IT),
+    f(&["rm"], "m:rest*", style(None, RM))
+        .mode(Both)
+        .editor(matrix::LEGACY_RM),
+    f(&["sf"], "m:rest*", style(None, SF))
+        .mode(Both)
+        .editor(matrix::LEGACY_SF),
+    f(&["tt"], "m:rest*", style(None, TT))
+        .mode(Both)
+        .editor(matrix::LEGACY_TT),
+    f(&["cal"], "m:rest*", style(None, super::latex::CAL))
+        .mode(Both)
+        .editor(matrix::LEGACY_CAL),
     // the text accents of plain.tex
     f(
         &["^"],
@@ -173,5 +186,6 @@ pub const COMMANDS: &[Command] = &[
         "m:string",
         accent(&["c", "C"], &["\u{e7}", "\u{c7}"], AccentFallback::Text("")),
     )
-    .mode(Both),
+    .mode(Both)
+    .editor(structure::CEDILLA_ACCENT),
 ];

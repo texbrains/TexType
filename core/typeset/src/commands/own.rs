@@ -1,5 +1,6 @@
 //! TexType's own commands, and MathLive's that TexType keeps.
 
+use super::catalogue::physics;
 use super::kinds::{
     Fraction::Partial,
     Structure::{self, *},
@@ -42,8 +43,12 @@ pub const COMMANDS: &[Command] = &[
     f(&["vtxcearrow"], "m:string m:math m:math", ChemArrow),
     f(&["vtxcellap"], "m:math", ChemLap),
     f(&["vtxceminispace"], "", ChemSpace),
-    d(&["varE"], "", "\\mathcal{E}").inline(),
-    d(&["ordersymbol"], "", "\\mathcal{O}").inline(),
+    d(&["varE"], "", "\\mathcal{E}")
+        .inline()
+        .editor(physics::PHYSICS_VARE),
+    d(&["ordersymbol"], "", "\\mathcal{O}")
+        .inline()
+        .editor(physics::PHYSICS_ORDERSYMBOL),
     d(&["divisionsymbol"], "", "\\div").inline(),
     d(&["rd"], "", "\\mathrm{d}").expand().capture(),
     d(&["rD"], "", "\\mathrm{D}").expand().capture(),

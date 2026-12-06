@@ -54,4 +54,14 @@ QFont uiFont(QFont::Weight weight, qreal pixelSize)
     return font;
 }
 
+QFont codeFont(QFont::Weight weight, qreal pixelSize)
+{
+    QFont font;
+    font.setFamilies(palette::codeFonts());
+    font.setStyleHint(QFont::Monospace);
+    font.setWeight(weight);
+    font.setPixelSize(qRound(pixelSize));
+    return font;
+}
+
 } // namespace theme

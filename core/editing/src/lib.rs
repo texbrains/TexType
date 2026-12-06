@@ -21,6 +21,7 @@
 //! - `restore`: the caret carried through a rewrite.
 
 pub mod arrays;
+pub mod command_insert;
 pub mod completion;
 pub mod content;
 mod delete;

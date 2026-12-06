@@ -74,11 +74,41 @@ impl Editor {
 
     /// Switch to typing a command (switchMode('latex', '', suffix)): a LaTeX group at the caret holding `suffix`, or
     /// the selection's LaTeX.
-    pub(crate) fn switch_to_latex(&mut self, suffix: &str) {
-        let m = &mut self.model;
-        if !m.selection_is_collapsed() && !m.selection_is_placeholder() {
-            m.collapse_selection(true);
+    /// The slot a command typed now fills: the placeholder selected or at the caret, else the caret's live slot.
+    fn command_slot(&self) -> Option<crate::delete::StructuralSlot> {
+        let m = &self.model;
+        if m.selection_is_placeholder() {
+            let selected = m.at(m.range().1).expect("the placeholder");
+            return m
+                .tree
+                .is(selected, AtomType::Placeholder)
+                .then(|| crate::delete::fresh_slot(&m.tree, selected))
+                .flatten();
         }
+        if !m.selection_is_collapsed() {
+            return None;
+        }
+        let at = m.at(m.position()).expect("an atom");
+        let placeholder = if is_placeholder(&m.tree, at) {
+            Some(at)
+        } else {
+            right_sibling(&m.tree, at).filter(|&r| is_placeholder(&m.tree, r))
+        };
+        match placeholder {
+            Some(p) => crate::delete::fresh_slot(&m.tree, p),
+            None => self.live_slot(Some(at)),
+        }
+    }
+
+    pub(crate) fn switch_to_latex(&mut self, suffix: &str) {
+        if !self.model.selection_is_collapsed() && !self.model.selection_is_placeholder() {
+            self.model.collapse_selection(true);
+        }
+        // the command will fill the slot of the placeholder it replaces (or the caret's live slot)
+        if let Some(slot) = self.command_slot() {
+            self.pending_command_slot = Some(slot);
+        }
+        let m = &mut self.model;
         if m.selection_is_collapsed() {
             let at = m.at(m.position()).expect("an atom");
             let placeholder = if is_placeholder(&m.tree, at) {
@@ -267,7 +297,8 @@ impl Editor {
                 next = right_sibling(&m.tree, n);
             }
         }
-        let suggestions = crate::completion::suggest(&command);
+        let suggestions =
+            crate::completion::suggest(&command, self.candidate_count, &self.personal, now_ms());
         if suggestions.is_empty() {
             self.completion = None;
             return;
@@ -295,12 +326,16 @@ impl Editor {
             .filter(|(g, _)| *g == group)
             .and_then(|(_, s)| s.get(self.suggestion_index).cloned());
         let semantic = how == Completion::AcceptAll && selected.is_some();
-        let wrapper_slot = self.pending_command_slot.take();
+        let wrapper_slot = self.pending_command_slot;
         let typed: String = self
             .latex_group_body(true)
             .iter()
             .map(|&a| self.model.tree.atom(a).value.clone().unwrap_or_default())
             .collect();
+        // an accepted candidate is a use of it
+        if let Some(c) = selected.as_ref().filter(|_| semantic) {
+            self.personal.record(&c.id, now_ms());
+        }
         let latex = if semantic {
             selected.as_ref().expect("checked").latex.clone()
         } else {
@@ -316,6 +351,7 @@ impl Editor {
         m.set_selection(o, o);
         m.mode = Mode::Math;
         if how == Completion::Reject {
+            self.pending_command_slot = None;
             self.relayout();
             return true;
         }
@@ -340,5 +376,30 @@ impl Editor {
         );
         self.model.mode = Mode::Math;
         true
+    }
+
+    /// The candidates showing (they show while a command is typed and has some): the list, the current one, and the
+    /// first of the page of nine the number keys pick from.
+    pub fn candidates(&self) -> Option<(&[crate::completion::Candidate], usize, usize)> {
+        let (_, list) = self
+            .completion
+            .as_ref()
+            .filter(|(_, l)| !l.is_empty() && self.model.mode == Mode::Latex)?;
+        let current = self.suggestion_index;
+        Some((list, current, current - current % 9))
+    }
+
+    /// A click on a candidate: it is accepted.
+    pub fn pick_candidate(&mut self, index: usize) {
+        if self
+            .candidates()
+            .is_some_and(|(list, ..)| index < list.len())
+        {
+            self.suggestion_index = index;
+            let before = self.snapshot();
+            self.complete(Completion::AcceptAll);
+            self.record(before, crate::history::EditKind::Replace);
+            self.relayout();
+        }
     }
 }

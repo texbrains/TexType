@@ -7,10 +7,11 @@ import { provideCatalogue, type KernelCompletionRecord } from "@app/kernel/kerne
 import records from "@resources/symbols/command-catalogue.json";
 import frequency from "@resources/symbols/command-frequency.json";
 import previews from "@resources/symbols/completion-previews.json";
+import toolbarTabs from "@resources/symbols/toolbar-tabs.json";
 import "./tauri";
 
 // JSON reads every category as a string; the catalogue's are the toolbar's tabs
-provideCatalogue({ records: records as KernelCompletionRecord[], frequency, previews });
+provideCatalogue({ records: records as KernelCompletionRecord[], frequency, previews, toolbarTabs });
 
 const tauri = window.__TAURI__;
 const bridge: EditorBridge = {

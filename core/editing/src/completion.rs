@@ -1,48 +1,15 @@
 //! The candidates for a command being typed (ui/kernel/src/kernel/latex-commands/completion.ts): the editor's command
-//! catalogue (resources/symbols, with its templates) and the command table's commands, ranked by fuzzy match tier
+//! catalogue (the command table's rows, with their templates) and the table's commands, ranked by fuzzy match tier
 //! (Overleaf's ranking: CodeMirror's fuzzy score), then the command's corpus frequency.
 
-use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use typeset::commands::CatalogueRow;
 
-/// One catalogue row: a candidate and a toolbar template.
-#[derive(Debug, Clone)]
-pub struct Record {
-    pub exact: bool,
-    pub id: String,
-    pub command: String,
-    /// what is inserted: a template with \placeholder{} slots
-    pub latex: String,
-    pub words: Vec<String>,
-    pub priority: f64,
-}
-
-fn catalogue() -> &'static [Record] {
-    static RECORDS: OnceLock<Vec<Record>> = OnceLock::new();
-    RECORDS.get_or_init(|| {
-        let rows: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../resources/symbols/command-catalogue.json"
-        ))
-        .expect("the catalogue is JSON");
-        rows.iter()
-            .map(|r| Record {
-                exact: r["exact"].as_bool().unwrap_or(false),
-                id: r["id"].as_str().unwrap_or("").to_string(),
-                command: r["command"].as_str().unwrap_or("").to_string(),
-                latex: r["latex"].as_str().unwrap_or("").to_string(),
-                words: r["words"]
-                    .as_array()
-                    .map(|w| {
-                        w.iter()
-                            .filter_map(|x| x.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                priority: r["priority"].as_f64().unwrap_or(0.0),
-            })
-            .collect()
-    })
+/// The catalogue rows (the command table's).
+fn catalogue() -> &'static [CatalogueRow] {
+    static ROWS: OnceLock<Vec<CatalogueRow>> = OnceLock::new();
+    ROWS.get_or_init(typeset::commands::catalogue)
 }
 
 fn frequency(command: &str) -> f64 {
@@ -59,15 +26,32 @@ fn frequency(command: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
+/// The sample formula a bare command's cell draws, where it is not the command itself (completion-previews.json).
+fn native_preview(command: &str) -> String {
+    static PREVIEWS: OnceLock<HashMap<String, String>> = OnceLock::new();
+    PREVIEWS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../resources/symbols/completion-previews.json"
+            ))
+            .expect("the previews are JSON")
+        })
+        .get(command)
+        .cloned()
+        .unwrap_or_else(|| command.to_string())
+}
+
 /// The command table's math commands, with their backslash (the parser's commands, symbols and macros).
 fn native_commands() -> &'static [String] {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut names: Vec<String> = Vec::new();
-        // the commands a formula draws: not text-mode commands, and not the characters typed as themselves (a, +)
+        // the commands a formula draws: not text-mode commands, not the characters typed as themselves (a, +), not
+        // environments (written with \begin, which the catalogue's templates offer)
         let commands = typeset::commands::all().filter(|c| {
+            use typeset::commands::What;
             c.mode != typeset::commands::Mode::Text
-                && !matches!(c.what, typeset::commands::What::Character(_))
+                && !matches!(c.what, What::Character(_) | What::Environment(_))
         });
         for c in commands {
             for name in c.names {
@@ -240,12 +224,72 @@ pub fn fuzzy_score(word: &str, pattern: &str) -> Option<f64> {
     Some(if any[0] > 0 { NOT_START } else { 0.0 } + CASE_FOLD + GAP - n)
 }
 
-/// A candidate: the command it stands for (a catalogue row's, or the command itself) and the LaTeX it inserts.
+/// The order of JavaScript's localeCompare for commands: letters compared without case first, then a lowercase letter
+/// before its capital.
+fn locale_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let fold = |s: &str| s.to_lowercase();
+    fold(a).cmp(&fold(b)).then_with(|| {
+        let case = |s: &str| s.chars().map(|c| c.is_uppercase()).collect::<Vec<bool>>();
+        case(a).cmp(&case(b))
+    })
+}
+
+/// A candidate: the command it stands for (a catalogue row's, or the command itself), the LaTeX it inserts, and the id
+/// its uses are counted under (the row's, or `mathlive-native:` and the command, as today).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
+    pub id: String,
     pub command: String,
     pub latex: String,
+    /// what the candidate's cell draws (empty: the command draws nothing by itself)
+    pub preview: String,
     score: f64,
+}
+
+/// A command's uses: when (ms since 1970, the last 12) and whether the user pinned it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Usage {
+    pub recent_uses: Vec<u64>,
+    pub pinned: bool,
+}
+
+/// The user's history the candidates follow: the setting, and the uses by candidate id.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Personal {
+    pub enabled: bool,
+    pub usage: HashMap<String, Usage>,
+}
+
+impl Default for Personal {
+    fn default() -> Self {
+        Personal {
+            enabled: true,
+            usage: HashMap::new(),
+        }
+    }
+}
+
+impl Personal {
+    /// A use of a candidate now (recordCommand): the last 12 are kept.
+    pub fn record(&mut self, id: &str, now: u64) {
+        let usage = self.usage.entry(id.to_string()).or_default();
+        usage.recent_uses.push(now);
+        let extra = usage.recent_uses.len().saturating_sub(12);
+        usage.recent_uses.drain(..extra);
+    }
+
+    /// The boost of a candidate (kernelPersonalBoost): its uses halving every 30 days, at most 2; 50 when pinned.
+    fn boost(&self, id: &str, now: u64) -> f64 {
+        let Some(usage) = self.usage.get(id).filter(|_| self.enabled) else {
+            return 0.0;
+        };
+        let decayed: f64 = usage
+            .recent_uses
+            .iter()
+            .map(|&t| 0.5f64.powf(now.saturating_sub(t) as f64 / 2_592_000_000.0))
+            .sum();
+        (1.0 + decayed).log2().min(2.0) + if usage.pinned { 50.0 } else { 0.0 }
+    }
 }
 
 /// What completing a command inserts where it differs from the catalogue's template: cases start with one row.
@@ -254,8 +298,20 @@ fn completion_template(command: &str) -> Option<&'static str> {
         .then_some("\\begin{cases}\\placeholder{} & \\placeholder{}\\end{cases}")
 }
 
-/// The candidates for a typed command (`s` with its backslash), best first.
-pub fn suggest(s: &str) -> Vec<Candidate> {
+/// The candidates for a typed command (`s` with its backslash), best first: `count` of them (the setting, 6 to 24).
+/// `personal` raises what the user chose before (`now`: ms since 1970).
+pub fn suggest(s: &str, count: usize, personal: &Personal, now: u64) -> Vec<Candidate> {
+    suggest_among(s, count, native_commands(), personal, now)
+}
+
+/// The candidates with these commands as the bare ones besides the catalogue (`suggest` passes the table's).
+pub fn suggest_among(
+    s: &str,
+    count: usize,
+    natives: &[String],
+    personal: &Personal,
+    now: u64,
+) -> Vec<Candidate> {
     if !s.starts_with('\\') || s.len() < 2 {
         return Vec::new();
     }
@@ -276,38 +332,44 @@ pub fn suggest(s: &str) -> Vec<Candidate> {
     };
     let parameterized: Vec<&str> = catalogue()
         .iter()
-        .filter(|r| r.exact && r.latex.contains("\\placeholder{}"))
+        .filter(|r| r.exact && r.template.contains("\\placeholder{}"))
         .map(|r| r.command.as_str())
         .collect();
     const BARE_OPERATORS: [&str; 9] = [
         "\\int", "\\iint", "\\iiint", "\\oint", "\\oiint", "\\oiiint", "\\sum", "\\prod", "\\lim",
     ];
     let mut results: Vec<Candidate> = Vec::new();
-    let mut add = |command: &str, latex: &str, score: f64| {
+    let mut add = |id: String, command: &str, latex: &str, preview: String, score: f64| {
         let latex = completion_template(command).map_or(latex.to_string(), str::to_string);
+        let score = score + personal.boost(&id, now);
         match results.iter_mut().find(|c| c.latex == latex) {
             Some(old) => {
                 if score > old.score {
                     old.score = score;
+                    old.id = id;
                     old.command = command.to_string();
+                    old.preview = preview;
                 }
             }
             None => results.push(Candidate {
+                id,
                 command: command.to_string(),
                 latex,
+                preview,
                 score,
             }),
         }
     };
+    let native_id = |command: &str| format!("mathlive-native:{command}");
     if exact_literal_delimiter {
-        add(s, s, 6000.0);
+        add(format!("mathlive-literal:{s}"), s, s, s.to_string(), 6000.0);
     }
     for r in catalogue() {
         if !r.command.starts_with('\\') {
             continue;
         }
         let name = &r.command[1..];
-        if exact_literal_delimiter || (exact_atomic_native && r.command == s && r.latex != s) {
+        if exact_literal_delimiter || (exact_atomic_native && r.command == s && r.template != s) {
             continue;
         }
         let mut found = fuzzy_score(name, raw_query);
@@ -326,17 +388,24 @@ pub fn suggest(s: &str) -> Vec<Candidate> {
         }
         let Some(m) = found else { continue };
         add(
+            r.id.clone(),
             &r.command,
-            &r.latex,
+            &r.template,
+            r.preview.clone(),
             m + frequency(&r.command)
-                + tie_break(if r.exact { "primary" } else { "variant" }, r.priority),
+                + tie_break(
+                    if r.exact { "primary" } else { "variant" },
+                    f64::from(r.priority),
+                ),
         );
     }
-    for command in native_commands() {
+    for command in natives {
         if INFIX.contains(&command.as_str()) {
             continue;
         }
-        let Some(m) = fuzzy_score(&command[1..], raw_query) else {
+        // (the name after its first character, the backslash)
+        let name: String = command.chars().skip(1).collect();
+        let Some(m) = fuzzy_score(&name, raw_query) else {
             continue;
         };
         if matches!(command.as_str(), "\\emph" | "\\error" | "\\the")
@@ -352,8 +421,10 @@ pub fn suggest(s: &str) -> Vec<Candidate> {
             continue;
         }
         add(
+            native_id(command),
             command,
             command,
+            native_preview(command),
             m + frequency(command) + tie_break("native", 0.0),
         );
     }
@@ -367,11 +438,11 @@ pub fn suggest(s: &str) -> Vec<Candidate> {
                     .count()
                     .cmp(&b.command.encode_utf16().count()),
             )
-            .then(a.command.cmp(&b.command))
+            .then(locale_order(&a.command, &b.command))
     });
     // once the query is refined (\bet), the literal typed prefix decides
     if s.chars().count() >= 4 && results.iter().any(|r| r.command.starts_with(s)) {
         results.retain(|r| r.command.starts_with(s));
     }
-    results.into_iter().take(12).collect()
+    results.into_iter().take(count.clamp(6, 24)).collect()
 }

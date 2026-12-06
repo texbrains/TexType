@@ -53,4 +53,16 @@ inline QStringList uiFonts()
 #endif
 }
 
+// code (a command's LaTeX in the candidates): today's --font-code
+inline QStringList codeFonts()
+{
+#if defined(Q_OS_WIN)
+    return {QStringLiteral("Consolas")};
+#elif defined(Q_OS_MACOS)
+    return {QStringLiteral("Menlo")};
+#else
+    return {QStringLiteral("monospace")};
+#endif
+}
+
 } // namespace theme::palette

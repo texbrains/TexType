@@ -1,8 +1,9 @@
 // The editor field: the caret shows and moves with the keys and the mouse, a selection and empty slots are drawn;
-// keys and an input method type, Ctrl+Z undoes.
+// keys and an input method type, Ctrl+Z undoes; a command being typed shows its candidates, a click picks one.
 // Runs without a screen (QT_QPA_PLATFORM=offscreen). With WINDOW_TEST_PICTURES set to a folder, the pictures it looks
 // at are saved there (for a review page).
 
+#include "../src/formula/candidates_box.h"
 #include "../src/formula/editor_field.h"
 #include "../src/theme/roles.h"
 
@@ -125,6 +126,33 @@ private slots:
         QCOMPARE(s.field.latex(), QStringLiteral("a+b"));
         QTest::keyClick(&s.field, Qt::Key_Y, Qt::ControlModifier);
         QCOMPARE(s.field.latex(), QStringLiteral("a+"));
+    }
+
+    void aCommandShowsItsCandidatesAndAClickPicksOne()
+    {
+        QWidget window;
+        window.resize(640, 360);
+        auto *field = new EditorField(&window);
+        field->setLatex(QString());
+        field->move(40, 40);
+        field->resize(240, 80);
+        window.show();
+        window.activateWindow();
+        field->setFocus();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClicks(field, QStringLiteral("\\al"));
+        auto *box = window.findChild<CandidatesBox *>();
+        QVERIFY(box && box->isVisible());
+        const QImage first = box->grab().toImage();
+        picture(window, "candidates");
+        // the arrows move the current one along the cells
+        QTest::keyClick(field, Qt::Key_Right);
+        QVERIFY(first != box->grab().toImage());
+        QTest::keyClick(field, Qt::Key_Left);
+        // a click on the first cell: \alpha
+        QTest::mouseClick(box, Qt::LeftButton, {}, QPoint(30, 40));
+        QCOMPARE(field->latex(), QStringLiteral("\\alpha"));
+        QVERIFY(!box->isVisible());
     }
 
     void anInputMethodTypesWhatItCommits()
