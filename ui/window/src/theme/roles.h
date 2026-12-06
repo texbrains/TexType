@@ -19,6 +19,7 @@ struct Roles {
     QColor primary;   // the primary action and a solid chosen one
     QColor onPrimary; // what stands on it
     QColor boxFrame;  // a floating box's frame
+    QColor zone;      // where a dragged module would go
     // in a formula being edited
     QColor caret;
     QColor selection;      // behind what is selected

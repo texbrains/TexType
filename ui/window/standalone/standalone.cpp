@@ -1,5 +1,6 @@
 // The editor window on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one): a box
-// to type any LaTeX, the letter font and the zoom, and the formula rows to edit in (keys, the mouse, the clipboard).
+// to type any LaTeX, the letter font and the zoom, and the editor window with its modules (its layout kept in the
+// app's settings file). Insert and Cancel are shown in the box's caption line.
 //   standalone                                   the window
 //   standalone --pictures <list.txt> --out <dir> [--letter cm|times] [--size <px>]
 //                                                every line of the list drawn into <dir>\<line number>.png and
@@ -8,9 +9,11 @@
 // The captions are for trying the build and are not texts of the product.
 
 #include "../src/controls/button.h"
+#include "../src/editor/editor_window.h"
 #include "../src/formula/formula_rows.h"
 #include "../src/formula/formula_field.h"
 #include "../src/language.h"
+#include "../src/texts.h"
 #include "../src/theme/roles.h"
 
 #include <QApplication>
@@ -21,7 +24,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
-#include <QScrollArea>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <app_ffi.h>
 #include <QTextStream>
 #include <QVBoxLayout>
 
@@ -58,12 +63,27 @@ public:
         choices->addStretch();
         column->addLayout(choices);
 
-        field_ = new FormulaRows;
-        auto *scroll = new QScrollArea;
-        scroll->setWidget(field_);
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        column->addWidget(scroll, 1);
+        // the layout in the app's settings file
+        char *path = tt_settings_path();
+        const QByteArray settings(path);
+        tt_string_free(path);
+        const QByteArray window("editor");
+        editor_ = new editor::EditorWindow(
+            {[settings, window] {
+                 char *json = tt_layout_read(settings.constData(), window.constData());
+                 const QJsonValue value = json ? QJsonDocument::fromJson(QByteArray(json)).object() : QJsonValue();
+                 tt_string_free(json);
+                 return value;
+             },
+             [settings, window](const QJsonValue &layout) {
+                 const QByteArray json = layout.isNull() ? QByteArray() : QJsonDocument(layout.toObject()).toJson(QJsonDocument::Compact);
+                 tt_layout_write(settings.constData(), window.constData(), layout.isNull() ? nullptr : json.constData());
+             }});
+        field_ = editor_->rows();
+        column->addWidget(editor_, 1);
+        connect(editor_, &editor::EditorWindow::inserted, this, [this](const QString &latex, double pt) {
+            error_->setText(Texts::withShortcut(latex, Texts::points(pt)));
+        });
         error_ = new QLabel;
         error_->setFont(theme::uiFont(QFont::Normal, theme::TextSizeSmall));
         error_->setWordWrap(true);
@@ -92,7 +112,7 @@ private:
         for (const auto &[button, percent] : zooms_) button->setChosen(percent == zoom_ ? Chosen::Brackets : Chosen::No);
         field_->setLetter(letter_);
         field_->setZoom(zoom_ / 100.0);
-        field_->setLatex(source_->text());
+        editor_->open(source_->text(), 12);
         error_->setText(field_->error());
     }
 
@@ -100,6 +120,7 @@ private:
     Button *cm_;
     Button *times_;
     QList<std::pair<Button *, int>> zooms_;
+    editor::EditorWindow *editor_;
     FormulaRows *field_;
     QLabel *error_;
     Letter letter_ = Letter::ComputerModern;

@@ -19,6 +19,7 @@ mathcraft = { path = "../core/mathcraft" }
 legacy-import = { path = "../legacy-import", optional = true }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff"] }
 
 # Windows and macOS get the windows (Tauri). Other systems build the command line only, which keeps the

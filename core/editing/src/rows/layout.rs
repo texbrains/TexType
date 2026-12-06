@@ -40,8 +40,8 @@ const TALL: &[&str] = &[
 /// How the rows place their formulas (FormulaAlignment).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Alignment {
-    Left,
     #[default]
+    Left,
     Center,
     Right,
 }
@@ -67,7 +67,7 @@ impl Default for Metrics {
             inset_left: 34.0,
             inset_right: 34.0,
             row_inset: 5.0,
-            alignment: Alignment::Center,
+            alignment: Alignment::Left,
             device_pixel_ratio: 1.0,
         }
     }

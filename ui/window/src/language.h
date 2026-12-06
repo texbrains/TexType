@@ -17,4 +17,7 @@ void install(QApplication &app, Shown shown);
 // Whether the system shows Chinese (for a setting that follows the system).
 bool systemIsChinese();
 
+// The language installed (English until install()): for data that carries both names (the catalogue's).
+Shown shown();
+
 } // namespace language

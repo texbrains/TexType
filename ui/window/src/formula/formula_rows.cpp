@@ -162,6 +162,71 @@ void FormulaRows::caretMoved()
     update();
 }
 
+void FormulaRows::setAlignment(RowsAlignment alignment)
+{
+    if (!rows_) return;
+    tt_rows_set_alignment(rows_.get(), alignment == RowsAlignment::Left    ? TtAlignment_Left
+                                       : alignment == RowsAlignment::Right ? TtAlignment_Right
+                                                                           : TtAlignment_Center);
+    edited();
+}
+
+bool FormulaRows::insertTemplate(const QString &id)
+{
+    if (!rows_) return false;
+    const QByteArray utf8 = id.toUtf8();
+    const bool inserted = tt_rows_insert_template(rows_.get(), utf8.constData());
+    edited();
+    return inserted;
+}
+
+bool FormulaRows::insertMatrix(int rows, int columns, int border)
+{
+    if (!rows_) return false;
+    const bool inserted = tt_rows_insert_matrix(rows_.get(), size_t(rows), size_t(columns), size_t(border));
+    edited();
+    return inserted;
+}
+
+bool FormulaRows::styleSelection(SelectionStyle style, std::optional<QColor> colour)
+{
+    if (!rows_) return false;
+    const QByteArray name = colour ? colour->name().toUtf8() : QByteArray();
+    const TtSelectionStyle kind = style == SelectionStyle::Bold     ? TtSelectionStyle_Bold
+                                  : style == SelectionStyle::Italic ? TtSelectionStyle_Italic
+                                  : style == SelectionStyle::Color  ? TtSelectionStyle_Color
+                                                                    : TtSelectionStyle_Background;
+    const bool changed = tt_rows_style(rows_.get(), kind, colour ? name.constData() : nullptr);
+    edited();
+    return changed;
+}
+
+void FormulaRows::setTypingStyle(bool bold, bool italic, std::optional<QColor> colour, std::optional<QColor> background)
+{
+    if (!rows_) return;
+    const QByteArray c = colour ? colour->name().toUtf8() : QByteArray();
+    const QByteArray b = background ? background->name().toUtf8() : QByteArray();
+    tt_rows_set_typing_style(rows_.get(), bold, italic, colour ? c.constData() : nullptr, background ? b.constData() : nullptr);
+}
+
+bool FormulaRows::hasSelection() const
+{
+    return rows_ && tt_rows_has_selection(rows_.get());
+}
+
+bool FormulaRows::undo(bool redo)
+{
+    if (!rows_) return false;
+    const bool done = tt_rows_undo(rows_.get(), redo);
+    edited();
+    return done;
+}
+
+bool FormulaRows::canUndo(bool redo) const
+{
+    return rows_ && tt_rows_can_undo(rows_.get(), redo);
+}
+
 void FormulaRows::edited()
 {
     relayout();
@@ -178,6 +243,7 @@ void FormulaRows::edited()
     }
     updateCandidates();
     QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    emit changed();
 }
 
 QRectF FormulaRows::caretRect() const
@@ -235,7 +301,7 @@ void FormulaRows::paintEvent(QPaintEvent *)
     for (size_t row = 0; row < frames_.size(); ++row) {
         const TtRowFrame &f = frames_[row];
         // the hairline under the row
-        painter.fillRect(QRectF(0, f.top + f.height, width(), 1), r.line);
+        painter.fillRect(QRectF(f.rule_left, f.top + f.height, f.rule_right - f.rule_left, 1), r.line);
         painter.save();
         painter.translate(origin(row));
         size_t count = 0;
@@ -393,6 +459,11 @@ void FormulaRows::mousePressEvent(QMouseEvent *event)
     if (event->button() == Qt::RightButton && tt_rows_dragging(rows_.get())) {
         tt_rows_cancel_drag(rows_.get());
         update();
+        return;
+    }
+    if (event->button() == Qt::RightButton) {
+        setFocus(Qt::MouseFocusReason);
+        emit menuRequested(event->position().toPoint());
         return;
     }
     if (event->button() != Qt::LeftButton) return;

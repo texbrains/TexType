@@ -1,5 +1,7 @@
 #include "texts.h"
 
+#include <array>
+
 QString Texts::insert() { return tr("Insert"); }
 QString Texts::update() { return tr("Update"); }
 QString Texts::cancel() { return tr("Cancel"); }
@@ -94,6 +96,18 @@ QString Texts::coloursOf(const QString &name)
 QString Texts::points(double pt)
 {
     return tr("%1 pt", "a size in points").arg(pt);
+}
+
+QString Texts::sizeAndPoints(const QString &name, double pt)
+{
+    return tr("%1 (%2)", "a Chinese size name and its points").arg(name, points(pt));
+}
+
+QString Texts::chineseSize(int index)
+{
+    static const std::array<const char16_t *, 16> names = {u"初号", u"小初", u"一号", u"小一", u"二号", u"小二", u"三号", u"小三",
+                                                           u"四号", u"小四", u"五号", u"小五", u"六号", u"小六", u"七号", u"八号"};
+    return QString::fromUtf16(names[size_t(index)]);
 }
 
 QString Texts::noPreview() { return tr("no preview", "a candidate that draws nothing by itself"); }

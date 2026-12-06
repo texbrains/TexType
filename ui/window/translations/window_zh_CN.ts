@@ -306,6 +306,11 @@
         <translation>%1 磅</translation>
     </message>
     <message>
+        <source>%1 (%2)</source>
+        <comment>a Chinese size name and its points</comment>
+        <translation>%1（%2）</translation>
+    </message>
+    <message>
         <source>%1 × %2</source>
         <comment>a matrix's rows and columns</comment>
         <translation>%1 行 %2 列</translation>
