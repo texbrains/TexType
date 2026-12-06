@@ -47,11 +47,25 @@ fn native_commands() -> &'static [String] {
     NAMES.get_or_init(|| {
         let mut names: Vec<String> = Vec::new();
         // the commands a formula draws: not text-mode commands, not the characters typed as themselves (a, +), not
-        // environments (written with \begin, which the catalogue's templates offer)
+        // environments (written with \begin, which the catalogue's templates offer); not what only a table or a
+        // document has (rules, cells spanning columns, definitions, lengths), not the pieces other commands are
+        // built of, not the placeholder
         let commands = typeset::commands::all().filter(|c| {
-            use typeset::commands::What;
+            use typeset::commands::{Structure, What};
             c.mode != typeset::commands::Mode::Text
-                && !matches!(c.what, What::Character(_) | What::Environment(_))
+                && !c.piece
+                && !matches!(
+                    c.what,
+                    What::Character(_)
+                        | What::Environment(_)
+                        | What::Structure(
+                            Structure::TableRule(_)
+                                | Structure::Cell(_)
+                                | Structure::MacroDefinition { .. }
+                                | Structure::LengthSetting { .. }
+                                | Structure::Placeholder
+                        )
+                )
         });
         for c in commands {
             for name in c.names {

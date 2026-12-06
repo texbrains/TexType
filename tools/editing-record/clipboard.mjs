@@ -4,9 +4,9 @@
 // application/x-latex, the rows' type); a paste the rows after it. Node built-in modules only.
 //   node tools/editing-record/clipboard.mjs --browser <chrome or msedge>  ->  testing/corpus/editing/clipboard.jsonl
 // Only for the move of the editor to Rust; removed with the TypeScript editor.
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { close, evaluate, openFormula, press, root, ROWS, settle } from "./page.mjs";
+import { close, evaluate, formulas, openFormula, press, root, ROWS, settle } from "./page.mjs";
 
 /** A clipboard event dispatched where the editor's keys go (the focused formula's keyboard sink). */
 const dispatch = (type, data) => `(() => {
@@ -24,15 +24,7 @@ const copy = async () => {
   return got;
 };
 
-const corpus = [
-  ...new Set(
-    readFileSync(join(root, "testing/corpus/tex-layout/svg-extra-cm.jsonl"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line).source)
-      .filter((s) => s && s.length < 60),
-  ),
-].slice(0, 400);
+const corpus = formulas().filter((s) => s.length < 60);
 
 const out = [];
 for (const latex of corpus) {

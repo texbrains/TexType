@@ -359,3 +359,15 @@ fn alignment_points_line_up_across_rows() {
     // the shorter left part stands further right
     assert!(frames[0].x > frames[1].x);
 }
+
+#[test]
+fn a_selection_is_one_box_per_slot() {
+    // \int_0^1 \frac{x^2}{2} dx selected whole: one box, not one per item
+    let mut r = rows("\\int_0^1\\frac{x^2}{2}dx");
+    let last = r.rows[0].editor.model.last_offset();
+    r.rows[0].editor.model.set_selection(0, last);
+    assert_eq!(
+        editing::shapes::selection_boxes(&r.rows[0].editor.model).len(),
+        1
+    );
+}

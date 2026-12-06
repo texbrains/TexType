@@ -84,6 +84,7 @@ pub struct Command {
     pub word: Option<Word>,              // phase 3 (only where MathML -> OMML is not enough)
     pub editor: &'static [Editor],       // catalogue rows: tab, template, preview, names, words, priority
     pub samples: &'static [&'static str],
+    pub piece: bool,                     // a piece other commands are built of (\joinrel): never offered while typing
 }
 
 pub enum What {
@@ -190,6 +191,7 @@ TeX is only needed to record; the tests read the stored files.
 | `knows_command` (32 cm / 62 ntx recorded-only names) | explicit `Recorded` or `Symbol` entries |
 | MathJax macros and rewrite passes | `mathml` (phase 2, done: removed) |
 | catalogue rows | `editor`; until the editor reads the table, the catalogue file is generated from it |
+| the candidates offered while a command is typed | the table's math commands, but not what only a table or document has (rules, spanning cells, definitions, lengths), not a `piece` |
 | command frequencies | stay measured data keyed by name |
 
 ## 4. Migration

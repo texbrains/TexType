@@ -75,6 +75,9 @@ pub struct Command {
     pub editor: &'static [Editor],
     /// formulas that use the command, for the table tests and the LaTeX recording
     pub samples: &'static [&'static str],
+    /// a piece other commands are built of (fontmath.ltx's \\relbar, \\joinrel, \\braceld): read and drawn, never
+    /// offered while a command is typed
+    pub piece: bool,
 }
 
 /// What an entry is, and how it is read and laid out.
@@ -544,6 +547,7 @@ const fn entry(package: Package, names: &'static [&'static str], what: What) -> 
         word: None,
         editor: &[],
         samples: &[],
+        piece: false,
     }
 }
 
@@ -832,6 +836,11 @@ impl Command {
     }
 
     /// The same symbol, read for its typed character before the others of the character.
+    /// A piece other commands are built of.
+    pub const fn piece(mut self) -> Command {
+        self.piece = true;
+        self
+    }
     /// The editor's catalogue rows of the entry.
     pub const fn editor(mut self, rows: &'static [Editor]) -> Command {
         self.editor = rows;

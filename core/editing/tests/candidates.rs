@@ -72,3 +72,27 @@ fn uses_raise_a_command_among_equally_good_matches() {
     personal.enabled = false;
     assert_eq!(list(&personal), before);
 }
+
+#[test]
+fn only_formula_commands_are_offered() {
+    let p = Personal::default();
+    let offered = |s: &str| -> Vec<String> {
+        suggest(s, 24, &p, 0)
+            .into_iter()
+            .map(|c| c.command)
+            .collect()
+    };
+    // table rules, definitions, LaTeX's pieces: read when pasted, never offered
+    for (typed, never) in [
+        ("\\hlin", "\\hline"),
+        ("\\midr", "\\midrule"),
+        ("\\def", "\\def"),
+        ("\\newcomm", "\\newcommand"),
+        ("\\joinr", "\\joinrel"),
+        ("\\bracel", "\\braceld"),
+    ] {
+        assert!(!offered(typed).contains(&never.to_string()), "{never}");
+    }
+    // a symbol the table adds is offered
+    assert!(offered("\\nBumpe").contains(&"\\nBumpeq".to_string()));
+}

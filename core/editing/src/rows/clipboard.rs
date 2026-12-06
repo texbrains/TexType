@@ -184,6 +184,7 @@ impl Rows {
                 After::Placeholder,
                 Styled::Preserve,
             );
+            e.judge_pasted();
             e.relayout();
         });
     }
