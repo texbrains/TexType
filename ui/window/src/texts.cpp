@@ -133,7 +133,6 @@ QString Texts::imageFile() { return tr("Image file"); }
 QString Texts::clipboardImage() { return tr("Clipboard image"); }
 QString Texts::imageFilter() { return tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)", "a file dialog's filter: keep the patterns"); }
 QString Texts::noClipboardImage() { return tr("No image on the clipboard"); }
-QString Texts::recognizing() { return tr("Recognizing…"); }
 QString Texts::nothingRecognized() { return tr("Nothing recognized"); }
 QString Texts::modelsMissing() { return tr("Download the recognition models first"); }
 QString Texts::imageUnreadable() { return tr("The image cannot be read"); }

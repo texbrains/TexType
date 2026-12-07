@@ -379,10 +379,6 @@
         <translation>剪贴板中没有图片</translation>
     </message>
     <message>
-        <source>Recognizing…</source>
-        <translation>正在识别…</translation>
-    </message>
-    <message>
         <source>Nothing recognized</source>
         <translation>未识别到内容</translation>
     </message>

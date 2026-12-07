@@ -64,7 +64,7 @@ class Main : public QObject {
     Q_OBJECT
 
 private slots:
-    void recognitionAndSettingsAreModulesOfTheMainWindow()
+    void recognitionAndSettingsAreModulesOfTheMainWindowWithoutTheSize()
     {
         recognition::Recognizer recognizer;
         EditorWindow window({}, EditorWindow::Purpose::Copy, &recognizer);
@@ -74,6 +74,9 @@ private slots:
         const QStringList start = window.modules()->windowLayout().bottom.start;
         QVERIFY(start.contains(QStringLiteral("recognize")));
         QVERIFY(start.contains(QStringLiteral("settings")));
+        // the size is an add-in's (the size the formula goes into the document at)
+        QVERIFY(!start.contains(QStringLiteral("size")));
+        QVERIFY(!window.modules()->windowLayout().bottom.end.contains(QStringLiteral("size")));
     }
 
     void aPastedImageWithoutModelsAsksForTheModels()
