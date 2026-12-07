@@ -15,7 +15,8 @@ core/                 Rust. What both platforms need. No windows, no Office call
   convert               the one conversion interface: Word equations, MathType objects, SVG -> EMF / PNG, all through the record
   settings              the one settings store; three scopes; presets
   protocol              messages between app and add-ins; product identifiers
-  mathcraft             OCR engine and model downloads (the partner's engine, unchanged)
+  mathcraft             OCR engine (MathCraft models on ONNX Runtime) and model downloads: VisualTeX's engine,
+                        kept as written there (core/mathcraft/README.md)
   editing               the editing core: the formula rows being edited, caret stops, moves, selection, clicks,
                         typing, candidates, undo, the clipboard's text, the LaTeX source read back (ported from the
                         TypeScript editor, proven by the sessions recorded from it, testing/corpus/editing)
@@ -27,30 +28,32 @@ legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier
                       conversion. Used only by app/src/legacy.rs, behind the optional feature `legacy-import`.
 ui/
   window                C++ on Qt Widgets (docs/EDITOR.md): the program TexType.exe (main(), tray, one copy per
-                        user), its windows (the editor: the main window with Copy, the add-ins' window with Insert),
-                        theme, shared controls, icons, translations, the test door
+                        user), its windows (the editor: the main window with Copy, recognition and the settings
+                        button, the add-ins' window with Insert; the settings window), theme, shared controls, icons,
+                        translations, the test door
 app/                  Rust. The program's service and the command line: its library (src/lib.rs) is what
                       ui/window links; src/main.rs is the command line over the same modules
   src/ffi               the C interface the program calls (header written by cbindgen, app/cbindgen.toml): the app
                         started, the windows the add-ins' requests need, the editor's rows, settings and layouts
   src/editor_window     one formula of an add-in open in the program's editor window, the outcome back
   src/render            headless drawing and MathML for the add-ins (core/typeset)
-  src/recognition       recognition jobs, engines, models
+  src/recognition       the one OCR engine of the program: its models (download, pack file), ONNX Runtime (CPU)
   src/sessions          one add-in request from start to finish
   src/automation        the door for AI agents (MCP)
-  src/install           installing and repairing add-ins; the MathType font step
+  src/install           registering, repairing and removing the add-ins, the fonts and the login entry (Windows;
+                        TexType.exe --register / --unregister, the main window's add-ins page)
   src/platform          what differs between Windows and macOS
 hosts/                What runs inside Office and WPS. Object-model calls only.
   windows/              C# + C++
-    Word                  Word and WPS Writer
-    PowerPoint            PowerPoint and WPS Presentation
+    Word                  Word and WPS Writer (one library, a class for each host)
+    PowerPoint            PowerPoint and WPS Presentation (the same)
     Shared                connection to the app, dispatcher, ribbon icons
     OleObject             the registered formula object (C++)
   macos/
     office-vba            Word and PowerPoint add-ins
     wps-js                WPS add-in (TypeScript compiled to JavaScript)
 resources/            fonts; symbol and template catalogues (data)
-installer/            windows, macos
+installer/            windows (NSIS, per user), macos
 testing/              corpus (reference results), fixtures (real documents), e2e runs across hosts
 tools/                check-structure.mjs and build tooling (Node); qt/build-qt.ps1 builds the pinned Qt
 docs/
@@ -220,7 +223,9 @@ cargo test --workspace              # Rust tests
 powershell -ExecutionPolicy Bypass -File tools\qt\build-qt.ps1   # Windows: Qt 6.12.1 from source, once (C:\TexTypeQt)
 node tools/check-window.mjs         # Windows: build and test the Qt windows (CMake preset windows; needs cbindgen:
                                     # cargo install cbindgen --locked --version 0.29.4)
-npm run package                     # Windows: the packaging folder target/package/TexType (program, Qt, notices)
-MATHCRAFT_MODELS=<dir> cargo test -p mathcraft --test parity   # OCR against the reference results
-cargo run -p app -- ocr <image> --models <dir>                 # recognise one image
+npm run package                     # Windows: the packaging folder target/package/TexType (program, Qt, notices,
+                                    # ONNX Runtime, add-ins)
+npm run installer                   # Windows: target/installer/TexType-<version>-setup.exe from that folder
+cargo run -p app -- models status|download|install <zip>        # the recognition models
+cargo run -p app -- ocr <image>                                  # recognise one image
 ```

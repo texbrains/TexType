@@ -91,7 +91,7 @@ function Open-InWps {
   if (-not $d) { throw ('WPS did not open ' + $Path) }
   $progId = ''
   foreach ($line in [IO.File]::ReadAllLines((Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path 'product.toml'))) {
-    if ($line -match '^powerpoint_addin_progid\s*=\s*"([^"]*)"') { $progId = $Matches[1] }
+    if ($line -match '^wps_presentation_addin_progid\s*=\s*"([^"]*)"') { $progId = $Matches[1] }
   }
   $c = $d.Application.COMAddIns.Item($progId)
   if (-not $c.Connect) { $c.Connect = $true }

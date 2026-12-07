@@ -30,7 +30,14 @@ qt_add_library(window STATIC
     src/source/source_completions.h src/source/source_completions.cpp
     src/source/source_edit.h src/source/source_edit.cpp
     src/source/source_dock.h src/source/source_dock.cpp
+    src/recognition/recognizer.h src/recognition/recognizer.cpp
+    src/recognition/capture.h src/recognition/capture.cpp
+    src/recognition/recognition_module.h src/recognition/recognition_module.cpp
     src/editor/editor_window.h src/editor/editor_window.cpp
+    src/settings/settings_rows.h src/settings/settings_rows.cpp
+    src/settings/recognition_page.h src/settings/recognition_page.cpp
+    src/settings/addins_page.h src/settings/addins_page.cpp
+    src/settings/settings_window.h src/settings/settings_window.cpp
     src/program/program.h src/program/program.cpp
     src/program/test_door.h src/program/test_door.cpp
 )
@@ -108,4 +115,12 @@ target_link_libraries(tst_window PRIVATE window Qt6::Test)
 add_test(NAME window COMMAND tst_window)
 set_tests_properties(window PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+# the main window's recognition and settings, with no recognition models (a test folder for the local data)
+qt_add_executable(tst_main tests/tst_main.cpp)
+target_link_libraries(tst_main PRIVATE window Qt6::Test)
+add_test(NAME main COMMAND tst_main)
+set_tests_properties(main PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts;LOCALAPPDATA=${CMAKE_CURRENT_BINARY_DIR}/tst_main_data"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

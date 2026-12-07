@@ -149,6 +149,11 @@ const LARGE_FILES = {
   'core/convert/src/omml/read/mathml_latex/converter.rs': 'port of the MathML -> LaTeX converter class, kept in its shape',
   'core/convert/src/omml/read/mathml_latex/unit_tests.rs': 'the C# converter\'s unit tests, ported one to one',
   'core/convert/src/omml/dotnet/unicode_tables.rs': 'generated Unicode 15.0 data tables',
+  // The OCR engine is kept as written where it was ported from, so fixes can be carried both ways
+  // (core/mathcraft/README.md).
+  'core/mathcraft/src/cjk.rs': 'the ported OCR engine, kept as written',
+  'core/mathcraft/src/formula_lines.rs': 'the ported OCR engine, kept as written',
+  'core/mathcraft/src/layout.rs': 'the ported OCR engine, kept as written',
 };
 const PRODUCT_DIRS = ['core/', 'app/', 'ui/', 'hosts/', 'legacy-import/'];
 for (const file of allFiles) {

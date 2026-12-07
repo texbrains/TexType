@@ -1,33 +1,40 @@
 [package]
 name = "mathcraft"
-version = "1.0.0"
-description = "MathCraft OCR engine and model downloader shared by LaTeXSnipper and its Office add-in"
-authors = ["SakuraMathcraft"]
-license = "GPL-3.0-only"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
+license = "GPL-3.0-only"
+description = "The OCR engine: the MathCraft OCR models on ONNX Runtime (taken over from VisualTeX's engine)"
 publish = false
 
+[features]
+# No default: the app picks `load-dynamic` + `directml` (Windows) / `load-dynamic` (macOS).
+default = []
+# Development only: ort fetches a prebuilt ONNX Runtime at build time (pyke's build).
+download-binaries = ["ort/download-binaries", "ort/tls-rustls", "ort/copy-dylibs"]
+# The app ships the official ONNX Runtime build and loads it at run time.
+load-dynamic = ["ort/load-dynamic"]
+directml = ["ort/directml"]
+coreml = ["ort/coreml"]
+# App-facing layer: worker thread, result conversion, model pack.
+service = ["dep:zip"]
+# Model download (async, reqwest + tokio).
+download = ["service", "dep:reqwest", "dep:tokio"]
+
 [dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "api-22"] }
+ndarray = "0.17"
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "tiff", "webp", "jpeg", "gif"] }
+sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-anyhow = "1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff"] }
-onnx-rs = "0.1.2"
-ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries"] }
-ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
-sha2 = "0.10"
-
-# GPU acceleration (see src/ocr/gpu.rs). macOS stays on the CPU build above.
-[target.'cfg(windows)'.dependencies]
-ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries", "directml"] }
-windows = { version = "0.62", features = ["Win32_Graphics_Dxgi"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries", "cuda"] }
-libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2"], optional = true }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls"], optional = true }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"], optional = true }
 
 [dev-dependencies]
-tempfile = "3"
-tiny_http = "0.12"
+# Exact float parsing of the reference JSON (the default parser can be 1 ulp off).
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2"] }

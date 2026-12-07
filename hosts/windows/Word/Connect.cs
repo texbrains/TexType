@@ -8,18 +8,46 @@ using WordApplication = Microsoft.Office.Interop.Word.Application;
 namespace TexType.Word;
 
 /// <summary>
-/// The COM add-in Word and WPS Writer load (through mscoree; dev registration: tests/dev-register.ps1): the ribbon,
-/// its commands and the double-click on an equation.
+/// The Word add-in (through mscoree; dev registration: tests/dev-register.ps1). WPS Writer reads the same add-in keys,
+/// so it also finds this one, which does nothing there: WPS has its own, <see cref="WpsConnect"/>.
 /// </summary>
 [ComVisible(true)]
 [Guid(Product.WordAddinClsid)]
 [ProgId(Product.WordAddinProgid)]
 [ClassInterface(ClassInterfaceType.None)]
 [ComDefaultInterface(typeof(IRibbonCallbacks))]
-public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCallbacks
+public sealed class Connect : AddIn
+{
+    protected override bool ForWps => false;
+}
+
+/// <summary>
+/// The WPS Writer add-in: the same add-in under its own class, so that WPS and Word each keep their own on/off state and
+/// records. Word also finds it (both read the same keys) and it does nothing there.
+/// </summary>
+[ComVisible(true)]
+[Guid(Product.WpsWriterAddinClsid)]
+[ProgId(Product.WpsWriterAddinProgid)]
+[ClassInterface(ClassInterfaceType.None)]
+[ComDefaultInterface(typeof(IRibbonCallbacks))]
+public sealed class WpsConnect : AddIn
+{
+    protected override bool ForWps => true;
+}
+
+/// <summary>
+/// What Word and WPS Writer load: the ribbon, its commands and the double-click on an equation; only in the host of the
+/// class (in the other host it connects to nothing and adds no ribbon).
+/// </summary>
+[ComVisible(true)]
+[ClassInterface(ClassInterfaceType.None)]
+public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCallbacks
 {
     // Before any type of TexType.Shared is loaded.
-    static Connect() => DependencyResolver.Install();
+    static AddIn() => DependencyResolver.Install();
+
+    // the host this class is for: WPS Writer, or Word
+    protected abstract bool ForWps { get; }
 
     private WordApplication? word;
     private OfficeDispatcher? dispatcher;
@@ -33,6 +61,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public void OnConnection(object application, int connectMode, object addInInstance, ref Array custom)
     {
+        if (OfficeHost.IsWps != ForWps) return;
         // Passed in by Office: kept, never released.
         word = (WordApplication)application;
         dispatcher = new OfficeDispatcher();
@@ -91,7 +120,8 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public void OnBeginShutdown(ref Array custom) { }
 
-    public string GetCustomUI(string ribbonId) => RibbonXml.Asking(Ribbon.Xml(OfficeHost.IsWps));
+    // no ribbon in the other host (the add-in did not connect there)
+    public string GetCustomUI(string ribbonId) => word is null ? "" : RibbonXml.Asking(Ribbon.Xml(OfficeHost.IsWps));
 
     public void OnRibbonLoad(IRibbonUI loaded) => ribbon = loaded;
 

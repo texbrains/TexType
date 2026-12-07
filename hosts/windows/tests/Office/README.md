@@ -57,9 +57,9 @@ node hosts/windows/tests/Office/e2e-slides.mjs wpp full
 WPS Presentation (`wpp`) runs the same modes on a deck made in PowerPoint and opened in WPS (closed at the end, WPS
 left running; its presentation process ends with its last deck, so a new build of the add-in loads on the next run).
 There a table cell is refused with TexType's message, a new box's equation has no size of its own (WPS writes none
-where the text has the box's own size), and Undo and Redo are not checked (WPS ignores them through COM). TexType must
-be ticked once in WPS Presentation's COM add-ins dialog (WPS keeps a newly found COM add-in off in each of its
-programs).
+where the text has the box's own size), and Undo and Redo are not checked (WPS ignores them through COM). "TexType
+(WPS)" must be ticked once in WPS Presentation's COM add-ins dialog (WPS keeps a newly found COM add-in off in each of
+its programs).
 
 | Mode | Checks |
 | --- | --- |

@@ -345,5 +345,270 @@
         <source>Quit</source>
         <translation>退出</translation>
     </message>
+    <message>
+        <source>Recognition</source>
+        <translation>识别</translation>
+    </message>
+    <message>
+        <source>Recognize a screen region</source>
+        <translation>识别屏幕区域</translation>
+    </message>
+    <message>
+        <source>Recognize from</source>
+        <translation>识别来源</translation>
+    </message>
+    <message>
+        <source>Screen region</source>
+        <translation>屏幕区域</translation>
+    </message>
+    <message>
+        <source>Image file</source>
+        <translation>图片文件</translation>
+    </message>
+    <message>
+        <source>Clipboard image</source>
+        <translation>剪贴板图片</translation>
+    </message>
+    <message>
+        <source>Images (*.png *.jpg *.jpeg *.bmp *.webp)</source>
+        <comment>a file dialog's filter: keep the patterns</comment>
+        <translation>图片 (*.png *.jpg *.jpeg *.bmp *.webp)</translation>
+    </message>
+    <message>
+        <source>No image on the clipboard</source>
+        <translation>剪贴板中没有图片</translation>
+    </message>
+    <message>
+        <source>Recognizing…</source>
+        <translation>正在识别…</translation>
+    </message>
+    <message>
+        <source>Nothing recognized</source>
+        <translation>未识别到内容</translation>
+    </message>
+    <message>
+        <source>Download the recognition models first</source>
+        <translation>请先下载识别模型</translation>
+    </message>
+    <message>
+        <source>The image cannot be read</source>
+        <translation>无法读取图片</translation>
+    </message>
+    <message>
+        <source>This file is not a model pack</source>
+        <translation>该文件不是模型包</translation>
+    </message>
+    <message>
+        <source>The download is damaged; try again</source>
+        <translation>下载的文件已损坏，请重试</translation>
+    </message>
+    <message>
+        <source>Download failed</source>
+        <translation>下载失败</translation>
+    </message>
+    <message>
+        <source>Recognition failed</source>
+        <translation>识别失败</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>General</source>
+        <comment>settings section</comment>
+        <translation>常规</translation>
+    </message>
+    <message>
+        <source>Formulas</source>
+        <comment>settings section</comment>
+        <translation>公式</translation>
+    </message>
+    <message>
+        <source>Add-ins</source>
+        <comment>settings section</comment>
+        <translation>插件</translation>
+    </message>
+    <message>
+        <source>The settings file cannot be read</source>
+        <translation>无法读取设置文件</translation>
+    </message>
+    <message>
+        <source>The setting was not saved</source>
+        <translation>设置未保存</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <comment>a setting that follows the system</comment>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>The language changes when TexType starts again</source>
+        <translation>重新启动 TexType 后切换语言</translation>
+    </message>
+    <message>
+        <source>Insert as</source>
+        <translation>插入为</translation>
+    </message>
+    <message>
+        <source>Word equation</source>
+        <translation>Word 公式</translation>
+    </message>
+    <message>
+        <source>Number format</source>
+        <comment>equation numbers</comment>
+        <translation>编号格式</translation>
+    </message>
+    <message>
+        <source>Math font</source>
+        <translation>数学字体</translation>
+    </message>
+    <message>
+        <source>Computer Modern</source>
+        <translation>Computer Modern</translation>
+    </message>
+    <message>
+        <source>Times (newtx)</source>
+        <translation>Times (newtx)</translation>
+    </message>
+    <message>
+        <source>Chinese font</source>
+        <translation>中文字体</translation>
+    </message>
+    <message>
+        <source>Songti</source>
+        <comment>a Chinese font</comment>
+        <translation>宋体</translation>
+    </message>
+    <message>
+        <source>Kaiti</source>
+        <comment>a Chinese font</comment>
+        <translation>楷体</translation>
+    </message>
+    <message>
+        <source>Heiti</source>
+        <comment>a Chinese font</comment>
+        <translation>黑体</translation>
+    </message>
+    <message>
+        <source>PingFang</source>
+        <comment>a Chinese font</comment>
+        <translation>苹方</translation>
+    </message>
+    <message>
+        <source>Double-click on MathType opens</source>
+        <translation>双击 MathType 公式打开</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <comment>the recognition models</comment>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>installed</source>
+        <translation>已安装</translation>
+    </message>
+    <message>
+        <source>damaged</source>
+        <translation>已损坏</translation>
+    </message>
+    <message>
+        <source>not installed</source>
+        <translation>未安装</translation>
+    </message>
+    <message>
+        <source>Models installed</source>
+        <translation>模型已安装</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下载</translation>
+    </message>
+    <message>
+        <source>Cancel download</source>
+        <translation>取消下载</translation>
+    </message>
+    <message>
+        <source>Install from file</source>
+        <translation>从文件安装</translation>
+    </message>
+    <message>
+        <source>Model packs (*.zip)</source>
+        <comment>a file dialog's filter: keep the pattern</comment>
+        <translation>模型包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Equation numbers</source>
+        <comment>of recognized formulas</comment>
+        <translation>公式编号</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>保留</translation>
+    </message>
+    <message>
+        <source>Leave out</source>
+        <translation>去掉</translation>
+    </message>
+    <message>
+        <source>Repair</source>
+        <translation>修复</translation>
+    </message>
+    <message>
+        <source>Repaired; restart %1</source>
+        <comment>the host whose add-in was repaired</comment>
+        <translation>已修复，请重新启动 %1</translation>
+    </message>
+    <message>
+        <source>Repair failed</source>
+        <translation>修复失败</translation>
+    </message>
+    <message>
+        <source>registered</source>
+        <translation>已注册</translation>
+    </message>
+    <message>
+        <source>not registered</source>
+        <translation>未注册</translation>
+    </message>
+    <message>
+        <source>registered, not loaded at start</source>
+        <translation>已注册，启动时不加载</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <comment>a message and its detail</comment>
+        <translation>%1：%2</translation>
+    </message>
+    <message>
+        <source>Downloading model %1 of %2</source>
+        <comment>the recognition models</comment>
+        <translation>正在下载模型 %1/%2</translation>
+    </message>
+    <message>
+        <source>Downloading model %1 of %2: %3 of %4 MB</source>
+        <comment>the recognition models</comment>
+        <translation>正在下载模型 %1/%2：%3 / %4 MB</translation>
+    </message>
+    <message>
+        <source>WPS Writer</source>
+        <translation>WPS 文字</translation>
+    </message>
+    <message>
+        <source>WPS Presentation</source>
+        <translation>WPS 演示</translation>
+    </message>
+    <message>
+        <source>Before the first use, tick %1 (WPS) under COM add-ins in WPS Writer and in WPS Presentation</source>
+        <translation>第一次使用前，请在 WPS 文字和 WPS 演示的“COM 加载项”中勾选 %1 (WPS)</translation>
+    </message>
 </context>
 </TS>

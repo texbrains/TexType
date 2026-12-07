@@ -102,3 +102,48 @@ fn write_layout(
     }
     settings::write(path, &s)
 }
+
+/// The settings (UTF-8 JSON as the settings file holds them, defaults filled in); null with `*error` (free both with
+/// `tt_string_free`) when the file cannot be read.
+///
+/// # Safety
+/// `error` is null or points to a writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tt_settings_read(error: *mut *mut c_char) -> *mut c_char {
+    match crate::sessions::read_settings() {
+        Ok(settings) => {
+            c_string(&serde_json::to_string(&settings).expect("settings serialize")).into_raw()
+        }
+        Err(message) => {
+            if !error.is_null() {
+                // SAFETY: a writable pointer (above)
+                unsafe { *error = c_string(&message).into_raw() };
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Writes the settings (UTF-8 JSON in the settings file's form, as `tt_settings_read` gives them); false with
+/// `*error` (free with `tt_string_free`) when they are not valid or cannot be written.
+///
+/// # Safety
+/// `json` is a NUL-terminated string; `error` is null or points to a writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tt_settings_write(json: *const c_char, error: *mut *mut c_char) -> bool {
+    // SAFETY: NUL-terminated (above)
+    let json = unsafe { CStr::from_ptr(json) }.to_string_lossy();
+    let result = serde_json::from_str::<settings::UserSettings>(&json)
+        .map_err(|e| format!("the settings are not readable: {e}"))
+        .and_then(|next| crate::sessions::update_settings(|settings| *settings = next).map(drop));
+    match result {
+        Ok(()) => true,
+        Err(message) => {
+            if !error.is_null() {
+                // SAFETY: a writable pointer (above)
+                unsafe { *error = c_string(&message).into_raw() };
+            }
+            false
+        }
+    }
+}

@@ -13,6 +13,7 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 #include <array>
@@ -61,6 +62,8 @@ public:
     void copyAll();
     // Text pasted at the selection as a paste of plain text (the test door; the clipboard is not used).
     void pasteText(const QString &text);
+    // Recognised rows put in at the selection (one row: its LaTeX at the caret), as a paste of rows is.
+    void insertRows(const QStringList &rows);
     // Back one step (`redo`: forward one); whether there is one.
     bool undo(bool redo);
     bool canUndo(bool redo) const;

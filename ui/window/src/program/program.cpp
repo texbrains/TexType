@@ -1,11 +1,14 @@
 #include "program.h"
 
 #include "../editor/editor_window.h"
+#include "../recognition/recognizer.h"
+#include "../settings/settings_window.h"
 #include "../texts.h"
 #include "test_door.h"
 
 #include <QApplication>
 #include <QIcon>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMenu>
@@ -24,23 +27,58 @@ namespace {
 // how long the add-ins' window stays on top when brought in front of the host
 constexpr int TopmostMs = 300;
 
-// Each window's layout in the app's settings file (both editor windows share the editor's).
-editor::EditorWindow::LayoutStore layoutStore()
+// A text the app handed over, freed.
+QByteArray taken(char *text)
 {
-    char *path = tt_settings_path();
-    const QByteArray settings(path);
-    tt_string_free(path);
-    const QByteArray window("editor");
+    const QByteArray bytes = text ? QByteArray(text) : QByteArray();
+    tt_string_free(text);
+    return bytes;
+}
+
+// A window's layout in the app's settings file, by the window's name: "editor" (the add-ins' window), "main".
+editor::EditorWindow::LayoutStore layoutStore(const char *name)
+{
+    const QByteArray settings = taken(tt_settings_path());
+    const QByteArray window(name);
     return {[settings, window] {
-                char *json = tt_layout_read(settings.constData(), window.constData());
-                const QJsonValue value = json ? QJsonDocument::fromJson(QByteArray(json)).object() : QJsonValue();
-                tt_string_free(json);
-                return value;
+                const QByteArray json = taken(tt_layout_read(settings.constData(), window.constData()));
+                return json.isEmpty() ? QJsonValue() : QJsonValue(QJsonDocument::fromJson(json).object());
             },
             [settings, window](const QJsonValue &layout) {
                 const QByteArray json = layout.isNull() ? QByteArray() : QJsonDocument(layout.toObject()).toJson(QJsonDocument::Compact);
                 tt_layout_write(settings.constData(), window.constData(), layout.isNull() ? nullptr : json.constData());
             }};
+}
+
+// The settings file through the app.
+settings::Store settingsStore()
+{
+    return {[](QString *error) {
+                char *why = nullptr;
+                const QByteArray json = taken(tt_settings_read(&why));
+                *error = QString::fromUtf8(taken(why));
+                return QJsonDocument::fromJson(json).object();
+            },
+            [](const QJsonObject &s) {
+                char *why = nullptr;
+                tt_settings_write(QJsonDocument(s).toJson(QJsonDocument::Compact).constData(), &why);
+                return QString::fromUtf8(taken(why));
+            }};
+}
+
+// The add-ins' registration (Windows).
+settings::Addins addinsAccess()
+{
+#ifdef Q_OS_WIN
+    return {[] { return QJsonDocument::fromJson(taken(tt_install_state())).array(); },
+            [](const QString &host) {
+                char *why = nullptr;
+                tt_install_repair(host.toUtf8().constData(), &why);
+                return QString::fromUtf8(taken(why));
+            }};
+#else
+    return {};
+#endif
 }
 
 // The window in front of the host. The add-in allows this (AllowSetForegroundWindow) before it asks; briefly topmost,
@@ -75,11 +113,14 @@ template <typename F> void later(void *context, F &&work)
 Program::Program()
 {
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/icon.ico")));
-    addins_ = new editor::EditorWindow(layoutStore());
+    recognizer_ = new recognition::Recognizer(this);
+    addins_ = new editor::EditorWindow(layoutStore("editor"));
     addins_->setWindowTitle(QApplication::applicationDisplayName());
-    main_ = new editor::EditorWindow(layoutStore(), editor::EditorWindow::Purpose::Copy);
+    main_ = new editor::EditorWindow(layoutStore("main"), editor::EditorWindow::Purpose::Copy, recognizer_);
     main_->setWindowTitle(QApplication::applicationDisplayName());
     main_->open(QString(), 12);
+    settings_ = new settings::SettingsWindow(settingsStore(), addinsAccess(), recognizer_);
+    connect(main_, &editor::EditorWindow::settingsWanted, this, &Program::showSettings);
 
     connect(addins_, &editor::EditorWindow::inserted, this, [](const QString &latex, double pt) {
         const QByteArray utf8 = latex.toUtf8();
@@ -104,6 +145,7 @@ Program::~Program()
     delete tray_->contextMenu();
     delete addins_;
     delete main_;
+    delete settings_;
 }
 
 Program::Started Program::start(bool testDoor, QString *error)
@@ -140,6 +182,13 @@ Program::Started Program::start(bool testDoor, QString *error)
 void Program::showMain()
 {
     bringToFront(main_);
+}
+
+void Program::showSettings(bool recognition)
+{
+    if (!settings_->isVisible()) settings_->reload();
+    if (recognition) settings_->openAt(settings::Section::Recognition);
+    bringToFront(settings_);
 }
 
 void Program::open(const QString &latex, double fontSizePt)

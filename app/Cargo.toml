@@ -13,7 +13,6 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 protocol = { path = "../core/protocol" }
-mathcraft = { path = "../core/mathcraft" }
 # Reads formulas of the two earlier products (one-click conversion). Temporary: build without it with
 # cargo build -p app --no-default-features; to remove it, delete legacy-import/, this line and the feature.
 legacy-import = { path = "../legacy-import", optional = true }
@@ -30,9 +29,11 @@ settings = { path = "../core/settings" }
 typeset = { path = "../core/typeset" }
 editing = { path = "../core/editing" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+# the OCR engine, on the CPU: ONNX Runtime loaded at run time from beside the program
+mathcraft = { path = "../core/mathcraft", features = ["load-dynamic", "service", "download"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["legacy-import"]

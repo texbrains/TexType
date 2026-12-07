@@ -40,6 +40,8 @@ QString fileOf(Icon icon)
     case Icon::Close: return QStringLiteral("close");
     case Icon::Check: return QStringLiteral("check");
     case Icon::Latex: return QStringLiteral("latex");
+    case Icon::Recognize: return QStringLiteral("recognize");
+    case Icon::Settings: return QStringLiteral("settings");
     }
     Q_UNREACHABLE();
 }

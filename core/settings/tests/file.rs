@@ -1,5 +1,5 @@
 //! The settings file: first start, writing and reading back, damaged and newer files, the sizes of a new formula,
-//! the language.
+//! the language, the recognition settings.
 
 use settings::{
     read, write, EdgeModules, Error, Language, TextLanguage, UserSettings, WindowLayout,
@@ -202,4 +202,20 @@ fn the_language_follows_the_system_unless_set_and_is_written_only_when_set() {
     assert_eq!(Language::En.resolve(unasked), TextLanguage::En);
     assert_eq!(Language::System.resolve(|| true), TextLanguage::Zh);
     assert_eq!(Language::System.resolve(|| false), TextLanguage::En);
+}
+
+#[test]
+fn recognition_settings_are_written_only_when_changed() {
+    let dir = folder("ocr");
+    let path = dir.join("settings.json");
+    write(&path, &UserSettings::default()).expect("writes");
+    assert!(!fs::read_to_string(&path).expect("reads").contains("ocr"));
+    let mut settings = UserSettings::default();
+    settings.ocr.keep_equation_numbers = false;
+    write(&path, &settings).expect("writes");
+    assert!(fs::read_to_string(&path)
+        .expect("reads")
+        .contains("keepEquationNumbers"));
+    let back = read(&path).expect("reads");
+    assert!(!back.ocr.keep_equation_numbers);
 }

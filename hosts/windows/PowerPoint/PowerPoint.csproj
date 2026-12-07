@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>TexType.PowerPoint</AssemblyName>
     <RootNamespace>TexType.PowerPoint</RootNamespace>
-    <ProductKeys>powerpoint_addin_progid powerpoint_addin_clsid</ProductKeys>
+    <ProductKeys>powerpoint_addin_progid powerpoint_addin_clsid wps_presentation_addin_progid wps_presentation_addin_clsid</ProductKeys>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Shared\Shared.csproj" />

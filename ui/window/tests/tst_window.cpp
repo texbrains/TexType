@@ -11,6 +11,7 @@
 #include "../src/formula/formula_rows.h"
 #include "../src/language.h"
 #include "../src/layout/module_layout.h"
+#include "../src/recognition/recognizer.h"
 #include "../src/texts.h"
 
 #include <QAbstractButton>
@@ -217,7 +218,8 @@ private slots:
     void theMainWindowCopiesEveryRow()
     {
         // (the offscreen platform keeps its own clipboard)
-        EditorWindow shown({}, EditorWindow::Purpose::Copy);
+        recognition::Recognizer recognizer;
+        EditorWindow shown({}, EditorWindow::Purpose::Copy, &recognizer);
         shown.open(QStringLiteral("a+1"), 12);
         shown.show();
         QVERIFY(QTest::qWaitForWindowExposed(&shown));

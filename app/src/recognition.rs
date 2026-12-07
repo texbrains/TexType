@@ -1,110 +1,89 @@
-//! Recognition: images, screenshots, PDF pages and handwriting to LaTeX or text.
+//! Recognition: formulas and text read from images by the MathCraft engine (core/mathcraft, on ONNX Runtime): one
+//! engine for the program on its own thread, on the CPU, and its models (downloaded from MathCraft's releases or
+//! installed from a pack file).
 //!
-//! Owns: choosing the engine (built-in or an external provider), model
-//! download and status, recognition jobs and their progress.
-//! Limits: no capture (that is `platform`) and no window code. The engine itself
-//! lives in the `mathcraft` crate.
+//! Owns: where the models live, ONNX Runtime loaded from beside the program.
+//! Limits: no capture and no window code (the program's); the engine is `mathcraft`.
 
-use anyhow::{anyhow, bail, Result};
-use mathcraft::modelhub;
-use mathcraft::ocr::{imageops, Engine, FormulaBuilds, Mode};
-use std::path::{Path, PathBuf};
+use mathcraft::service::{
+    self, DownloadCancel, DownloadProgress, LocalOcr, LocalOcrOptions, OcrOutput, PackStatus,
+    ServiceResult,
+};
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
-const MODEL_IDS: [&str; 6] = [
-    "mathcraft-formula-rec",
-    "mathcraft-formula-rec-int8",
-    "mathcraft-formula-det",
-    "mathcraft-formula-det-int8",
-    "mathcraft-text-det",
-    "mathcraft-text-rec",
-];
-
-fn parse_mode(mode: &str) -> Result<Mode> {
-    match mode {
-        "formula" => Ok(Mode::Formula),
-        "mixed" => Ok(Mode::Mixed),
-        "text" => Ok(Mode::Text),
-        other => bail!("unknown mode: {other}"),
-    }
+/// `<local app data>/<identifier>/ocr-models`: the models (about 61 MB) and their downloads, outside the roaming
+/// settings.
+pub fn models_parent() -> PathBuf {
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows sets LOCALAPPDATA"));
+    #[cfg(not(windows))]
+    let base = PathBuf::from(std::env::var_os("HOME").expect("the system sets HOME"))
+        .join("Library/Application Support");
+    base.join(protocol::product::IDENTIFIER).join("ocr-models")
 }
 
-pub fn list_models(root: &Path) -> Vec<String> {
-    MODEL_IDS
-        .iter()
-        .map(|id| {
-            let state = if modelhub::is_installed(root, id) {
-                "installed"
-            } else {
-                "missing"
-            };
-            format!("{id}: {state}")
-        })
-        .collect()
+/// The installed models: `ocr-models/mathcraft-int8`.
+pub fn models_root() -> PathBuf {
+    models_parent().join(service::PACK_INSTALL_DIR)
 }
 
-pub fn download_model(root: &Path, id: &str) -> Result<()> {
-    let mut last = u64::MAX;
-    modelhub::download(root, id, &mut |progress| {
-        let done = progress.downloaded / (8 * 1024 * 1024);
-        if done != last {
-            last = done;
-            eprintln!("{id}: {} MB", progress.downloaded / (1024 * 1024));
+/// The engine (created on first use, on the CPU). On Windows ONNX Runtime is loaded from beside the program first.
+pub fn engine() -> &'static LocalOcr {
+    static ENGINE: OnceLock<LocalOcr> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        #[cfg(windows)]
+        if let Some(dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from))
+        {
+            // a failure shows in the first recognition's error (the engine cannot start)
+            if let Err(error) = service::load_onnxruntime(&dir.join("onnxruntime.dll")) {
+                eprintln!("{error}");
+            }
         }
+        LocalOcr::new(models_root(), LocalOcrOptions::default())
     })
 }
 
-pub fn recognize_file(root: &Path, image: &Path, mode: &str) -> Result<String> {
-    let mode = parse_mode(mode)?;
-    let missing: Vec<&str> = mode
-        .required_models(FormulaBuilds::default())
-        .into_iter()
-        .filter(|id| !modelhub::is_installed(root, id))
-        .collect();
-    if !missing.is_empty() {
-        bail!("models not installed: {}", missing.join(", "));
-    }
-    let bytes = std::fs::read(image).map_err(|e| anyhow!("{}: {e}", image.display()))?;
-    let rgb = imageops::decode_rgb(&bytes)?;
-    Ok(Engine::new(root).recognize(&rgb, mode)?.text)
+/// The installed models, checked file by file.
+pub fn status() -> PackStatus {
+    service::verify(&models_root())
 }
 
-fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
+/// Recognises an image (its encoded bytes; `extension` like "png"): the rows of formulas and text, as the formula
+/// entry inserts them. Blocks; call it off the program's thread.
+pub fn recognize(bytes: Vec<u8>, extension: &str) -> ServiceResult<OcrOutput> {
+    let keep_numbers = crate::sessions::read_settings()
+        .unwrap_or_default()
+        .ocr
+        .keep_equation_numbers;
+    engine().recognize(bytes, extension, keep_numbers, |_| {})
 }
 
-fn models_dir(args: &[String]) -> Result<PathBuf> {
-    flag(args, "--models")
-        .map(PathBuf::from)
-        .ok_or_else(|| anyhow!("--models <dir> is required"))
+/// Downloads and installs the models (the engine is unloaded first so its files can be replaced).
+pub async fn download(
+    progress: impl FnMut(usize, &DownloadProgress),
+    cancel: &DownloadCancel,
+) -> ServiceResult<service::PackInfo> {
+    engine().unload()?;
+    service::download_models(
+        &models_parent().join("downloads"),
+        &models_root(),
+        progress,
+        cancel,
+    )
+    .await
 }
 
-/// The recognition commands of the command line. Returns false for any other command.
-pub fn command(args: &[String]) -> Result<bool> {
-    match (
-        args.first().map(String::as_str),
-        args.get(1).map(String::as_str),
-    ) {
-        (Some("models"), Some("list")) => {
-            for line in list_models(&models_dir(args)?) {
-                println!("{line}");
-            }
-        }
-        (Some("models"), Some("download")) => {
-            let id = args
-                .get(2)
-                .ok_or_else(|| anyhow!("models download <model-id>"))?;
-            download_model(&models_dir(args)?, id)?;
-        }
-        (Some("ocr"), Some(image)) => {
-            let mode = flag(args, "--mode").unwrap_or_else(|| "formula".into());
-            println!(
-                "{}",
-                recognize_file(&models_dir(args)?, image.as_ref(), &mode)?
-            );
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
+/// Installs a model pack file.
+pub fn install_file(path: &std::path::Path) -> ServiceResult<service::PackInfo> {
+    engine().unload()?;
+    service::install_pack(path, &models_root())
+}
+
+/// Removes the installed models.
+pub fn remove() -> ServiceResult<bool> {
+    engine().unload()?;
+    service::remove(&models_root())
 }
