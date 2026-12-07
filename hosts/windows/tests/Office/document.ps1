@@ -204,14 +204,17 @@ switch ($Action) {
       $short = $omml -replace '<w:rPr>.*?</w:rPr>', '' -replace '<m:rPr>.*?</m:rPr>', '' -replace '<m:(\w+)Pr>.*?</m:\1Pr>', '' -replace '<m:ctrlPr>.*?</m:ctrlPr>', ''
       $eqs += @{ text = $m.Range.Text; display = ($m.Type -eq 0); size = $m.Range.Font.Size; xml = $short }
     }
-    # embedded objects: ProgID, paragraph, vertical position, size, the paragraph's style
+    # embedded objects: ProgID, paragraph, vertical position (of the object's character: an EMBED field's result; marks:
+    # its code's), size, the paragraph's style
     $objects = @()
     for ($i = 1; $i -le $d.InlineShapes.Count; $i++) {
       $s = $d.InlineShapes.Item($i)
       if ($s.Type -ne 1) { continue }
       $r = $s.Range
       $para = $d.Range(0, $r.Start).Paragraphs.Count
-      $objects += @{ progId = $s.OLEFormat.ProgID; paragraph = $para; position = $r.Font.Position; width = $s.Width; height = $s.Height
+      $f = $s.Field
+      $objects += @{ progId = $s.OLEFormat.ProgID; paragraph = $para; width = $s.Width; height = $s.Height
+        position = $(if ($f) { $f.Result.Font.Position } else { $r.Font.Position }); marks = $(if ($f) { $f.Code.Font.Position } else { 0 })
         style = $r.Paragraphs.Item(1).Style.NameLocal }
     }
     $paras = @(); foreach ($p in $d.Paragraphs) { $paras += $p.Range.Text }
@@ -364,6 +367,16 @@ switch ($Action) {
     $d.Activate()
     $r = $d.InlineShapes.Item($Index).Range; $r.Collapse(0); $r.Select()
     'caret after object ' + $Index
+  }
+  'type-after-object' {
+    # types the text after object n as a user does (Word's typing format, from the character before) and says how far
+    # it is raised or lowered
+    $d = Get-Doc
+    $d.Activate()
+    $r = $d.InlineShapes.Item($Index).Range; $r.Collapse(0); $r.Select()
+    $start = $d.Application.Selection.Start
+    $d.Application.Selection.TypeText($Name)
+    [string]$d.Range($start, $start + $Name.Length).Font.Position
   }
   'setup-edge' {
     # paragraph 3: a hyperlink "link text"; paragraph 4: a rich text content control "cc text"; paragraph 5: text
