@@ -278,8 +278,15 @@ async function mathtype() {
   check(o.length === 1 && o[0].progId === "Equation.DSMT4" && o[0].paragraph === 1, "an inline MathType object is in the first paragraph");
   check((await state()).equations.length === 0, "and no Word equation");
   check(o[0].position < 0, `it is lowered onto the baseline (${o[0].position} pt)`);
+  check(WPS || o[0].marks === 0, `its field's marks stay on the baseline (${o[0].marks} pt)`);
   await undoRedo("inline MathType insert", before, after);
   await reads(1, "a+b");
+  if (!WPS) {
+    // text typed after the object takes the format of the field's end mark: it must not sink with the formula
+    const typed = await word("type-after-object", { Index: 1, Name: "x" });
+    check(typed === "0", `text typed after it stays on the baseline (${typed} pt)`);
+    log(await word("undo"));
+  }
 
   log(await word("caret-after-object", { Index: 1 }));
   before = await snapshot();
