@@ -146,7 +146,11 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   keeps its own layout (`main`), the add-ins' window its own (`editor`).
 - **Icons.** The 20 icons' path data is copied once from `icons.tsx` into `ui/window/assets/icons/*.svg` (24-unit
   viewBox, one solid fill), compiled into the program as Qt resources and drawn with `QSvgRenderer`, tinted by a
-  role. A colour icon's bar is a second shape tinted with the colour it applies.
+  role. A colour icon's bar is a second shape tinted with the colour it applies. Bold, italic and the two colours are
+  type rather than icons (changed 2026-12-07 at the owner's request): Garamond letters (EB Garamond outlines), the font
+  colour's A over a thin rule in its colour, the background's A on a solid chip in its colour (a faint tint of the ink
+  when none is chosen; on a dark chip the A takes the paper's colour); the background colours' menu shows chips. They
+  are narrower than the square icons (18 by 24 units), so their buttons sit closer.
 - **Formula field.** A `QWidget` that paints the core's view (`core/typeset/src/view.rs`, the list the SVG pictures
   are written from too) in `paintEvent`: every glyph as its outline from the engine's outline tables (a
   `QPainterPath` per outline, read once), rules with `fillRect`, Chinese and other system-font text with `QFont`,

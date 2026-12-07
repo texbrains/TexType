@@ -101,8 +101,9 @@ QSize Button::sizeHint() const
     if (compact_) return {IconButtonSize, IconButtonSize};
     switch (kind_) {
     case Kind::Icon: {
+        // the same room round every drawing: a square icon's button is square, the logo's wider, type's narrower
         const qreal width = controls::iconSize(*drawing_, false).width() + (IconButtonSize - IconSize);
-        return {qMax(IconButtonSize, qCeil(width)), IconButtonSize};
+        return {qCeil(width), IconButtonSize};
     }
     case Kind::Pointer: return {PointerSize, IconButtonSize};
     case Kind::PointerColumn: return {IconButtonSize, PointerSize};

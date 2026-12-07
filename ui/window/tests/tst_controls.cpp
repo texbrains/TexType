@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QSet>
 #include <QTest>
+#include <functional>
 
 using namespace controls;
 using namespace theme;
@@ -44,12 +45,13 @@ private slots:
                     QPainter painter(&image);
                     paintIcon(painter, QRectF(QPointF(1, 1), size), icon, ink, small);
                 }
-                // drawn pixels (the small ones are mostly edges) are in the ink
+                // drawn pixels are in the ink; the small ones are mostly edges (the type of bold, italic and the colours
+                // is fine-lined), so half-covered pixels count too
                 int inked = 0;
                 for (int y = 0; y < image.height(); ++y)
                     for (int x = 0; x < image.width(); ++x) {
                         const QColor pixel = image.pixelColor(x, y);
-                        if (pixel.alpha() >= 128) ++inked;
+                        if (pixel.alpha() >= (small ? 64 : 128)) ++inked;
                         if (pixel.alpha() == 255) QCOMPARE(pixel.rgb(), ink.rgb());
                     }
                 QVERIFY2(inked > 4, qPrintable(QStringLiteral("icon %1 (small: %2) draws nothing").arg(int(icon)).arg(small)));
@@ -68,6 +70,31 @@ private slots:
             for (int x = 0; x < image.width() && !found; ++x) found = image.pixelColor(x, y).rgb() == red.rgb();
         QVERIFY(found);
         delete button;
+    }
+
+    void theBackgroundChipShowsTheColourAndKeepsItsLetterReadable()
+    {
+        // the chip shows its colour; its letter stands out from it: dark on a pale chip, light on a dark one (looked for
+        // in the middle of the button, where only the chip and its letter are; the letter's thin strokes are mostly
+        // edges, so by lightness rather than by exact colour)
+        const auto inMiddle = [](const QImage &image, const std::function<bool(const QColor &)> &test) {
+            const QRect middle(image.width() / 4, image.height() / 4, image.width() / 2, image.height() / 2);
+            for (int y = middle.top(); y <= middle.bottom(); ++y)
+                for (int x = middle.left(); x <= middle.right(); ++x)
+                    if (test(image.pixelColor(x, y))) return true;
+            return false;
+        };
+        for (const QColor &chip : {palette::formulaColours()[3].second, roles().text}) {
+            Button *button = Button::forIcon(Icon::BackgroundColor);
+            button->setApplying(chip);
+            const QImage image = picture(button);
+            QVERIFY(inMiddle(image, [&](const QColor &c) { return c.rgb() == chip.rgb(); }));
+            const bool darkChip = chip.lightnessF() < 0.45;
+            QVERIFY(inMiddle(image, [&](const QColor &c) {
+                return darkChip ? c.lightnessF() > chip.lightnessF() + 0.35 : c.lightnessF() < chip.lightnessF() - 0.35;
+            }));
+            delete button;
+        }
     }
 
     void everyButtonStateLooksDifferent()
