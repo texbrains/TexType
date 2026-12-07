@@ -34,7 +34,8 @@ QBoxLayout *line(Qt::Orientation orientation, QWidget *parent)
     return box;
 }
 
-// The colours (a box): Automatic, the palette as "A" samples five a row, any other colour at the end.
+// The colours (a box): Automatic, the palette as samples five a row (an A for a font colour, a chip for a background),
+// any other colour at the end.
 Popup *openColours(Button *pointer, bool background, bool beside, FormatTarget *target, std::function<void()> refresh)
 {
     auto *popup = new Popup(pointer);
@@ -62,7 +63,9 @@ Popup *openColours(Button *pointer, bool background, bool beside, FormatTarget *
         popup->close();
     };
     auto *automatic = new MenuItem(Texts::automatic(), content);
-    automatic->setIcon(Icon::Sample);
+    // a font colour shows as its A, a background as its chip
+    const Icon sampleIcon = background ? Icon::BackgroundColor : Icon::Sample;
+    automatic->setIcon(sampleIcon);
     automatic->setOn(!current);
     automatic->setLast(true);
     QObject::connect(automatic, &QAbstractButton::clicked, popup, [=] { apply(std::nullopt); });
@@ -72,7 +75,7 @@ Popup *openColours(Button *pointer, bool background, bool beside, FormatTarget *
     const auto colours = palette::formulaColours();
     for (int i = 0; i < int(colours.size()); ++i) {
         const QColor colour = background ? colours[size_t(i)].second : colours[size_t(i)].first;
-        auto *sample = keep(Button::forIcon(Icon::Sample, content));
+        auto *sample = keep(Button::forIcon(sampleIcon, content));
         sample->setApplying(colour);
         sample->setToolTip(Texts::colourName(i));
         sample->setAccessibleName(Texts::colourName(i));
