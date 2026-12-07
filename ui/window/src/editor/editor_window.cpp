@@ -4,6 +4,7 @@
 #include "../controls/floating_box.h"
 #include "../formula/formula_rows.h"
 #include "../layout/module_layout.h"
+#include "../recognition/recognition_module.h"
 #include "../source/source_dock.h"
 #include "../source/source_edit.h"
 #include "../texts.h"
@@ -20,7 +21,6 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStackedWidget>
-#include <QTimer>
 
 namespace editor {
 
@@ -28,9 +28,6 @@ using namespace layout;
 using namespace theme;
 
 namespace {
-
-// how long a message shows
-constexpr int MessageMs = 4000;
 
 // The window's modules and their default places: the layout button first on the bottom edge, then the size, the
 // alignment, the formatting and the LaTeX source toggle; undo / redo then Cancel and Insert at its end; the symbol
@@ -43,6 +40,9 @@ const ModuleSpec SourceSpec{QStringLiteral("source"), false, true, Edge::Bottom,
 const ModuleSpec HistorySpec{QStringLiteral("history"), false, true, Edge::Bottom, Half::End, 10};
 const ModuleSpec ActionsSpec{QStringLiteral("actions"), false, false, Edge::Bottom, Half::End, 20};
 const ModuleSpec SymbolsSpec{QStringLiteral("symbols"), true, true, Edge::Right, Half::Start, 0};
+// the main window's: recognition and the settings after the source toggle
+const ModuleSpec RecognizeSpec{QStringLiteral("recognize"), false, true, Edge::Bottom, Half::Start, 50};
+const ModuleSpec SettingsSpec{QStringLiteral("settings"), false, true, Edge::Bottom, Half::Start, 60};
 
 // the LaTeX source's size where it has a place of its own: its height on the top and bottom, its width on a side
 constexpr QSize SourceSize{320, 190};
@@ -107,7 +107,8 @@ formula::RowsAlignment rowsAlignment(Alignment alignment)
 
 } // namespace
 
-EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, QWidget *parent) : QWidget(parent), purpose_(purpose)
+EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Recognizer *recognizer, QWidget *parent)
+    : QWidget(parent), purpose_(purpose)
 {
     // the colours the colour buttons apply at first: red text, a yellow background
     const auto colours = palette::formulaColours();
@@ -222,6 +223,21 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, QWidget *parent) 
                         });
                         return panel;
                     }});
+    if (purpose_ == Purpose::Copy) {
+        Q_ASSERT_X(recognizer, "EditorWindow", "the main window recognises through the program's recognizer");
+        recognition_ = new recognition::RecognitionModule(this, rows_, recognizer, [this](const QString &text) { showMessage(text); });
+        connect(recognition_, &recognition::RecognitionModule::modelsWanted, this, [this] { emit settingsWanted(true); });
+        connect(rows_, &formula::FormulaRows::imagePasted, recognition_, &recognition::RecognitionModule::fromImage);
+        modules.append({RecognizeSpec, Texts::recognition(), [this](Qt::Orientation orientation) { return recognition_->make(orientation); }});
+        modules.append({SettingsSpec, Texts::settings(), [this](Qt::Orientation) {
+                            auto *button = controls::Button::forIcon(controls::Icon::Settings);
+                            button->setFocusPolicy(Qt::NoFocus);
+                            button->setAccessibleName(Texts::settings());
+                            button->setToolTip(Texts::settings());
+                            connect(button, &QAbstractButton::clicked, this, [this] { emit settingsWanted(false); });
+                            return button;
+                        }});
+    }
     modules_ = new ModuleLayout(modules, LayoutButtonPlace, centre_);
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
@@ -311,23 +327,12 @@ void EditorWindow::closeEvent(QCloseEvent *event)
 
 QString EditorWindow::message() const
 {
-    if (!message_ || !message_->isVisible()) return {};
-    return message_->findChild<QLabel *>()->text();
+    return controls::messageOf(this);
 }
 
 void EditorWindow::showMessage(const QString &text)
 {
-    if (message_) message_->deleteLater();
-    message_ = new controls::FloatingBox(this);
-    auto *label = new QLabel(text, message_);
-    label->setFont(uiFont(QFont::DemiBold, 12));
-    label->setContentsMargins(13, 9, 13, 9);
-    message_->layout()->addWidget(label);
-    message_->adjustSize();
-    message_->move((width() - message_->width()) / 2, height() - 42 - message_->height());
-    message_->show();
-    message_->raise();
-    QTimer::singleShot(MessageMs, message_, &QWidget::deleteLater);
+    controls::showMessage(this, text);
 }
 
 QString EditorWindow::ownLatex()

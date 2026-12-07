@@ -9,7 +9,21 @@ fn main() {
     let text = fs::read_to_string(&source).expect("product.toml is missing");
     let table: toml::Table = text.parse().expect("product.toml is not valid TOML");
     let mut out = String::new();
-    for key in ["name", "vendor", "identifier", "ole_progid", "pipe_name"] {
+    for key in [
+        "name",
+        "vendor",
+        "identifier",
+        "ole_progid",
+        "pipe_name",
+        "word_addin_progid",
+        "word_addin_clsid",
+        "powerpoint_addin_progid",
+        "powerpoint_addin_clsid",
+        "wps_writer_addin_progid",
+        "wps_writer_addin_clsid",
+        "wps_presentation_addin_progid",
+        "wps_presentation_addin_clsid",
+    ] {
         let value = table
             .get(key)
             .and_then(|v| v.as_str())

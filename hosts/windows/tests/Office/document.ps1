@@ -188,7 +188,7 @@ switch ($Action) {
     $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
     $progId = ''
     foreach ($line in [IO.File]::ReadAllLines((Join-Path $root 'product.toml'))) {
-      if ($line -match '^word_addin_progid\s*=\s*"([^"]*)"') { $progId = $Matches[1] }
+      if ($line -match '^wps_writer_addin_progid\s*=\s*"([^"]*)"') { $progId = $Matches[1] }
     }
     $c = (Get-Doc).Application.COMAddIns.Item($progId)
     if (-not $c.Connect) { $c.Connect = $true }

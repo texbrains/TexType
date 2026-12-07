@@ -7,12 +7,18 @@ vendor = "TexType"
 identifier = "com.textype.app"
 ole_progid = "TexType.Formula.1"
 pipe_name = "textype"
-# The Word and WPS Writer add-in (a COM add-in): its class name and class identifier.
+# The COM add-ins, one per host, each with its own class name and class identifier, so that each host keeps its own
+# on/off state and its own records (WPS reads the same Office add-in keys as Word and PowerPoint): Word, PowerPoint,
+# WPS Writer, WPS Presentation. The Word and WPS Writer ones are classes of the same library, as are the PowerPoint
+# and WPS Presentation ones.
 word_addin_progid = "TexType.WordAddIn"
 word_addin_clsid = "3BCA64E4-A161-4DBB-8020-FA0E1A6DE1BC"
-# The PowerPoint and WPS Presentation add-in (a COM add-in): its class name and class identifier.
 powerpoint_addin_progid = "TexType.PowerPointAddIn"
 powerpoint_addin_clsid = "5210D65B-EA93-4701-9BE0-194347555B51"
+wps_writer_addin_progid = "TexType.WpsWriterAddIn"
+wps_writer_addin_clsid = "2AB47DAC-5533-474C-AC54-27D1E33A0B59"
+wps_presentation_addin_progid = "TexType.WpsPresentationAddIn"
+wps_presentation_addin_clsid = "3E97DA53-EC29-4713-BB78-7FC6FA6F1770"
 # Word equation numbers: the prefix of the bookmark a reference points at.
 word_bookmark_prefix = "TexTypeEq_"
 # The formula format (docs/FORMULA-FORMAT.md): the record's format name and the OLE object's streams.

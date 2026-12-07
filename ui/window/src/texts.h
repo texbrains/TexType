@@ -66,6 +66,77 @@ public:
     static QString matrixBorder();
     static QString matrixRowsAndColumns();
 
+    static QString recognition();
+    static QString recognizeScreenRegion();
+    static QString recognizeFrom();
+    static QString screenRegion();
+    static QString imageFile();
+    static QString clipboardImage();
+    static QString imageFilter();
+    static QString noClipboardImage();
+    static QString recognizing();
+    static QString nothingRecognized();
+    static QString modelsMissing();
+    static QString imageUnreadable();
+    static QString packInvalid();
+    static QString downloadDamaged();
+    static QString downloadFailed();
+    static QString recognitionFailed();
+    static QString settings();
+    static QString general();
+    static QString formulas();
+    static QString addins();
+    static QString settingsUnreadable();
+    static QString settingNotSaved();
+    static QString language();
+    static QString followSystem();
+    static QString languageAfterRestart();
+    static QString insertAs();
+    static QString wordEquation();
+    static QString numberFormat();
+    static QString mathFont();
+    static QString computerModern();
+    static QString timesNewtx();
+    static QString chineseFont();
+    static QString songti();
+    static QString kaiti();
+    static QString heiti();
+    static QString pingfang();
+    static QString mathTypeDoubleClick();
+    static QString models();
+    static QString modelsReady();
+    static QString modelsDamaged();
+    static QString modelsNotInstalled();
+    static QString modelsInstalled();
+    static QString download();
+    static QString cancelDownload();
+    static QString installFromFile();
+    static QString packFilter();
+    static QString remove();
+    static QString recognizedNumbers();
+    static QString keep();
+    static QString leaveOut();
+    static QString repair();
+    static QString repaired(const QString &host);
+    static QString repairFailed();
+    static QString registered();
+    static QString notRegistered();
+    static QString notLoaded();
+    static QString mathType();
+    static QString productName();
+    static QString chineseName();
+    static QString englishName();
+    // A message with its detail: "Download failed: ...".
+    static QString withDetail(const QString &text, const QString &detail);
+    // An equation number format's sample, in the order of the settings file's (0 continuous to 4 section-dash).
+    static QString numberSample(int index);
+    // The download's progress: model `model` of `count`, megabytes so far of its total (0: unknown).
+    static QString downloadProgress(int model, int count, qint64 done, qint64 total);
+    // An add-in by its app ("Word", "PowerPoint") and Office's bitness.
+    // a host as the add-ins' state names it ("Word", "PowerPoint", "WpsWriter", "WpsPresentation")
+    static QString hostName(const QString &host);
+    static QString wpsTickOnce();
+
     // The symbol panel's tabs, in their order (0 to 8).
     static QString tab(int index);
     // The formula colours' names, in the order of palette::formulaColours (0 to 8).

@@ -55,8 +55,7 @@ table; 2026-12-05: Qt Widgets, free LGPL Qt pinned to 6.12.1); the editing rules
 | States: hover dot screen, on/pressed hatch, the chosen one between brackets; one Box (paper, ink frame, 2 px top rule, square, hard grey offset shadow) | D |
 | The source in shades of ink, ruled like the formula rows | D |
 
-Tauri hosts only two pages today: the editor window and an empty main window (`ui/app-ui/src/index.ts` writes
-"TexType"). There are no recognition or settings screens yet.
+Since step 8 the main window is the editor with Copy; after it came recognition and the settings window (§3).
 
 ## 2. Size of the work
 
@@ -93,7 +92,8 @@ app              The Rust side of the app as a library (staticlib): the add-ins'
                  settings, layouts, and the C interface the windows call (app/src/ffi; header written by
                  cbindgen). Tauri leaves at step 8.
 ui/window        NEW (README with Owns/Limits). The program: C++ on Qt Widgets, built by CMake. main(), tray,
-                 the windows (the editor, later the main window), theme, shared controls, icons, translations.
+                 the windows (the editor, the main window, the settings), theme, shared controls, icons,
+                 translations.
                  Calls the core only through app's C interface.
 CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library through Corrosion.
 ```
@@ -133,7 +133,16 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   `.ts` file. `app/src/sessions/reasons.rs` takes the resolved language. The add-ins (`hosts/windows/Shared/Texts.cs`)
   read it from the settings the app sends them (`GetSettings`); their ribbon asks for its texts (getLabel,
   getScreentip, getTitle), so a change shows as soon as the add-in has the settings. The setting is changed in the
-  settings screen (built with the main window); until then in the settings file.
+  settings window's general section; it applies when the program starts again.
+- **Main window.** The editor with Copy and two modules more: recognition (`ui/window/src/recognition`: a screen
+  region picked over every screen's picture, an image file, the clipboard's image or an image pasted into the
+  formula; the rows recognised go in at the caret as a paste of rows) and the settings button. Recognition runs in
+  the app (`app/src/recognition.rs`, `core/mathcraft`) on its threads; the answer comes back queued. Without the
+  models it says so and opens the settings at recognition. The settings window (`ui/window/src/settings`) writes
+  each choice to the settings file at once, reading the file again first; its add-ins page (Windows) shows the
+  registration of each host's add-in (Word, PowerPoint, WPS Writer, WPS Presentation) and repairs one host at a time
+  with the code the installer runs (`app/src/install.rs`). The main window
+  keeps its own layout (`main`), the add-ins' window its own (`editor`).
 - **Icons.** The 20 icons' path data is copied once from `icons.tsx` into `ui/window/assets/icons/*.svg` (24-unit
   viewBox, one solid fill), compiled into the program as Qt resources and drawn with `QSvgRenderer`, tinted by a
   role. A colour icon's bar is a second shape tinted with the colour it applies.
@@ -172,9 +181,9 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   library. `ui/kernel`, `ui/editor`, `ui/app-ui`, Vite, React, CodeMirror, `@tauri-apps/cli`, `tauri`, WebView2,
   `tools/typeset-compare` and the recording tools went with it; the engine's data moved to `core/typeset/data` and
   `core/editing/data`, and the sessions recorded from the TypeScript editor stay in `testing/corpus` as expected
-  results. The main window, recognition and settings screens are built in Qt when their turn comes. Packaging
-  (Tauri's NSIS/DMG bundler) is replaced when the installer is made; until then a build is the packaging folder
-  (`npm run package`: the program, the Qt libraries, the C++ runtime, the notices and the bundled fonts).
+  results. Packaging is the packaging folder (`npm run package`: the program, the Qt libraries, the C++ runtime,
+  the notices, the bundled fonts, ONNX Runtime and the add-ins) and the NSIS installer made from it
+  (`npm run installer`, installer/windows).
 
 ## 4. Steps
 

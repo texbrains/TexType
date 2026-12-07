@@ -8,7 +8,8 @@
 // draft the rows are shown only; a draft that does not even preview shows in their place.
 // Insert (Ctrl+S) answers with the rows' LaTeX and the size; closing with the title bar inserts a changed formula,
 // else cancels; a refused insert shows the app's reason at the window's foot. The main window has Copy (Ctrl+S)
-// instead: every row on the clipboard.
+// instead: every row on the clipboard; and two modules more: recognition (recognition/recognition_module.h, also an
+// image pasted into the formula) and the settings button.
 #pragma once
 
 #include "format_controls.h"
@@ -25,11 +26,12 @@ class FormulaRows;
 namespace layout {
 class ModuleLayout;
 }
-namespace controls {
-class FloatingBox;
-}
 namespace source {
 class SourceDock;
+}
+namespace recognition {
+class Recognizer;
+class RecognitionModule;
 }
 class QStackedWidget;
 class QLabel;
@@ -48,10 +50,12 @@ public:
     };
 
     // What the window is for: an add-in's formula (Cancel and Insert), or the program's main window (Copy puts the
-    // formula on the clipboard; closing it only hides it).
+    // formula on the clipboard; closing it only hides it; recognition and the settings button).
     enum class Purpose { Insert, Copy };
 
-    explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Insert, QWidget *parent = nullptr);
+    // `recognizer`: the main window's (Purpose::Copy) recognition.
+    explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Insert, recognition::Recognizer *recognizer = nullptr,
+                          QWidget *parent = nullptr);
     ~EditorWindow() override;
 
     // A formula to edit (empty: a new one) at a size in points; Insert reads "Update" for a formula opened to edit.
@@ -60,6 +64,7 @@ public:
     void refuse(const QString &reason);
 
     formula::FormulaRows *rows() const { return rows_; }
+    recognition::RecognitionModule *recognition() const { return recognition_; }
     source::SourceDock *sourceDock() const { return dock_; }
     // The message the window shows at its foot (empty: none).
     QString message() const;
@@ -77,6 +82,8 @@ public:
 signals:
     void inserted(const QString &latex, double fontSizePt);
     void cancelled();
+    // the settings button, or recognition without the models (`recognition`: open at its section)
+    void settingsWanted(bool recognition);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -95,6 +102,7 @@ private:
     QString ownLatex();
 
     Purpose purpose_;
+    recognition::RecognitionModule *recognition_ = nullptr;
     formula::FormulaRows *rows_;
     QStackedWidget *centre_;
     QLabel *draft_;
@@ -110,7 +118,6 @@ private:
     // what the formula was when opened (size and LaTeX), to tell whether the user changed it
     QString opened_;
     bool finishing_ = false;
-    QPointer<controls::FloatingBox> message_;
     std::array<QPointer<QWidget>, 2> history_;
 };
 

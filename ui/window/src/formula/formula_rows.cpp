@@ -10,6 +10,9 @@
 #include <QImage>
 #include <QInputMethod>
 #include <QInputMethodEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -182,9 +185,14 @@ void FormulaRows::relayout()
     tt_rows_set_width(rows_.get(), width());
     frames_.resize(tt_rows_count(rows_.get()));
     height_ = tt_rows_frames(rows_.get(), frames_.data());
-    const int height = qCeil(height_);
-    if (minimumHeight() != height) {
-        setMinimumHeight(height);
+    // the widest row with the insets around it: a wider row (a long recognised one, a display with its \tag at TeX's
+    // display width) scrolls sideways instead of being cut off
+    double widest = 0;
+    for (const TtRowFrame &f : frames_)
+        widest = qMax(widest, f.rule_left + f.extent.left + f.extent.right + (width() - f.rule_right));
+    const QSize least(qCeil(widest), qCeil(height_));
+    if (minimumSize() != least) {
+        setMinimumSize(least);
         updateGeometry();
     }
 }
@@ -464,6 +472,16 @@ void FormulaRows::pasteText(const QString &text)
 {
     const QByteArray utf8 = text.toUtf8();
     tt_rows_paste(rows_.get(), nullptr, nullptr, utf8.constData());
+    edited();
+}
+
+void FormulaRows::insertRows(const QStringList &rows)
+{
+    if (rows.isEmpty()) return;
+    const QByteArray json = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("lines"), QJsonArray::fromStringList(rows)}})
+                                .toJson(QJsonDocument::Compact);
+    const QByteArray first = rows.first().toUtf8();
+    tt_rows_paste(rows_.get(), json.constData(), first.constData(), nullptr);
     edited();
 }
 

@@ -8,10 +8,16 @@
   (`src/layout`), the editor window and its controls (`src/editor`), the LaTeX source dock (`src/source`: a
   `QTextEdit`, as the plain text box ignores a fixed line height)
 - the program (`program/main.cpp`, `src/program`): TexType.exe starts the app's service behind the add-ins, keeps one
-  copy per user, lives in the tray, shows the main window (the editor with Copy) and the add-ins' editor window; with
-  `--test-door` the Office runs drive the add-ins' window through the app's pipe (`src/program/test_door.cpp`)
+  copy per user, lives in the tray, shows the main window (the editor with Copy, recognition and the settings
+  button), the settings window and the add-ins' editor window; with `--background` it starts in the tray only (the
+  login entry), with `--test-door` the Office runs drive the add-ins' window through the app's pipe
+  (`src/program/test_door.cpp`); `--register` and `--unregister` (Windows) run the install's registration for the
+  installer and end
+- recognition in the main window (`src/recognition`: the screen region capture, the module, the answers of the app's
+  engine on the program's thread) and the settings window with its pages (`src/settings`)
 - the packaging folder's contents (`npm run package`): the program, the Qt libraries it needs, `program/qt.conf`,
-  the C++ runtime and `notices/` (Qt's licence and the offer of its source)
+  the C++ runtime and `notices/` (Qt's licence and the offer of its source); `tools/package.mjs` adds ONNX Runtime
+  and the add-ins
 - the look, in layers (tools/check-structure.mjs, rule 9): `src/theme/palette.h` (the only literal colours),
   `src/theme/roles.h` (what each colour, pattern, line and size is for), the shared controls in `src/controls`
   (`Button`, `FloatingBox`, `MenuItem`, the icons), then the windows, which read roles and use the controls only.

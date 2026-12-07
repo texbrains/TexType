@@ -1,5 +1,6 @@
 #include "texts.h"
 
+#include <QGuiApplication>
 #include <array>
 
 QString Texts::insert() { return tr("Insert"); }
@@ -122,4 +123,97 @@ QString Texts::noPreview() { return tr("no preview", "a candidate that draws not
 QString Texts::matrixSize(int rows, int columns)
 {
     return tr("%1 × %2", "a matrix's rows and columns").arg(rows).arg(columns);
+}
+
+QString Texts::recognition() { return tr("Recognition"); }
+QString Texts::recognizeScreenRegion() { return tr("Recognize a screen region"); }
+QString Texts::recognizeFrom() { return tr("Recognize from"); }
+QString Texts::screenRegion() { return tr("Screen region"); }
+QString Texts::imageFile() { return tr("Image file"); }
+QString Texts::clipboardImage() { return tr("Clipboard image"); }
+QString Texts::imageFilter() { return tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)", "a file dialog's filter: keep the patterns"); }
+QString Texts::noClipboardImage() { return tr("No image on the clipboard"); }
+QString Texts::recognizing() { return tr("Recognizing…"); }
+QString Texts::nothingRecognized() { return tr("Nothing recognized"); }
+QString Texts::modelsMissing() { return tr("Download the recognition models first"); }
+QString Texts::imageUnreadable() { return tr("The image cannot be read"); }
+QString Texts::packInvalid() { return tr("This file is not a model pack"); }
+QString Texts::downloadDamaged() { return tr("The download is damaged; try again"); }
+QString Texts::downloadFailed() { return tr("Download failed"); }
+QString Texts::recognitionFailed() { return tr("Recognition failed"); }
+QString Texts::settings() { return tr("Settings"); }
+QString Texts::general() { return tr("General", "settings section"); }
+QString Texts::formulas() { return tr("Formulas", "settings section"); }
+QString Texts::addins() { return tr("Add-ins", "settings section"); }
+QString Texts::settingsUnreadable() { return tr("The settings file cannot be read"); }
+QString Texts::settingNotSaved() { return tr("The setting was not saved"); }
+QString Texts::language() { return tr("Language"); }
+QString Texts::followSystem() { return tr("System", "a setting that follows the system"); }
+QString Texts::languageAfterRestart() { return tr("The language changes when TexType starts again"); }
+QString Texts::insertAs() { return tr("Insert as"); }
+QString Texts::wordEquation() { return tr("Word equation"); }
+QString Texts::numberFormat() { return tr("Number format", "equation numbers"); }
+QString Texts::mathFont() { return tr("Math font"); }
+QString Texts::computerModern() { return tr("Computer Modern"); }
+QString Texts::timesNewtx() { return tr("Times (newtx)"); }
+QString Texts::chineseFont() { return tr("Chinese font"); }
+QString Texts::songti() { return tr("Songti", "a Chinese font"); }
+QString Texts::kaiti() { return tr("Kaiti", "a Chinese font"); }
+QString Texts::heiti() { return tr("Heiti", "a Chinese font"); }
+QString Texts::pingfang() { return tr("PingFang", "a Chinese font"); }
+QString Texts::mathTypeDoubleClick() { return tr("Double-click on MathType opens"); }
+QString Texts::models() { return tr("Models", "the recognition models"); }
+QString Texts::modelsReady() { return tr("installed"); }
+QString Texts::modelsDamaged() { return tr("damaged"); }
+QString Texts::modelsNotInstalled() { return tr("not installed"); }
+QString Texts::modelsInstalled() { return tr("Models installed"); }
+QString Texts::download() { return tr("Download"); }
+QString Texts::cancelDownload() { return tr("Cancel download"); }
+QString Texts::installFromFile() { return tr("Install from file"); }
+QString Texts::packFilter() { return tr("Model packs (*.zip)", "a file dialog's filter: keep the pattern"); }
+QString Texts::remove() { return tr("Remove"); }
+QString Texts::recognizedNumbers() { return tr("Equation numbers", "of recognized formulas"); }
+QString Texts::keep() { return tr("Keep"); }
+QString Texts::leaveOut() { return tr("Leave out"); }
+QString Texts::repair() { return tr("Repair"); }
+QString Texts::repaired(const QString &host) { return tr("Repaired; restart %1", "the host whose add-in was repaired").arg(host); }
+QString Texts::repairFailed() { return tr("Repair failed"); }
+QString Texts::registered() { return tr("registered"); }
+QString Texts::notRegistered() { return tr("not registered"); }
+QString Texts::notLoaded() { return tr("registered, not loaded at start"); }
+QString Texts::mathType() { return QStringLiteral("MathType"); }
+QString Texts::productName() { return QGuiApplication::applicationDisplayName(); }
+// each language by its own name
+QString Texts::chineseName() { return QStringLiteral("中文"); }
+QString Texts::englishName() { return QStringLiteral("English"); }
+
+QString Texts::withDetail(const QString &text, const QString &detail)
+{
+    return detail.isEmpty() ? text : tr("%1: %2", "a message and its detail").arg(text, detail);
+}
+
+QString Texts::numberSample(int index)
+{
+    static const std::array<const char *, 5> samples = {"(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)"};
+    return QString::fromLatin1(samples[size_t(index)]);
+}
+
+QString Texts::downloadProgress(int model, int count, qint64 done, qint64 total)
+{
+    const auto mb = [](qint64 bytes) { return QString::number(double(bytes) / 1e6, 'f', 1); };
+    if (total <= 0) return tr("Downloading model %1 of %2", "the recognition models").arg(model).arg(count);
+    return tr("Downloading model %1 of %2: %3 of %4 MB", "the recognition models").arg(model).arg(count).arg(mb(done), mb(total));
+}
+
+QString Texts::hostName(const QString &host)
+{
+    if (host == QStringLiteral("WpsWriter")) return tr("WPS Writer");
+    if (host == QStringLiteral("WpsPresentation")) return tr("WPS Presentation");
+    return host; // Word, PowerPoint
+}
+
+QString Texts::wpsTickOnce()
+{
+    return tr("Before the first use, tick %1 (WPS) under COM add-ins in WPS Writer and in WPS Presentation")
+        .arg(productName());
 }

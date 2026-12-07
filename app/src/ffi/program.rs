@@ -102,9 +102,8 @@ pub enum TtStart {
     Failed,
 }
 
-/// The app's threads (the add-ins' pipe, the requests, the conversions).
-#[cfg(windows)]
-fn runtime() -> &'static tokio::runtime::Runtime {
+/// The app's threads (the add-ins' pipe, the requests, the conversions, recognition and the models' download).
+pub(super) fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()

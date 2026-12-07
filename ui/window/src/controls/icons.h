@@ -37,12 +37,15 @@ enum class Icon {
     Close,           // cancel: a solid cross
     Check,           // insert: a solid tick
     Latex,           // the LaTeX source: the LaTeX logo, set as TeX sets it
+    Recognize,       // recognition: a scan frame of four solid corners round a scan bar
+    Settings,        // the settings: three solid slider bars, each with its knob
 };
 
-inline constexpr std::array<Icon, 20> AllIcons = {
+inline constexpr std::array<Icon, 22> AllIcons = {
     Icon::Undo,   Icon::Redo,      Icon::AlignLeft,  Icon::AlignCenter, Icon::AlignRight, Icon::Bold,  Icon::Italic,
     Icon::FontColor, Icon::BackgroundColor, Icon::Sample, Icon::Layout, Icon::Matrix, Icon::CaretDown,
-    Icon::CaretRight, Icon::Trash, Icon::Reset, Icon::Plus, Icon::Close, Icon::Check, Icon::Latex,
+    Icon::CaretRight, Icon::Trash, Icon::Reset, Icon::Plus, Icon::Close, Icon::Check, Icon::Latex, Icon::Recognize,
+    Icon::Settings,
 };
 
 // The size an icon is drawn at: the family's size or small (inside a narrow control).

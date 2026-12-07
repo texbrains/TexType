@@ -5,11 +5,11 @@
 //! `platform`; modules do not reach into each other's internals.
 
 mod automation;
-mod install;
 #[cfg(feature = "legacy-import")]
 mod legacy;
+#[cfg(any(windows, target_os = "macos"))]
+mod ocr;
 mod platform;
-mod recognition;
 #[cfg(any(windows, target_os = "macos"))]
 use app::{render, sessions};
 
@@ -17,9 +17,8 @@ use anyhow::{bail, Result};
 
 const USAGE: &str = "usage:
   app version
-  app models list --models <dir>
-  app models download <model-id> --models <dir>
-  app ocr <image> --models <dir> [--mode formula|mixed|text]
+  app models status | app models download | app models install <pack.zip>   (Windows and macOS)
+  app ocr <image>   (Windows and macOS)
   app render <latex> [--display] [--times] [--emf <file>] [--png <file>]   (Windows and macOS)
   app equation <latex> [--display] [--math-font <name>]   (Windows and macOS)";
 
@@ -34,7 +33,8 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
-    if recognition::command(&args)? {
+    #[cfg(any(windows, target_os = "macos"))]
+    if ocr::command(&args)? {
         return Ok(());
     }
     #[cfg(any(windows, target_os = "macos"))]

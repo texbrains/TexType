@@ -17,6 +17,11 @@ First version of this code: see `docs/SOURCES.md`.
 
 Folders: `Word` (Word and WPS Writer), `PowerPoint` (PowerPoint and WPS Presentation), `Shared` (what both use), `OleObject` (C++), `tests`.
 
+Each library holds two COM classes over the same code, one per host, each with its own identifier (product.toml):
+`Connect` for Word or PowerPoint, `WpsConnect` for WPS Writer or WPS Presentation. WPS reads the same add-in keys as
+Word and PowerPoint, so each host finds both classes; a class connects to nothing and adds no ribbon in the other
+host. Separate identities keep each host's on/off state and records apart.
+
 ## Build and test
 
 The .NET SDK (`dotnet`) and Node are needed; output goes to `target/windows/`. The add-ins target .NET Framework
@@ -33,9 +38,9 @@ code and writes it back to the same JSON (System.Text.Json, in the test only, co
 malformed messages are refused. The product identifiers the add-ins need are generated from `product.toml` at build
 time (`tools/product-csharp.mjs`).
 
-For a development run, register the built Word add-in for the current user with `tests/dev-register.ps1`
+For a development run, register the built Word add-in (its Word and WPS Writer classes) for the current user with `tests/dev-register.ps1`
 (`-Platform x86` for 32-bit Office or WPS, `-Unregister` to remove it), with Word and WPS closed, and start the app
 (`target/package/TexType/TexType.exe` after `npm run package`): the add-in opens its editor through the app. WPS lists a newly
-registered add-in without connecting it: tick it once in WPS's COM add-ins dialog.
+registered add-in without connecting it: tick "TexType (WPS)" once in WPS's COM add-ins dialog.
 
 The tests in real Word and WPS Writer are in `tests/Office` (`node hosts/windows/tests/Office/e2e.mjs word full`).

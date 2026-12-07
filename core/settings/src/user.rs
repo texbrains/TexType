@@ -1,6 +1,6 @@
 //! The user's defaults: the style a new formula gets, the format a new Word or WPS Writer equation is inserted in,
 //! the equation number format of a document that has none yet, how a MathType equation's double-click is handled,
-//! where each window's modules are, and the language.
+//! where each window's modules are, the language, and how formulas are recognised in images.
 
 use crate::{Language, WindowLayout};
 use formula_format::{Faces, Style};
@@ -28,6 +28,31 @@ pub struct UserSettings {
     /// the file and the add-ins' settings message stay as they were.
     #[serde(skip_serializing_if = "Language::follows_system")]
     pub language: Language,
+    /// How formulas are recognised in images. Not written while it is the default, so the file and the add-ins'
+    /// settings message stay as they were.
+    #[serde(skip_serializing_if = "OcrSettings::is_default")]
+    pub ocr: OcrSettings,
+}
+
+/// Recognition: whether a recognised display formula keeps its equation number (as `\tag`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OcrSettings {
+    pub keep_equation_numbers: bool,
+}
+
+impl Default for OcrSettings {
+    fn default() -> Self {
+        OcrSettings {
+            keep_equation_numbers: true,
+        }
+    }
+}
+
+impl OcrSettings {
+    pub fn is_default(&self) -> bool {
+        *self == OcrSettings::default()
+    }
 }
 
 /// How equations are numbered: (1), (1.1), (1-1), (1.1.1) or (1.1-1); the chapter and section numbers come from the
@@ -76,6 +101,7 @@ impl Default for UserSettings {
             number_format: NumberFormat::ChapterDot,
             layouts: BTreeMap::new(),
             language: Language::System,
+            ocr: OcrSettings::default(),
         }
     }
 }
