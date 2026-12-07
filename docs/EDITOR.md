@@ -134,10 +134,11 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   read it from the settings the app sends them (`GetSettings`); their ribbon asks for its texts (getLabel,
   getScreentip, getTitle), so a change shows as soon as the add-in has the settings. The setting is changed in the
   settings window's general section; it applies when the program starts again.
-- **Main window.** The editor with Copy and two modules more: recognition (`ui/window/src/recognition`: a screen
+- **Main window.** The editor with Copy, without the size (an add-in's: the size the formula goes into the document
+  at), and two modules more: recognition (`ui/window/src/recognition`: a screen
   region picked over every screen's picture, an image file, the clipboard's image or an image pasted into the
-  formula; the rows recognised go in at the caret as a paste of rows) and the settings button. Recognition runs in
-  the app (`app/src/recognition.rs`, `core/mathcraft`) on its threads; the answer comes back queued. Without the
+  formula; the rows recognised go in at the caret as a paste of rows; while it runs the button is off, with no message) and
+  the settings button. Recognition runs in the app (`app/src/recognition.rs`, `core/mathcraft`) on its threads; the answer comes back queued. Without the
   models it says so and opens the settings at recognition. The settings window (`ui/window/src/settings`) writes
   each choice to the settings file at once, reading the file again first; its add-ins page (Windows) shows the
   registration of each host's add-in (Word, PowerPoint, WPS Writer, WPS Presentation) and repairs one host at a time
@@ -155,8 +156,9 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   follows the caret rectangle). On a focus change Qt commits the composition on Windows; on the Mac it drops it,
   so the Mac build adds the commit.
 - **LaTeX source.** `QTextEdit` (undo, selection, input methods, scrolling; not `QPlainTextEdit`, which ignores
-  the fixed 24 px line height the ruled lines need) with a `QSyntaxHighlighter` in shades of the ink, line numbers
-  and the ruled lines painted as in Qt's Code Editor example, the bracket pair as extra selections, the completion
+  a fixed line height) with a `QSyntaxHighlighter` in shades of the ink, line numbers painted beside the code as in
+  Qt's Code Editor example (no rules between the lines, no indentation guides, no line beside the numbers: they
+  crossed the code; changed 2026-12-06 at the owner's request), the bracket pair as extra selections, the completion
   list in a `FloatingBox`. Reading the source back, a draft's completeness and preview, the completions and the
   indentation are `core/editing/src/source`.
 - **Clipboard.** `QMimeData` with plain text, `application/x-latex`, the multi-row type and MathML; Qt registers

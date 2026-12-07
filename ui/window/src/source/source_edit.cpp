@@ -110,7 +110,7 @@ protected:
 
 } // namespace
 
-// The line numbers' column, closed off by a hairline.
+// The line numbers' column (set off by space alone, no line).
 class Gutter : public QWidget {
 public:
     explicit Gutter(SourceEdit *edit) : QWidget(edit), edit_(edit) {}
@@ -167,7 +167,7 @@ SourceEdit::~SourceEdit() = default;
 void SourceEdit::setLook()
 {
     // every line 24 px. Qt sets a fixed-height line's baseline at 4/5 of it, lower than the middle the code stands in
-    // today: the rows (rules, numbers, guides) are drawn that much lower, round the code.
+    // today: the line numbers are drawn that much lower, beside the code.
     const QFontMetricsF metrics(font());
     shift_ = qMax(0, qRound(LineHeight * 4 / 5.0 - (LineHeight + metrics.ascent() - metrics.descent()) / 2));
     document()->setDocumentMargin(0);
@@ -506,21 +506,10 @@ void SourceEdit::matchBrackets()
 
 void SourceEdit::paintEvent(QPaintEvent *event)
 {
+    // the code alone: no rules between its lines and no indentation guides (they crossed the code)
     QTextEdit::paintEvent(event);
     const Roles &r = roles();
     QPainter painter(viewport());
-    const int width = viewport()->width();
-    const qreal space = QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' '));
-    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
-        const int top = topOf(block);
-        const int height = qRound(document()->documentLayout()->blockBoundingRect(block).height());
-        if (top > event->rect().bottom()) break;
-        if (top + height < event->rect().top()) continue;
-        // a hairline under every line, a guide at every step of its indentation
-        painter.fillRect(QRect(0, top + height - 1, width, 1), r.line);
-        for (int step = 1; step <= leadingSpaces(block.text()) / 2; ++step)
-            painter.fillRect(QRectF(TextLeft + step * 2 * space - 1, top, 1, LineHeight - 1), r.line);
-    }
     // the bracket pair at the caret in a hairline frame
     if (partner_ >= 0) {
         painter.setPen(QPen(r.mark, 1));
@@ -542,14 +531,13 @@ void SourceEdit::paintGutter(QPaintEvent *event)
     const Roles &r = roles();
     QPainter painter(gutter_);
     painter.fillRect(event->rect(), r.surface);
-    painter.fillRect(QRect(GutterWidth, 0, 1, gutter_->height()), r.line);
     const int current = textCursor().blockNumber();
     for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
         const int top = topOf(block);
         const int height = qRound(document()->documentLayout()->blockBoundingRect(block).height());
         if (top > event->rect().bottom()) break;
         if (top + height < event->rect().top()) continue;
-        painter.fillRect(QRect(0, top + height - 1, GutterWidth, 1), r.line);
+        // the caret's line in the ink, the others faint
         const bool here = block.blockNumber() == current;
         painter.setPen(here ? r.text : r.codeFaint);
         painter.setFont(codeFont(here ? QFont::DemiBold : QFont::Normal, NumberSize));

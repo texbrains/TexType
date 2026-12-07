@@ -129,13 +129,15 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     dock_->hide();
 
     QList<Module> modules;
-    modules.append({SizeSpec, Texts::size(), [this](Qt::Orientation orientation) {
-                        return makeSizeControl(orientation, fontSizePt_, [this](double pt) {
-                            fontSizePt_ = pt;
-                            modules_->remake();
-                            rows_->setFocus();
-                        });
-                    }});
+    // the size the formula goes into the document at: only for an add-in (the main window copies LaTeX)
+    if (purpose_ == Purpose::Insert)
+        modules.append({SizeSpec, Texts::size(), [this](Qt::Orientation orientation) {
+                            return makeSizeControl(orientation, fontSizePt_, [this](double pt) {
+                                fontSizePt_ = pt;
+                                modules_->remake();
+                                rows_->setFocus();
+                            });
+                        }});
     modules.append({AlignmentSpec, Texts::alignment(), [this](Qt::Orientation orientation) {
                         return makeAlignmentControls(orientation, alignment_, [this](Alignment alignment) {
                             alignment_ = alignment;

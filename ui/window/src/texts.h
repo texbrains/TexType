@@ -74,7 +74,6 @@ public:
     static QString clipboardImage();
     static QString imageFilter();
     static QString noClipboardImage();
-    static QString recognizing();
     static QString nothingRecognized();
     static QString modelsMissing();
     static QString imageUnreadable();

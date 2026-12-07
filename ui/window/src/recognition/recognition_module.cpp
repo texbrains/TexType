@@ -136,8 +136,8 @@ void RecognitionModule::fromClipboard()
 void RecognitionModule::fromImage(const QImage &image)
 {
     if (!ready()) return;
+    // no message while it runs: the button is off until the rows (or why not) come
     if (button_) button_->setEnabled(false);
-    message_(Texts::recognizing());
     recognizer_->recognize(image);
 }
 
