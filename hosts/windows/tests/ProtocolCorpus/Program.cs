@@ -43,6 +43,28 @@ void Check(string kind, Func<byte[], byte[]> roundTrip)
 Check("requests", bytes => Protocol.Encode(Protocol.DecodeRequest(bytes)));
 Check("responses", bytes => Protocol.Encode(Protocol.DecodeResponse(bytes)));
 
+// The protocol's version and size limit are core/protocol's (its tests compare them with the same file).
+using (var constants = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(args[0], "constants.json"))))
+{
+    var version = constants.RootElement.GetProperty("protocol").GetUInt32();
+    var size = constants.RootElement.GetProperty("maxMessageBytes").GetInt32();
+    var ok = version == Protocol.Version && size == Protocol.MaxMessageBytes;
+    if (!ok) failures++;
+    Console.WriteLine($"constants: {(ok ? "ok" : $"the app has protocol {version}, {size} bytes")}");
+}
+
+// Every error code the add-ins know is one the app sends: a stored response has it.
+var stored = Directory.GetFiles(Path.Combine(args[0], "responses"), "*.json")
+    .Select(file => Protocol.DecodeResponse(File.ReadAllBytes(file)).Body)
+    .OfType<AppError>()
+    .Select(error => error.Code)
+    .ToHashSet();
+foreach (var code in Enum.GetValues(typeof(ErrorCode)).Cast<ErrorCode>().Where(code => !stored.Contains(code)))
+{
+    failures++;
+    Console.WriteLine($"no stored response with {code}");
+}
+
 // Strings that need escapes, and numbers, written as JSON that reads back the same.
 var awkward = new FormulaEdited(new WordEquationFormula("q\"b\\s/n\nr\rt\tc\u0001\u001f eé 公式 𝑥", 10.5));
 var written = Protocol.Encode(new Response(7, awkward));

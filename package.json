@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "check:structure": "node tools/check-structure.mjs",
-    "check": "node tools/check-structure.mjs && npm run check:window && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo build -p app --no-default-features",
+    "check": "node tools/check-structure.mjs && npm run check:window && npm run check:addins && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo build -p app --no-default-features",
     "check:window": "node tools/check-window.mjs",
+    "check:addins": "node tools/check-addins.mjs",
     "package": "node tools/package.mjs",
     "installer": "node tools/installer.mjs"
   }
