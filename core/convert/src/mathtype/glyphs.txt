@@ -8,8 +8,6 @@
 2224	Euclid_Math_One	2224	8C	mo	doesnotdivide
 228A	Euclid_Math_Two	228A	D6	mo	subsetnotequal
 228B	Euclid_Math_Two	228B	D7	mo	supersetnotequal
-2288	Euclid_Math_Two	2288	DA	mo	notreflexsubset
-2289	Euclid_Math_Two	2289	DB	mo	notreflexsuperset
 2ACB	Euclid_Math_Two	EA44	DC	mo	subsetornotdbleql
 2ACC	Euclid_Math_Two	EA45	DD	mo	supersetornotdbleql
 2220	Symbol	2220	D0	mi	angle
@@ -210,3 +208,27 @@
 21A6	MT_Extra	21A6	61	mo	mapsto
 21BD	MT_Extra	21BD	87	mo	leftharpoondown
 21C0	MT_Extra	21C0	86	mo	rightharpoonup
+# MathType 6.9b's own import of every symbol of TexType's command table (2026-12-08, testing/corpus/mathtype/
+# symbols.jsonl); the last column the TeX command (the fonts' glyph names not read)
+21D5	MT_Extra	21D5	63	mo	Updownarrow
+21CC	MT_Extra	21CC	83	mo	rightleftharpoons
+2196	MT_Extra	2196	5E	mo	nwarrow
+2197	MT_Extra	2197	5A	mo	nearrow
+2198	MT_Extra	2198	5D	mo	searrow
+2199	MT_Extra	2199	5B	mo	swarrow
+227A	MT_Extra	227A	70	mo	prec
+227B	MT_Extra	227B	66	mo	succ
+2250	MT_Extra	2250	42	mo	doteq
+2243	MT_Extra	2243	3B	mo	simeq
+2299	MT_Extra	2299	65	mo	odot
+25B1	MT_Extra	25B1	59	mo	parallelogram
+2035	MT_Extra	2035	60	mi	backprime
+22C4	Symbol	22C4	E0	mo	diamond
+22E0	Euclid_Math_Two	22E0	BE	mo	npreceq
+22E1	Euclid_Math_Two	22E1	BF	mo	nsucceq
+2288	Euclid_Math_Two	EA42	D8	mo	nsubseteq
+2289	Euclid_Math_Two	EA43	D9	mo	nsupseteq
+# the small triangles TeX's \triangleright and \triangleleft draw: MathType has no glyph of their own; its triangles,
+# as MathType's editor stores the one its palette inserts (an equation the owner made in MathType 6.9, 2026-12-08)
+25B9	MT_Extra	22B3	3E	mo	triangleright
+25C3	MT_Extra	22B2	3C	mo	triangleleft
