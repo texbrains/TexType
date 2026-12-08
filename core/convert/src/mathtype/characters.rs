@@ -205,14 +205,19 @@ pub(super) fn identifier(c: char, variant: &str) -> Glyph {
         };
     }
     if c.is_alphabetic() {
-        return plain(
-            if italic {
-                TYPEFACE_VARIABLE
-            } else {
-                TYPEFACE_TEXT
-            },
-            c,
-        );
+        let typeface = if italic {
+            TYPEFACE_VARIABLE
+        } else {
+            TYPEFACE_TEXT
+        };
+        // a letter no text font holds but one of MathType's own fonts does (ℏ, MT Extra's planckover2pi): that glyph
+        // in its plain style, as MathType stores \hbar (the glyph is slanted already: italic would slant it twice)
+        if drawable(plain(typeface, c)).is_err() {
+            if let Some(glyph) = font_glyph(c) {
+                return glyph;
+            }
+        }
+        return plain(typeface, c);
     }
     if c.is_ascii_digit() {
         return plain(TYPEFACE_NUMBER, c);

@@ -20,7 +20,8 @@ public:
     // Next to the opener: below it or above, where there is more room (`beside`: right or left of it, towards the
     // window's middle).
     void openNear(bool beside);
-    // At a window point (the right-click menu), or right of another box (a sub-menu), else left of it.
+    // At a window point (the right-click menu: a press on its opener closes it too), or right of another box (a
+    // sub-menu), else left of it.
     void openAt(QPoint windowPoint);
     void openBeside(QWidget *box);
     // Escape and outside presses close it only through its parent menu (a sub-menu).
@@ -32,6 +33,7 @@ signals:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 private:
     void place(QPoint at);

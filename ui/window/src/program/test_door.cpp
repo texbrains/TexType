@@ -35,7 +35,7 @@ const QHash<QString, Qt::Key> &namedKeys()
     return keys;
 }
 
-// One key press and release sent to the part of the window with the focus (the formula before the window had any), as
+// One key press and release sent to the part of the panel with the focus (the formula before the panel had any), as
 // the system sends a real key.
 void sendKey(editor::EditorWindow &window, int key, Qt::KeyboardModifiers modifiers, const QString &text)
 {
@@ -74,12 +74,15 @@ void typeKeys(editor::EditorWindow &window, const QString &keys)
     }
 }
 
-// A button of the window by what it does.
+// A button of the panel by what it does.
 QAbstractButton *button(editor::EditorWindow &window, const QString &name)
 {
     QStringList names;
     if (name == QStringLiteral("insert")) names = {Texts::insert(), Texts::update()};
-    else if (name == QStringLiteral("cancel")) names = {Texts::cancel()};
+    else if (name == QStringLiteral("inline")) names = {Texts::inlineMark()};
+    else if (name == QStringLiteral("display")) names = {Texts::displayMark()};
+    else if (name == QStringLiteral("numbered")) names = {Texts::numbering()};
+    else if (name == QStringLiteral("close")) names = {Texts::closePanel()};
     else if (name == QStringLiteral("source")) names = {Texts::showLatexSource(), Texts::hideLatexSource()};
     for (auto *b : window.findChildren<QAbstractButton *>())
         if (b->isVisible() && (names.contains(b->text()) || names.contains(b->accessibleName()))) return b;
@@ -89,8 +92,11 @@ QAbstractButton *button(editor::EditorWindow &window, const QString &name)
 QByteArray stateOf(editor::EditorWindow &window)
 {
     QJsonObject state;
-    state[QStringLiteral("open")] = false;
     state[QStringLiteral("visible")] = window.isVisible();
+    state[QStringLiteral("focused")] = window.isActiveWindow();
+    static const QStringList marks = {QStringLiteral("inline"), QStringLiteral("display"), QStringLiteral("numbered")};
+    state[QStringLiteral("mark")] = window.editing() ? QJsonValue() : QJsonValue(marks[int(window.mark())]);
+    state[QStringLiteral("writing")] = window.writing();
     state[QStringLiteral("latex")] = window.rows()->latex();
     const QString message = window.message();
     state[QStringLiteral("message")] = message.isEmpty() ? QJsonValue() : QJsonValue(message);
@@ -116,7 +122,9 @@ void testDoor(editor::EditorWindow &window, const QByteArray &action, std::funct
     else if (kind == QStringLiteral("set")) window.rows()->setLatex(a.value(QStringLiteral("latex")).toString());
     else if (kind == QStringLiteral("paste")) window.rows()->pasteText(a.value(QStringLiteral("text")).toString());
     else if (kind == QStringLiteral("press")) {
-        if (QAbstractButton *b = button(window, a.value(QStringLiteral("button")).toString())) b->click();
+        const QString name = a.value(QStringLiteral("button")).toString();
+        if (name == QStringLiteral("leave")) window.leave();
+        else if (QAbstractButton *b = button(window, name)) b->click();
     } else if (kind == QStringLiteral("focus")) {
         if (a.value(QStringLiteral("part")).toString() == QStringLiteral("source")) window.sourceDock()->edit()->setFocus();
         else window.rows()->setFocus();

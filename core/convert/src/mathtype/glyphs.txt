@@ -17,6 +17,7 @@
 2222	MT_Extra	2222	53	mi	sphericalangle
 00AE	Symbol	00AE	D2	mi	circledR
 2127	MT_Extra	2127	4A	mi	mho
+210F	MT_Extra	210F	68	mi	planckover2pi
 219A	Euclid_Math_One	219A	BC	mo	nleftarrow
 219B	Euclid_Math_One	219B	BD	mo	nrightarrow
 219E	Euclid_Math_One	219E	B3	mo	twoheadleftarrow

@@ -7,7 +7,7 @@ pub use settings::{EquationFormat, NumberFormat};
 
 /// Version of the app <-> add-in protocol. A peer with another version is refused with a clear message instead of
 /// being half understood.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -22,9 +22,18 @@ pub enum RequestBody {
     Hello(Hello),
     /// The user's settings (requirement A5: add-ins keep none of their own).
     GetSettings,
-    /// Opens the editor for one equation. Answered when the user inserts it (`formulaEdited`) or closes the editor
-    /// (`cancelled`); the connection waits meanwhile.
-    EditEquation(EditEquation),
+    /// Shows the formula panel under the caret of a host window, for the place the caret is at: a new formula, or the
+    /// equation the caret is on (the panel shows it to edit). Answered with `shown` at once. The add-in sends it when
+    /// the user opens the panel (ribbon, double-click, the panel's shortcut) and, while the panel is open, whenever the
+    /// caret moves.
+    Panel(Panel),
+    /// Waits for what the user does in the panel for this add-in: answered with `panelInsert`, `panelClosed` or
+    /// `panelSummon` (`after` says how the add-in's previous `panelInsert` ended). One wait per
+    /// connection; the connection waits meanwhile. The panel acts for the add-in of its last `panel`.
+    PanelWait { after: Option<PanelAfter> },
+    /// Makes the formula for LaTeX the user inserted from the panel, for a place the add-in describes as for the
+    /// panel: answered with `formulaEdited`, or `conversionFailed` with the reason worded for the user.
+    WriteFormula(WriteFormula),
     /// Sets the format new Word and WPS Writer equations are inserted in. Answered with the settings.
     SetInsertFormat { format: EquationFormat },
     /// Remembers the equation number format the user chose last: a document without numbers starts with it. Answered
@@ -42,13 +51,13 @@ pub enum RequestBody {
     /// From another copy of the app (host `app`), started while this one runs: shows the main window. Answered with
     /// `shown`. Not an add-in message.
     ShowMainWindow,
-    /// The test door, served only by an app started with `--test-door` (the Office runs): an action in the add-ins'
-    /// editor window, done through the window's own paths, answered with `editorState` once it is done. Not an add-in
+    /// The test door, served only by an app started with `--test-door` (the Office runs): an action in the formula
+    /// panel, done through the panel's own paths, answered with `editorState` once it is done. Not an add-in
     /// message.
     EditorTest(EditorTest),
 }
 
-/// What the test door does in the add-ins' editor window.
+/// What the test door does in the formula panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum EditorTest {
@@ -57,28 +66,34 @@ pub enum EditorTest {
     /// Keys typed into the part of the window that has the focus: characters, and named keys in braces (`{End}`,
     /// `{Enter}`, `{Down}`, `{Ctrl+A}`).
     Keys { keys: String },
-    /// The formula set to this LaTeX, as if it had been opened with it.
+    /// The formula set to this LaTeX, as if it had been typed.
     Set { latex: String },
     /// Text pasted into the formula (the user's clipboard is not used).
     Paste { text: String },
-    /// A button pressed: `insert`, `cancel`, or `source` (the LaTeX source shown or hidden).
+    /// A button pressed: `insert`, `inline` or `display` (the shape of a new formula), `numbered` (a display formula's
+    /// number on or off), `close`, `leave` (what Esc does: back to the document) or `source` (the LaTeX source shown or
+    /// hidden).
     Press { button: String },
     /// The focus moved to `formula` or `source`.
     Focus { part: String },
-    /// The window drawn into a PNG file at this path.
+    /// The panel drawn into a PNG file at this path.
     Picture { path: String },
 }
 
-/// The add-ins' editor window as the test door reads it.
+/// The formula panel as the test door reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorState {
-    /// A formula is open in the window.
-    pub open: bool,
     pub visible: bool,
+    /// The panel has the focus.
+    pub focused: bool,
+    /// The shape a new formula goes in; none while the panel edits an equation of the document.
+    pub mark: Option<PanelMark>,
+    /// An insert is being written (the add-in has not answered yet).
+    pub writing: bool,
     /// The rows' LaTeX.
     pub latex: String,
-    /// The message the window shows (a refused insert), if any.
+    /// The message the panel shows (a refused insert), if any.
     pub message: Option<String>,
     /// The LaTeX source's text while it is open.
     pub source: Option<String>,
@@ -89,6 +104,71 @@ pub struct EditorState {
     pub templates: usize,
 }
 
+/// The panel for a host window: where the caret is, what it is at, and whether the panel takes the focus.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Panel {
+    /// The host's top-level window (its handle), which owns the panel.
+    pub window: u64,
+    /// The caret's line on the screen, in physical pixels: the panel goes under it (above it near the screen's foot).
+    /// None when the host gives no place for the caret (out of view, scrolled away; a PowerPoint caret it gives no
+    /// bounds for): the panel appears under the window's middle, and a shown panel stays where it is.
+    pub caret: Option<ScreenRect>,
+    pub place: PanelPlace,
+    /// The panel comes to the front with the focus (opened by the user), rather than only following the caret.
+    pub focus: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// What the caret is at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PanelPlace {
+    /// Text: a new formula goes there, in the shape `mark` (inline in text, display in an empty paragraph, numbered
+    /// after the numbered-equation button).
+    New { mark: PanelMark },
+    /// An equation (described as for `writeFormula`): the panel shows it to edit.
+    Equation { equation: EditEquation },
+    /// What the panel shows stays; it only follows the caret (a host that cannot read the caret's place on every move:
+    /// PowerPoint reads a slide's equations from a saved copy).
+    Unchanged,
+}
+
+/// The shape a new formula is inserted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelMark {
+    Inline,
+    Display,
+    Numbered,
+}
+
+/// How the add-in's last `panelInsert` ended.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PanelAfter {
+    /// Written: the panel empties (a new formula) or keeps the updated equation.
+    Written,
+    /// Not written: the panel keeps the formula and shows why (worded for the user).
+    Refused { message: String },
+}
+
+/// The LaTeX inserted from the panel and the place it goes: the equation it replaces (its description, as `panel`
+/// sent it), or a new formula's (its format none: the user's insert format; its number for a numbered one).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteFormula {
+    pub latex: String,
+    pub equation: EditEquation,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NumberEquations {
@@ -97,7 +177,7 @@ pub struct NumberEquations {
     pub math_font: String,
 }
 
-/// One Word equation to number: its export (as in `editEquation`) and its size.
+/// One Word equation to number: its export (as `EditEquation` holds it) and its size.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NumberEquation {
@@ -118,9 +198,9 @@ pub struct ConvertEquations {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConvertEquation {
-    /// The equation as the host exports it (as in `editEquation`; empty for a MathType object on a slide).
+    /// The equation as the host exports it (as `EditEquation` holds it; empty for a MathType object on a slide).
     pub word_open_xml: String,
-    /// A MathType object on a slide: the object itself (an OLE compound file, base64), as in `editEquation`.
+    /// A MathType object on a slide: the object itself (an OLE compound file, base64), as `EditEquation` holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub math_type_object: Option<String>,
     pub format: EquationFormat,
@@ -207,6 +287,7 @@ pub enum Converted {
     },
 }
 
+/// An equation the panel edits, or the place of a new one (`panel`, `writeFormula`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditEquation {
@@ -283,7 +364,7 @@ pub enum ResponseBody {
     Settings {
         settings: UserSettings,
     },
-    /// The formula the user inserted in the editor, at the size chosen there.
+    /// The answer to `writeFormula`: the formula to write.
     FormulaEdited {
         formula: Formula,
     },
@@ -295,10 +376,20 @@ pub enum ResponseBody {
     LatexConverted {
         paragraphs: Vec<Vec<FoundLatex>>,
     },
-    /// The user closed the editor without inserting.
+    /// A `panelWait` that no longer waits: the add-in sent another one.
     Cancelled,
-    /// The answer to `showMainWindow`.
+    /// The answer to `showMainWindow` and to `panel`.
     Shown,
+    /// The user inserted from the panel (Ctrl+Enter, or the insert button): the LaTeX and the shape chosen in the
+    /// panel (for a new formula; an edited equation keeps its own).
+    PanelInsert {
+        latex: String,
+        mark: PanelMark,
+    },
+    /// The user closed the panel: the add-in stops following the caret until the panel is opened again.
+    PanelClosed,
+    /// The panel's shortcut was pressed in this add-in's host: the add-in answers with `panel` (with the focus).
+    PanelSummon,
     /// The answer to `editorTest`.
     EditorState {
         state: EditorState,
@@ -316,11 +407,9 @@ pub enum ErrorCode {
     ProtocolMismatch,
     /// The request is not a message of this protocol.
     BadRequest,
-    /// Another formula is open in the editor; the app brings it to the front.
-    Busy,
-    /// The equation could not be read into the editor; the message says why.
+    /// The equation could not be read into the panel; the message says why.
     UnreadableEquation,
-    /// The editor window could not be shown.
+    /// The panel could not be shown (the app runs without windows), or the test door's window did not answer.
     EditorFailed,
     /// The settings file cannot be read (damaged, or written by a newer release).
     SettingsUnreadable,

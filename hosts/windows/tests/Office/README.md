@@ -2,14 +2,14 @@
 
 **Owns**
 
-- end-to-end runs of the Word / WPS Writer add-in: its Ribbon buttons, the app's editor window and the document as
+- end-to-end runs of the Word / WPS Writer add-in: its Ribbon buttons, the app's formula panel and the document as
   the host wrote it
 
 **Limits**
 
 - drives the hosts without global input: COM for the document, UI Automation and window messages for the Ribbon,
-  the app's test door for the editor window (`editor-page.mjs`: keys through the window's own key path, its buttons
-  clicked by the window, its state read back)
+  the app's test door for the formula panel (`editor-page.mjs`: keys through the panel's own key path, its buttons
+  clicked by the panel, its state read back)
 - each run writes its own documents; nothing here is a stored fixture
 
 ## Run
@@ -26,20 +26,20 @@ node hosts/windows/tests/Office/e2e.mjs wps inserts
 
 Each run starts `target/package/TexType/TexType.exe --test-door` and works in
 `target/office-tests/<host>-<mode>-<time>/`: the document, `e2e.log`, `app.log`, and on a failure screenshots of the
-host and the editor. It stops at the first failure and ends with `RESULT: PASSED` or `RESULT: FAILED`.
+host and the panel. It stops at the first failure and ends with `RESULT: PASSED` or `RESULT: FAILED`.
 
 | Mode | Checks |
 | --- | --- |
-| `full` | insert inline and display, edit, Undo/Redo, save and reopen, five edits in a row, Cancel, edit the display equation |
-| `inserts` | inline at a paragraph's end, display after an inline equation, inside text, at a paragraph's start, in a table cell, inside an equation (joined), in an empty paragraph (the host makes it display) |
-| `edge` | inside a hyperlink (insert and edit), at the start of its text and in front of it, inside a content control, a fraction and a join in its numerator, in a heading with its own indents, spacing and alignment (its formatting kept), with Track Changes on |
+| `full` | insert inline and display, edit, Undo/Redo, save and reopen, five edits in a row, Esc without inserting, edit the display equation |
+| `inserts` | inline at a paragraph's end, display after an inline equation, inside text, at a paragraph's start, in a table cell, the caret inside an equation (the panel edits it), in an empty paragraph (the mark says display; set to inline, it stays inline in Word; WPS makes it display, its own rule), Word in front again after the insert and text typed right after an inserted equation going after it (Word) |
+| `edge` | inside a hyperlink (insert and edit), at the start of its text and in front of it, inside a content control, a fraction, in a heading with its own indents, spacing and alignment (its formatting kept), with Track Changes on |
 | `source` | the LaTeX source view's completion; an unknown command keeps the window open with the reason |
 | `file-undo` | an equation written in the file, edited and undone |
 | `convert` | LaTeX in the text to Word equations (a display formula in running text gets its own paragraph) and, with MathType chosen, to MathType objects; the whole document to MathType, back to Word equations and to LaTeX; the selection to LaTeX and back; formulas failing in the middle of a batch (one the app cannot convert, one in a locked content control) are listed and stay, the others are written, one Undo |
 | `mathtype` | the Ribbon's "Insert as" menu, an inline and a display MathType object (lowered onto the baseline; the display one in an MTDisplayEquation paragraph after a tab), edits of both, save and reopen, resizing with the handles (a corner in proportion; a side: Word stretches one way, WPS keeps the proportions; kept through save and reopen, normal size again after an edit), Word equations again after switching back |
 | `numbering` | numbered equations in chapters (chapter 1 before the first heading and continuing into it, a hidden break after the second), every number moving on after an insert, update numbers after a deletion, an edit keeping its number, a MathType number, the five formats, removing and numbering the selection, numbering the document, references to a Word equation and a MathType number following a format change, the whole document to MathType and back with numbers and references kept, an insert right after a heading without its break, a break the user put on a heading not doubled by an update, a display equation after a heading in a body paragraph, a numbered equation at the end of a heading with its break (written after the break: no second break, no extra chapter), save and reopen; WPS: numbers updated by themselves after a deletion by hand (two Undos bring the equation back, a Redo updates again), numbers saved by Word, in a document opened meanwhile, shown and saved right with nothing to undo |
 
-| `types` | every formula type of `formulas.mjs` inline, display and numbered, as Word equations and as MathType objects: written as that kind, read back by the editor as written (or as the host writes it) |
+| `types` | every formula type of `formulas.mjs` inline, display and numbered, as Word equations and as MathType objects: written as that kind, read back by the panel as written (or as the host writes it) |
 | `places` | each kind in a list item, in the last paragraph, before a table, before a heading, in a table cell (a numbered one is refused there) and with Track Changes on, in both formats: one Undo and one Redo each, every paragraph's XML as before apart from the formula |
 | `paste` | numbered equations copied and pasted, cut and pasted elsewhere (the user's clipboard is kept in files and put back); update numbers puts every number in order and a reference follows its equation |
 | `budgets` | the commands timed on a generated thesis (631 formulas, 8 chapters) and on a 200-formula document, from the click to the host's last change, each against its budget in `budgets.mjs` (about twice the time measured on the development PC); `THESIS=<docx>` uses a thesis numbered in an earlier run, `ONLY=<regex>` times only the matching commands |
@@ -63,9 +63,9 @@ its programs).
 
 | Mode | Checks |
 | --- | --- |
-| `full` | an inline equation in a text box's text (the spaces around it kept, the text's size), a display one in a centred paragraph of its own, one in a table cell (three Undo steps: PowerPoint records its own Insert Equation and Professional commands as steps), one without a caret in a new text box at 18 pt, an edit in place, Cancel, save and reopen |
+| `full` | an inline equation in a text box's text (the spaces around it kept, the text's size), a display one in a centred paragraph of its own, one in a table cell (three Undo steps: PowerPoint records its own Insert Equation and Professional commands as steps), one without a caret in a new text box at 18 pt, an edit in place, Esc without inserting, save and reopen |
 | `convert` | LaTeX in two text boxes to PowerPoint equations (inline in its text, display alone in its box), the whole presentation to MathType (the equation alone in its box becomes an object in its place; the one sharing its box with text stays and the summary says so), back to PowerPoint equations, and to LaTeX text; one Undo and one Redo for each |
-| `types` | every formula type of `formulas.mjs` inline and display as PowerPoint equations, and as MathType objects (the one insert button), each without a caret (its own box or object): written as that kind, read back by the editor as written (or as the host writes it); `ONLY=<regex>` runs the matching cases |
+| `types` | every formula type of `formulas.mjs` inline and display as PowerPoint equations, and as MathType objects, each without a caret (its own box or object): written as that kind, read back by the panel as written (or as the host writes it); `ONLY=<regex>` runs the matching cases |
 | `places` | in a title placeholder (inline), in a bulleted list item of a content placeholder (display: the item is split, the equation and the text after it without a bullet), a MathType object with the caret in a placeholder (its own shape); one Undo and one Redo each; LaTeX in a group is left by a conversion |
 | `budgets` | the whole presentation's conversions timed on a deck of `SLIDES` (30) slides of 10 formulas: LaTeX to PowerPoint equations, to MathType, back to PowerPoint equations, to LaTeX, each against its budget in `e2e-slides.mjs` (about twice the time measured on the development PC) |
 | `mathtype` | with "Insert as" MathType (one insert button): a MathType object in the middle of the slide, another with the caret in text (its own shape, the text untouched), an edit of an animated object (in place at the same scale, the animation moved to it, one Undo and one Redo), save and reopen |

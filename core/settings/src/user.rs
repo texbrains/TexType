@@ -32,7 +32,14 @@ pub struct UserSettings {
     /// settings message stay as they were.
     #[serde(skip_serializing_if = "OcrSettings::is_default")]
     pub ocr: OcrSettings,
+    /// The key that opens the formula panel while Word, WPS or PowerPoint is in front ("Alt+Shift+Z": modifiers, then
+    /// the key, as Qt writes a key sequence).
+    pub panel_shortcut: String,
 }
+
+/// The panel's key unless the user chose another (decided 2026-12-07: free in Word, WPS and system-wide on the
+/// owner's machine, MathType installed).
+pub const DEFAULT_PANEL_SHORTCUT: &str = "Alt+Shift+Z";
 
 /// Recognition: whether a recognised display formula keeps its equation number (as `\tag`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +109,7 @@ impl Default for UserSettings {
             layouts: BTreeMap::new(),
             language: Language::System,
             ocr: OcrSettings::default(),
+            panel_shortcut: DEFAULT_PANEL_SHORTCUT.into(),
         }
     }
 }

@@ -1,17 +1,21 @@
 //! The Windows named pipe the add-ins connect to: `\\.\pipe\<pipe_name>-<Windows session id>`, one pipe instance
-//! per connection, messages framed as core/protocol says. The pipe's default security lets only this user (and
+//! per connection, messages framed as core/protocol says. Each connection has its own number for the panel, which also
+//! knows the host process at the other end (the panel's shortcut goes to the add-in whose host is in front). The pipe's default security lets only this user (and
 //! administrators) write to it; remote clients are refused. Another copy of the app asks for the main window on it;
-//! with the test door open (`--test-door`, for the Office runs) a test client drives the add-ins' editor window.
+//! with the test door open (`--test-door`, for the Office runs) a test client drives the formula panel.
 
 use super::{
-    convert_equations, edit_equation, latex_to_equations, number_equations, set_insert_format,
-    set_number_format, settings,
+    convert_equations, latex_to_equations, number_equations, set_insert_format, set_number_format,
+    settings, show_panel, write_formula,
 };
+use crate::panel::{self, Connection};
 use protocol::{
     decode_request, encode_response, frame, welcome, ErrorCode, Hello, Host, Request, RequestBody,
     Response, ResponseBody, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
 };
 use std::io::{self, Read, Write};
+use std::os::windows::io::AsRawHandle;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
@@ -63,8 +67,40 @@ async fn serve(name: String, mut listening: NamedPipeServer, test_door: bool) {
     }
 }
 
+/// A connection's end: the panel forgets it (and hides when it worked for it).
+struct Ended(Connection);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        panel::disconnected(self.0);
+    }
+}
+
+/// The process at the other end of the pipe (the add-in's host).
+fn client_process(pipe: &NamedPipeServer) -> u32 {
+    let mut process = 0u32;
+    // SAFETY: a plain Win32 call on the connected pipe's handle; `process` is a valid out pointer for the call.
+    let found = unsafe {
+        windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId(
+            pipe.as_raw_handle(),
+            &mut process,
+        )
+    };
+    if found == 0 {
+        eprintln!(
+            "the add-in's process is not known: {}",
+            io::Error::last_os_error()
+        );
+    }
+    process
+}
+
 /// One add-in's connection: `hello`, then requests one at a time, until the add-in closes it.
 async fn connection(mut pipe: NamedPipeServer, test_door: bool) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let _ended = Ended(id);
+    let process = client_process(&pipe);
     let Some(bytes) = read_message(&mut pipe).await? else {
         return Ok(());
     };
@@ -136,23 +172,22 @@ async fn connection(mut pipe: NamedPipeServer, test_door: bool) -> io::Result<()
             RequestBody::EditorTest(_) if !test_door => {
                 refusal(ErrorCode::BadRequest, "the test door is closed")
             }
-            RequestBody::EditorTest(action) => match crate::editor_window::test(action).await {
+            RequestBody::EditorTest(action) => match panel::test(action).await {
                 Some(state) => ResponseBody::EditorState { state },
-                None => refusal(ErrorCode::EditorFailed, "the editor window did not answer"),
+                None => refusal(ErrorCode::EditorFailed, "the panel did not answer"),
             },
             RequestBody::ShowMainWindow => {
-                crate::editor_window::show_main();
+                panel::show_main();
                 ResponseBody::Shown
             }
-            RequestBody::EditEquation(edit) => {
+            RequestBody::Panel(request) => show_panel(process, request),
+            RequestBody::WriteFormula(request) => write_formula(host, request).await,
+            RequestBody::PanelWait { after } => {
                 let mut probe = [0u8; 1];
                 tokio::select! {
-                    body = edit_equation(host, edit) => body,
+                    body = panel::wait(id, process, host, after) => body,
                     // the add-in sends nothing while it waits: end of file, an error or stray bytes mean it is gone
-                    _ = pipe.read(&mut probe) => {
-                        crate::editor_window::abort();
-                        return Ok(());
-                    }
+                    _ = pipe.read(&mut probe) => return Ok(()),
                 }
             }
         };

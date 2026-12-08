@@ -23,6 +23,9 @@ QLabel *heading(const QString &text);
 // The setting's name and its choices; `chosen` gets the value of the one clicked, which becomes the chosen one.
 QWidget *choiceRow(const QString &name, const QList<Choice> &choices, const QString &current,
                    std::function<void(const QString &)> chosen);
+// The setting's name and a key (as Qt writes a key sequence): a click on the key waits for the next key pressed with a
+// modifier (Escape keeps the old one); `chosen` gets it, and the row shows it once `chosen` answers true.
+QWidget *keyRow(const QString &name, const QString &current, std::function<bool(const QString &)> chosen);
 // A line of text (a state, a progress), in the muted colour when `muted`.
 QLabel *stateLine(bool muted = false);
 // Widgets side by side from the left.

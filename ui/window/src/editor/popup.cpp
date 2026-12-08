@@ -55,6 +55,9 @@ void Popup::openNear(bool beside)
 
 void Popup::openAt(QPoint windowPoint)
 {
+    // opened at a point of what opened it (the right-click menu on the rows): a press anywhere outside the box closes
+    // it, on the rows too (they open the next menu)
+    opener_.clear();
     place(windowPoint);
 }
 
@@ -75,6 +78,13 @@ bool Popup::inside(QPoint global) const
     for (const Popup *child : parentWidget()->findChildren<Popup *>())
         if (child->parentPopup_ == this && child->isVisible() && child->inside(global)) return true;
     return false;
+}
+
+void Popup::mousePressEvent(QMouseEvent *event)
+{
+    // a press no control in the box took stays in the box: it does not reach the window under it (the panel moves on
+    // a press that reaches it, and the move would take the release from the box's control)
+    event->accept();
 }
 
 bool Popup::eventFilter(QObject *, QEvent *event)

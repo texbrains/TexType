@@ -884,6 +884,48 @@ fn first_template(records: &[Record]) -> Option<(u8, u16)> {
     })
 }
 
+/// Every CHAR of a record tree, in order (embellishments aside).
+fn chars(records: &[Record]) -> Vec<mtef::Char> {
+    let mut found = Vec::new();
+    for record in records {
+        match record {
+            Record::Char(c) => found.push(c.clone()),
+            Record::Line(line) => found.extend(chars(&line.content)),
+            Record::Template(t) => found.extend(chars(&t.content)),
+            Record::Pile(p) => found.extend(chars(&p.content)),
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn hbar_is_mathtype_s_own_glyph() {
+    // MathType 7.9's own equation for E=\hbar\omega, typed in its TeX input (its record 102 keeps that TeX): its
+    // \hbar is MT Extra's planckover2pi (MTCode U+210F, position 0x68) in that style's plain face, which is already
+    // slanted
+    let genuine = mtef::read(&base64("BQEABwlEU01UNwAAZi9UZVggSW5wdXQgTGFuZ3VhZ2UAXGRpc3BsYXlzdHlsZSBFPVxoYmFyXG9tZWdhABNXaW5BbGxCYXNpY0NvZGVQYWdlcwARBVRpbWVzIE5ldyBSb21hbgARA1N5bWJvbAARBUNvdXJpZXIgTmV3ABEETVQgRXh0cmEAE1dpbkFsbENvZGVQYWdlcwARBsvOzOUAEgAIIS9Fj0QvQVD0EA9HX0FQ8h8eQVD0FQ9BAPRF9CX0j0JfQQD0EA9DX0EA9I9F9CpfSPSPQQD0EA9A9I9Bf0j0EA9BKl9EX0X0X0X0X0EPDAEAAQABAgICAgACAAEBAQADAAEABAAFAAoBABAAAAAAAAAADwECAINFAAIEhj0APQIEiw8haAIEhMkDdwAA")).unwrap();
+    let planck = |records: &[Record]| {
+        chars(records)
+            .into_iter()
+            .find(|c| c.mt_code == Some(0x210F))
+    };
+    let theirs = planck(&genuine.records).expect("MathType's \\hbar");
+    for token in [
+        "<mi>&#x210F;</mi>",
+        "<mi mathvariant=\"normal\">&#x210F;</mi>",
+        "<mi mathvariant=\"italic\">&#x210F;</mi>",
+    ] {
+        let mathml = format!("<math><mi>E</mi><mo>=</mo>{token}<mi>&#x3C9;</mi></math>");
+        let written = convert::mathtype::write::from_mathml(&mathml, true)
+            .unwrap_or_else(|error| panic!("{token}: {error}"));
+        assert_eq!(planck(&written.records), Some(theirs.clone()), "{token}");
+    }
+    // read back as the command it was typed with
+    let latex = convert::omml::word_equation_latex(&read::to_mathml(&genuine)).unwrap();
+    assert_eq!(latex, r"E=\hbar\omega");
+}
+
 #[test]
 fn enclosure_sides_are_written_as_mathtype_draws_them() {
     // MathType 6.9 crashes on its box template with other sides than all, left and top, right and bottom

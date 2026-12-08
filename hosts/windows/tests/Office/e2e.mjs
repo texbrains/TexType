@@ -126,6 +126,7 @@ async function inserts() {
   log("document", await snapshot());
   await insert("inline at a paragraph's end", "行内公式", "a+b", () => word("caret", { Where: "end" }),
     (s, b) => s.e.length === 1 && s.e[0][0] === "a+b" && !s.e[0][1] && s.p[0].replace(/\r$/, "") === "TexType test: a+b" && s.p.length === b.p.length);
+
   await insert("display right after an inline equation", "行间公式", "c=d", null,
     (s, b) => s.e.length === 2 && s.e[1][0] === "c=d" && s.e[1][1] && s.p[1].replace(/\r$/, "") === "c=d" && s.p.length === b.p.length + 1);
   await insert("inline inside text", "行内公式", "y", () => word("caret-at", { Index: 3, Offset: 6 }),
@@ -135,15 +136,35 @@ async function inserts() {
     (s, b) => s.e.length === 4 && s.e[2][0] === "z" && !s.e[2][1] && s.p[2].replace(/\r$/, "") === "zSecondy paragraph." && s.p.length === b.p.length);
   await insert("inline in a table cell", "行内公式", "t", () => word("caret-cell"),
     (s, b) => s.e.length === 5 && s.p.some((p) => /^cellt(\r\u0007)?$/.test(p)) && s.p.length === b.p.length);
-  // between a and + (the math italic a counts as two characters)
-  await insert("inline with the caret inside an equation (joins it)", "行内公式", "x", () => word("caret-at", { Index: 1, Offset: 16 }),
-    (s, b) => s.e.length === 5 && s.e[0][0] === "ax+b" && !s.e[0][1] && s.p.length === b.p.length);
-  // the host's own rule: an equation alone in its paragraph is a display equation
-  await insert("inline in an empty paragraph (the host makes it display)", "行内公式", "w", () => word("caret-last"),
-    (s, b) => s.e.length === 6 && s.e[5][0] === "w" && s.e[5][1] && s.p.length === b.p.length);
+  // the caret inside an equation (between a and +: the math italic a counts as two characters): the panel edits it
+  log(await word("caret-at", { Index: 1, Offset: 16 }));
+  await press("公式");
+  await waitFor("the panel edits the equation", async () => { const p = await page.state(); return p.visible && p.mark === null; });
+  check((await page.value()) === "a+b", "the caret inside a+b: the panel shows it to edit");
+  await finish(CANCEL);
+  // an empty paragraph: the panel's mark says display; set to inline, the equation stays inline there
+  log(await word("caret-last"));
+  await press("公式");
+  await waitFor("the panel for a new formula", async () => { const p = await page.state(); return p.visible && p.mark !== null; });
+  await sleep(700);
+  check((await page.state()).mark === "display", "an empty paragraph: the mark is display");
+  // (WPS makes an equation alone in its paragraph display, whatever it was written as: its rule is kept)
+  await insert(`inline in an empty paragraph (${WPS ? "WPS makes it display" : "the mark keeps it inline"})`, "行内公式", "w", null,
+    (s, b) => s.e.length === 6 && s.e[5][0] === "w" && s.e[5][1] === WPS && s.p.length === b.p.length);
+  if (!WPS) {
+    // the caret an insert leaves is outside the equation: text typed there goes after it (Word also keeps a caret
+    // inside the math zone at the same place; WPS's equations are not readable out of process)
+    log(await word("append", { Name: "Typed after: ", Where: "caret" }));
+    await openEditor("行内公式");
+    await page.type("c");
+    await finish(INSERT);
+    check((await word("front")) === "WINWORD", "a written insert gives Word the focus back");
+    const typed = (await word("type-here", { Name: "x" })).normalize("NFKC");
+    check(!typed.split("|").some((text) => text.includes("x")), `text typed right after an inserted equation is not in it (${typed})`);
+  }
 }
 
-// Writing next to a hyperlink, a content control and tracked changes, and joining inside a fraction.
+// Writing next to a hyperlink, a content control and tracked changes, and a fraction.
 async function edge() {
   const snapshot = async () => {
     const s = await state();
@@ -187,10 +208,6 @@ async function edge() {
   };
   await write("inline fraction at a paragraph's end", "行内公式", fractionKeys, () => word("caret-after-text", { Index: 2, Name: "paragraph." }),
     (s) => s.e.some((x) => x[0].replace(/[^0-9]/g, "") === "12"));
-  await write("join inside the fraction's numerator", "行内公式", "x", () => word("caret-after-text", { Index: 2, Name: "1" }),
-    (s, b) => s.e.length === b.e.length);
-  const fraction = (await state()).equations.find((x) => /<m:f>|<m:f /.test(x.xml ?? ""));
-  check(fraction && /<m:num>[\s\S]*>1<[\s\S]*>x<[\s\S]*<\/m:num>/.test(fraction.xml), "x joined the numerator after 1");
   // the paragraph keeps its own formatting (Word gives it the imported package paragraph's)
   await write("inline in a heading with its own indents", "行内公式", "q", () => word("caret-after-text", { Index: 6, Name: "styled" }),
     (s, b) => s.p[5] === "styledq text" && s.f === b.f);
@@ -224,7 +241,7 @@ async function source() {
   const message = await waitFor("the refusal shown", async () => (await page.state()).message);
   log("message", message);
   check(/nosuchcommand/.test(message), "the window names the unknown command");
-  check((await page.openFormula()) !== "null", "the formula is still open");
+  check(/nosuchcommand/.test(await page.value()), "the formula stays in the panel");
   await finish(CANCEL);
   check((await state()).equations.length === 0, "nothing was written");
 }

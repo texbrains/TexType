@@ -27,14 +27,9 @@ public static class Texts
     public static string Caption => "TexType";
 
     // Ribbon. A "\n" is where WPS breaks a large button's label (Word wraps by itself).
-    public static string InlineEquation => Pick("行内公式", "Inline Equation");
-    public static string DisplayEquation => Pick("行间公式", "Display Equation");
+    public static string FormulaPanel => Pick("公式", "Formula");
     public static string EditEquation => Pick("编辑公式", "Edit Equation");
-    public static string InlineEquationWps => Pick("行内\n公式", "Inline \nEquation");
-    public static string DisplayEquationWps => Pick("行间\n公式", "Display \nEquation");
     public static string EditEquationWps => Pick("编辑\n公式", "Edit \nEquation");
-    public static string InsertEquation => Pick("插入公式", "Insert Equation");
-    public static string InsertEquationWps => Pick("插入\n公式", "Insert \nEquation");
     public static string InsertAs(string format) => Pick($"插入为：{format}", $"Insert as: {format}");
     public static string HostEquationFormat(bool wps) => wps ? Pick("WPS 公式", "WPS Equation") : Pick("Word 公式", "Word Equation");
     public static string MathTypeFormat => "MathType";

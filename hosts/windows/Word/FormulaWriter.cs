@@ -116,7 +116,10 @@ internal static class FormulaWriter
             selection = word.Selection;
             switch (placement.Caret)
             {
-                case CaretPlace.AfterFormula: selection.SetRange(written.End, written.End); break;
+                case CaretPlace.AfterFormula:
+                    selection.SetRange(written.End, written.End);
+                    if (item is EquationItem && !OfficeHost.IsWps) LeaveMathZone(selection);
+                    break;
                 case CaretPlace.AfterDisplay: EquationLayout.CaretAfterDisplay(selection, written); break;
                 case CaretPlace.OnFormula: written.Select(); break;
             }
@@ -127,6 +130,13 @@ internal static class FormulaWriter
             ComObjects.Release(written);
         }
     }
+
+    // Word keeps two carets at the end of a math zone, at the same position: inside it (typing extends the equation)
+    // and outside it (typing writes text). A caret set by position is inside; the → key at the zone's end is Word's
+    // own way out, which keeps the position (measured 12-07, Word 16: Q typed after SetRange went into the equation,
+    // after SetRange and MoveRight it went after it). WPS has one caret there, outside (Q typed after SetRange went
+    // after the equation; a move right went past the paragraph mark), so it is not moved.
+    private static void LeaveMathZone(Selection selection) => selection.MoveRight(WdUnits.wdCharacter, 1);
 
     /// <summary>
     /// The core step: <paramref name="item"/> over <paramref name="target"/> (a range, or a collapsed caret), inside an

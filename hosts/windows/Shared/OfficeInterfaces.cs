@@ -75,9 +75,6 @@ public interface IRibbonCallbacks
     [DispId(5)]
     string GetLabel(IRibbonControl control);
 
-    [DispId(6)]
-    bool GetVisible(IRibbonControl control);
-
     [DispId(7)]
     string GetScreentip(IRibbonControl control);
 

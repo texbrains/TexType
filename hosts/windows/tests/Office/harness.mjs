@@ -18,24 +18,20 @@ export const SLIDES = HOST === "powerpoint" || WPP;
 const PROCESS = WPP ? "wpp" : SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
 // WPS Writer's Ribbon buttons and menus by their order on the tab, and each menu's items by their order in it (none of
 // them has a UI Automation name); items are named as in Word ("Word 公式" reads "WPS 公式" there)
-const WPS_BUTTONS = { "行内公式": 1, "行间公式": 2, "编辑公式": 3, "编号公式": 5, "插入引用": 6, "更新编号": 7 };
+const WPS_BUTTONS = { "公式": 1, "编辑公式": 2, "编号公式": 4, "插入引用": 5, "更新编号": 6 };
 const WPS_MENUS = {
-  "插入为": [4, "Word 公式", "MathType"],
-  "编号": [8, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "插入章分隔符", "插入节分隔符"],
-  "转换": [9, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
-  "LaTeX": [10, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
+  "插入为": [3, "Word 公式", "MathType"],
+  "编号": [7, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "插入章分隔符", "插入节分隔符"],
+  "转换": [8, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
+  "LaTeX": [9, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
-// the same in WPS Presentation (no numbering; "PowerPoint 公式" reads "WPS 公式" there); while MathType is the
-// insert format one insert button stands for inline and display, so the controls after it move one place left
-const WPP_BUTTONS = { "行内公式": 1, "行间公式": 2, "插入公式": 1, "编辑公式": 3 };
+// the same in WPS Presentation (no numbering; "PowerPoint 公式" reads "WPS 公式" there)
+const WPP_BUTTONS = { "公式": 1, "编辑公式": 2 };
 const WPP_MENUS = {
-  "插入为": [4, "PowerPoint 公式", "MathType"],
-  "转换": [5, "转为 PowerPoint 公式", "转为 MathType", "全部转为 PowerPoint 公式", "全部转为 MathType"],
-  "LaTeX": [6, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
+  "插入为": [3, "PowerPoint 公式", "MathType"],
+  "转换": [4, "转为 PowerPoint 公式", "转为 MathType", "全部转为 PowerPoint 公式", "全部转为 MathType"],
+  "LaTeX": [5, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
-let wppMathType = false;
-// a WPS Presentation control's place on the tab, as the insert format leaves it
-const wppPlace = (place, button) => (wppMathType && button !== "插入公式" && place > 1 ? place - 1 : place);
 // Ribbon clicks posted in WPS: the window they reached (Writer's Ribbon host, a presentation's frame)
 const WPS_RIBBON = /bosa_sdm|PP12FrameClass|PPTFrameClass/;
 export const kit = path.dirname(fileURLToPath(import.meta.url));
@@ -73,7 +69,7 @@ export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-
 // a TexType Ribbon button
 export async function press(button) {
   if (!WPS && !WPP) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
-  const nth = WPP ? wppPlace(WPP_BUTTONS[button], button) : WPS_BUTTONS[button];
+  const nth = (WPP ? WPP_BUTTONS : WPS_BUTTONS)[button];
   const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth)]);
   if (!WPS_RIBBON.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
@@ -85,17 +81,13 @@ export async function menu(prefix, item) {
   const [nth, ...items] = (WPP ? WPP_MENUS : WPS_MENUS)[prefix];
   const down = items.indexOf(item) + 1;
   if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(WPP ? wppPlace(nth, prefix) : nth), "-Down", String(down)]);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
   if (!/menu item/.test(result)) throw new Error(`the menu item was not chosen: ${result}`);
   return result;
 }
 // the insert format (Word: until the menu's label shows it; WPS: a moment for the setting to be saved)
 export async function insertFormat(item) {
-  // WPS Presentation: the layout the format left (the app keeps the format chosen last): one insert button for
-  // MathType makes five controls, the inline and display buttons six
-  if (WPP) wppMathType = /buttons 5\b/.test(await ps("ribbon.ps1", ["-Wps", "-Count"]));
   log(await menu("插入为", item));
-  wppMathType = item === "MathType";
   if (WPS || WPP) return sleep(1500);
   await waitFor(`insert format ${item}`, async () => (await menu("插入为")).endsWith(item));
 }
@@ -147,26 +139,46 @@ export async function popups() {
 export function check(cond, message) { if (!cond) throw new Error(`check failed: ${message}`); log("ok", message); }
 export const same = (actual, expected, what) => check(JSON.stringify(actual) === JSON.stringify(expected), `${what}: ${JSON.stringify(actual)}`);
 
-// Opens the editor with a Ribbon button; returns the formula shown in it.
+// The panel for a command as the runs name them: 行内公式, 行间公式 and 插入公式 open it with the Ribbon's 公式 for a
+// new formula (emptied, inline or display chosen, unnumbered), 编号公式 for a numbered one (emptied), 编辑公式 for the
+// selected equation. Returns the formula it shows.
+const NEW_MARKS = { "行内公式": "inline", "行间公式": "display", "插入公式": "display", "编号公式": "numbered" };
+const WAITING = "\\text{waiting}";
 export async function openEditor(button) {
-  log(await press(button));
+  const mark = NEW_MARKS[button];
+  // an equation to edit: the add-in's answer replaces what the panel shows (perhaps the same equation again)
+  if (!mark && (await page.state()).visible) await page.set(WAITING);
+  log(await press(mark && button !== "编号公式" ? "公式" : button));
   try {
-    await waitFor("editor shown", async () => (await page.state()).open);
+    await waitFor("panel shown", async () => {
+      const s = await page.state();
+      return s.visible && !s.writing && (mark ? s.mark !== null : s.mark === null && s.latex !== WAITING);
+    });
   } catch (error) {
     await popups();
     throw error;
   }
+  // the add-in's answer to the press has arrived (the panel follows it once)
   await sleep(700);
+  if (mark) {
+    await page.set("");
+    await page.button(mark === "inline" ? "inline" : "display");
+    if (mark !== "inline" && ((await page.state()).mark === "numbered") !== (mark === "numbered")) await page.button("numbered");
+    check((await page.state()).mark === mark, `the panel's mark is ${mark}`);
+  }
   return page.value();
 }
+// Inserts from the panel (INSERT), or goes back to the document without inserting (CANCEL, as Esc).
 export async function finish(re) {
-  check(await page.button(re), `pressed ${re}`);
-  try {
-    await waitFor("editor closed", async () => (await page.openFormula()) === "null");
-  } catch (error) {
-    log("message", JSON.stringify((await page.state()).message));
-    throw error;
+  if (re === CANCEL) {
+    await page.button("leave");
+    await sleep(800);
+    return;
   }
+  check(await page.button(re), `pressed ${re}`);
+  await waitFor("insert written", async () => !(await page.state()).writing);
+  const message = (await page.state()).message;
+  if (message) throw new Error(`the insert was not written: ${message}`);
   await sleep(1200);
   if ((await popups()).length) {
     // the add-in's error is in the status bar too (PowerPoint has none)
@@ -175,7 +187,7 @@ export async function finish(re) {
   }
 }
 export const INSERT = "insert";
-export const CANCEL = "cancel";
+export const CANCEL = "leave";
 
 // Writes with the editor, then checks one Undo (the document exactly as before) and one Redo (exactly as after).
 export async function undoableCase(snapshot, name, button, typed, place, expected, end = false) {

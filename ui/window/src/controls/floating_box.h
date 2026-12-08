@@ -19,6 +19,8 @@ protected:
 
 // A message over the foot of `window` for a few seconds (it deletes itself); the window's earlier one goes.
 FloatingBox *showMessage(QWidget *window, const QString &text);
+// Takes the window's message away (none: nothing happens).
+void clearMessage(QWidget *window);
 // The message `window` shows (empty: none).
 QString messageOf(const QWidget *window);
 

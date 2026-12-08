@@ -36,8 +36,9 @@ public sealed class WpsConnect : AddIn
 }
 
 /// <summary>
-/// What Word and WPS Writer load: the ribbon, its commands and the double-click on an equation; only in the host of the
-/// class (in the other host it connects to nothing and adds no ribbon).
+/// What Word and WPS Writer load: the ribbon, its commands, the formula panel (opened from the ribbon or by a
+/// double-click on an equation, following the caret while open); only in the host of the class (in the other host it
+/// connects to nothing and adds no ribbon).
 /// </summary>
 [ComVisible(true)]
 [ClassInterface(ClassInterfaceType.None)]
@@ -51,7 +52,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     private WordApplication? word;
     private OfficeDispatcher? dispatcher;
-    private EquationCommands? commands;
+    private WordPanel? panelHost;
+    private PanelSession? panel;
     private ConversionCommands? conversions;
     private NumberingCommands? numbering;
     private SettingsCache? settings;
@@ -66,12 +68,20 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         word = (WordApplication)application;
         dispatcher = new OfficeDispatcher();
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
-        commands = new EquationCommands(word, dispatcher, hello);
+        settings = new SettingsCache(dispatcher, hello);
+        settings.Changed += () => ribbon?.Invalidate();
+        var app = word;
+        panelHost = new WordPanel(word, () => settings.Current);
+        panel = new PanelSession(hello, dispatcher, panelHost, error => Feedback.Report(app, error),
+            OfficeHost.IsWps ? null : panelHost.CaretPlace);
+        word.WindowSelectionChange += OnSelectionChange;
+        word.WindowActivate += OnWindowActivate;
+        // the add-in waits for the panel from now on, so its shortcut works at once (once the host has finished
+        // connecting it; started from OnStartupComplete instead, the shortcut stayed unregistered in WPS, 12-07)
+        dispatcher.Post(panel.Start);
         conversions = new ConversionCommands(word, dispatcher, hello);
         numbering = new NumberingCommands(word, dispatcher, hello, () => ribbon?.Invalidate());
         word.DocumentChange += OnDocumentChange;
-        settings = new SettingsCache(dispatcher, hello);
-        settings.Changed += () => ribbon?.Invalidate();
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
         if (OfficeHost.IsWps)
         {
@@ -99,15 +109,19 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         if (word is not null)
         {
             word.WindowBeforeDoubleClick -= OnWindowBeforeDoubleClick;
+            word.WindowSelectionChange -= OnSelectionChange;
+            word.WindowActivate -= OnWindowActivate;
             word.DocumentChange -= OnDocumentChange;
             if (OfficeHost.IsWps) word.DocumentOpen -= OnDocumentOpen;
         }
         watch?.Dispose();
         watch = null;
+        panel?.Dispose();
+        panel = null;
+        panelHost = null;
         dispatcher?.Dispose();
         word = null;
         dispatcher = null;
-        commands = null;
         conversions = null;
         numbering = null;
         settings = null;
@@ -127,16 +141,15 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public void OnAction(IRibbonControl control)
     {
-        var (app, edits) = (word!, commands!);
+        var app = word!;
         // Called by Office: every failure is reported to the user instead of reaching Word.
         try
         {
             switch (control.Id)
             {
-                case RibbonXml.InlineButton: edits.Insert(display: false); break;
-                case RibbonXml.DisplayButton: edits.Insert(display: true); break;
-                case RibbonXml.EditButton: edits.EditSelected(settings!.Current); break;
-                case Ribbon.NumberedButton: edits.InsertNumbered(settings!.Current); break;
+                case RibbonXml.PanelButton: panel!.Open(); break;
+                case RibbonXml.EditButton: EditSelected(); break;
+                case Ribbon.NumberedButton: panel!.Open(numberedFormula: true); break;
                 case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
                 case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
@@ -203,8 +216,6 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         }
     }
 
-    public bool GetVisible(IRibbonControl control) => true;
-
     // The "Insert as" menu shows the insert format; every other text is the ribbon's own, in the current language.
     public string GetLabel(IRibbonControl control) => control.Id == RibbonXml.InsertFormatMenu
         ? RibbonXml.InsertFormatLabel(settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat,
@@ -240,18 +251,47 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         ribbon?.Invalidate();
     }
 
-    // The first click has put the caret where the user clicked: on an equation, the editor opens instead of Word's
-    // own double-click.
-    private void OnWindowBeforeDoubleClick(Selection selection, ref bool cancel)
+    // The panel for the selected equation; none selected: the user is told.
+    private void EditSelected()
     {
-        var (app, edits) = (word!, commands!);
+        var selection = word!.Selection;
         try
         {
-            cancel = edits.EditAt(selection, settings!.Current);
+            using var equation = panelHost!.Existing(selection, touching: true)
+                ?? throw new InvalidOperationException(Texts.NoEquationSelected);
+            panel!.Open(onEquation: true);
+        }
+        finally
+        {
+            ComObjects.Release(selection);
+        }
+    }
+
+    // The first click has put the caret where the user clicked: on an equation, the panel opens for it instead of Word's
+    // own double-click (a MathType object MathType opens is left to it).
+    private void OnWindowBeforeDoubleClick(Selection selection, ref bool cancel)
+    {
+        var app = word!;
+        try
+        {
+            using var equation = panelHost!.Existing(selection, touching: true);
+            if (equation is null) return;
+            cancel = true;
+            panel!.Open(onEquation: true);
         }
         catch (Exception error)
         {
             Feedback.Report(app, error);
         }
+    }
+
+    // The caret moved: the open panel follows.
+    private void OnSelectionChange(Selection selection) => panel?.CaretMoved();
+
+    // Another window is active: the open panel follows it, and the add-in waits for the panel again if the app had gone.
+    private void OnWindowActivate(Document document, Window window)
+    {
+        panel?.Start();
+        panel?.CaretMoved();
     }
 }

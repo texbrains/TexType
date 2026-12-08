@@ -42,7 +42,8 @@ pub use messages::{
     decode_request, encode_response, welcome, ConvertEquation, ConvertEquations, ConvertTarget,
     Converted, EditEquation, EditorState, EditorTest, EquationFormat, EquationNumbering, ErrorCode,
     Formula, FoundLatex, Hello, Host, LatexToEquations, NumberEquation, NumberEquations,
-    NumberFormat, Request, RequestBody, Response, ResponseBody, TextParagraph, PROTOCOL_VERSION,
+    NumberFormat, Panel, PanelAfter, PanelMark, PanelPlace, Request, RequestBody, Response,
+    ResponseBody, ScreenRect, TextParagraph, WriteFormula, PROTOCOL_VERSION,
 };
 
 #[cfg(test)]

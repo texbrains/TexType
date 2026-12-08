@@ -16,12 +16,51 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>Insert and close</source>
-        <translation>插入并关闭</translation>
+        <source>Shape and insert</source>
+        <translation>形式与插入</translation>
     </message>
     <message>
-        <source>Cancel and insert</source>
-        <translation>取消与插入</translation>
+        <source>Insert as inline or display formula</source>
+        <translation>插入为行内或行间公式</translation>
+    </message>
+    <message>
+        <source>Inline</source>
+        <comment>a new formula&apos;s shape</comment>
+        <translation>行内</translation>
+    </message>
+    <message>
+        <source>Display</source>
+        <comment>a new formula&apos;s shape</comment>
+        <translation>行间</translation>
+    </message>
+    <message>
+        <source>Numbered</source>
+        <comment>a display formula&apos;s number</comment>
+        <translation>编号</translation>
+    </message>
+    <message>
+        <source>Number the display formula</source>
+        <translation>给行间公式编号</translation>
+    </message>
+    <message>
+        <source>Close the panel</source>
+        <translation>关闭面板</translation>
+    </message>
+    <message>
+        <source>Formula panel</source>
+        <translation>公式面板</translation>
+    </message>
+    <message>
+        <source>Formula panel shortcut</source>
+        <translation>公式面板快捷键</translation>
+    </message>
+    <message>
+        <source>Press a key with Ctrl, Alt or Shift</source>
+        <translation>按下带 Ctrl、Alt 或 Shift 的键</translation>
+    </message>
+    <message>
+        <source>Another program uses this key</source>
+        <translation>此快捷键已被其他程序占用</translation>
     </message>
     <message>
         <source>Enter a formula before inserting</source>
@@ -71,22 +110,6 @@
     <message>
         <source>Resize the panel</source>
         <translation>调整面板大小</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <translation>字号</translation>
-    </message>
-    <message>
-        <source>Formula font size</source>
-        <translation>公式字号</translation>
-    </message>
-    <message>
-        <source>Chinese sizes</source>
-        <translation>中文字号</translation>
-    </message>
-    <message>
-        <source>Point sizes</source>
-        <translation>磅值</translation>
     </message>
     <message>
         <source>Alignment</source>

@@ -2,7 +2,8 @@
 
 **Owns**
 
-- the connection to the app
+- the connection to the app, and the add-ins' side of the formula panel (`PanelSession`: following the caret,
+  waiting for the user's actions, writing an insert through the host's `IEquationEdit`)
 - the UI-thread dispatcher, progress and cancellation
 - ribbon icons and texts
 

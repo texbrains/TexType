@@ -6,13 +6,13 @@ using WordApplication = Microsoft.Office.Interop.Word.Application;
 namespace TexType.Word;
 
 /// <summary>
-/// A MathType object in the document being edited: the export of its run goes to the app, and the answer replaces the
+/// A MathType object in the document the panel edits: the export of its run goes to the app, and the answer replaces the
 /// object in place (what is around it, a display equation's tab and number included, stays) and stays selected.
 /// </summary>
 internal sealed class ExistingMathType : IEquationEdit
 {
     private readonly WordApplication word;
-    // The object's range; Word moves it along with edits elsewhere while the editor is open.
+    // The object's range; Word moves it along with edits elsewhere while the app makes the formula.
     private readonly Range range;
 
     private ExistingMathType(WordApplication word, Range range, EditEquation request)

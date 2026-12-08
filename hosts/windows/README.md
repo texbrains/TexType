@@ -40,7 +40,7 @@ time (`tools/product-csharp.mjs`).
 
 For a development run, register the built Word add-in (its Word and WPS Writer classes) for the current user with `tests/dev-register.ps1`
 (`-Platform x86` for 32-bit Office or WPS, `-Unregister` to remove it), with Word and WPS closed, and start the app
-(`target/package/TexType/TexType.exe` after `npm run package`): the add-in opens its editor through the app. WPS lists a newly
+(`target/package/TexType/TexType.exe` after `npm run package`): the add-in opens the formula panel through the app. WPS lists a newly
 registered add-in without connecting it: tick "TexType (WPS)" once in WPS's COM add-ins dialog.
 
 The tests in real Word and WPS Writer are in `tests/Office` (`node hosts/windows/tests/Office/e2e.mjs word full`).

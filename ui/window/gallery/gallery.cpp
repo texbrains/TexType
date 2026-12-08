@@ -244,7 +244,7 @@ QWidget *gallery(bool chinese)
     auto *words = new QGridLayout;
     words->setHorizontalSpacing(12);
     words->setVerticalSpacing(2);
-    const QStringList list = {Texts::undoAndRedo(), Texts::formulaFontSize(), Texts::alignment(),
+    const QStringList list = {Texts::undoAndRedo(), Texts::shapeOfNewFormula(), Texts::alignment(),
                               Texts::formulaFormatting(), Texts::symbolsAndTemplates(), Texts::showLatexSource(),
                               Texts::incompleteEnvironment(), Texts::matrixRowsAndColumns(),
                               Texts::withShortcut(Texts::undo(), QStringLiteral("Ctrl+Z")),
