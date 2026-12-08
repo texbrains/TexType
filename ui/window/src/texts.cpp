@@ -69,10 +69,13 @@ QString Texts::tab(int index)
     case 2: return tr("Calculus", "symbol panel tab");
     case 3: return tr("Matrices", "symbol panel tab");
     case 4: return tr("Relations", "symbol panel tab");
-    case 5: return tr("Greek", "symbol panel tab");
-    case 6: return tr("Arrows", "symbol panel tab");
-    case 7: return tr("Physics", "symbol panel tab");
-    case 8: return tr("Sets & Logic", "symbol panel tab");
+    case 5: return tr("Operators", "symbol panel tab");
+    case 6: return tr("Sets & Logic", "symbol panel tab");
+    case 7: return tr("Geometry", "symbol panel tab");
+    case 8: return tr("Greek", "symbol panel tab");
+    case 9: return tr("Arrows", "symbol panel tab");
+    case 10: return tr("Physics", "symbol panel tab");
+    case 11: return tr("Fonts", "symbol panel tab");
     }
     Q_UNREACHABLE();
 }

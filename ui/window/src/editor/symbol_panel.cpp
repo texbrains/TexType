@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QToolTip>
 #include <app_ffi.h>
+#include <memory>
 
 namespace editor {
 
@@ -23,7 +24,31 @@ using namespace theme;
 
 namespace {
 
-constexpr int Tabs = 9;
+constexpr int Tabs = 12;
+// each tab as the formula that stands for its group (its name is its tooltip), in the tabs' order
+// (two symbols each, braced as ordinary symbols: no space of TeX's between them, so a pair reads as one)
+const char *const TabSymbols[Tabs] = {
+    "{\\frac{a}{b}}{x^2}",
+    "{\\hat{\\square}}{\\sqrt{\\square}}",
+    "{\\int}{\\sum}",
+    "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}",
+    "{\\leq}{\\approx}",
+    "{\\pm}{\\times}",
+    "{\\in}{\\forall}",
+    "{\\angle}{\\triangle}",
+    "{\\alpha}{\\beta}",
+    "{\\rightarrow}{\\Rightarrow}",
+    "{\\hbar}{|\\psi\\rangle}",
+    "{\\mathbb{A}}{\\mathcal{B}}",
+};
+// a tab's size (TabStrip arranges them): lower than a control (ControlHeight), so the templates keep the room
+constexpr int TabHeight = 30;
+constexpr int TabMinWidth = 34;
+// a tab's formula: its base size, how far it grows in the tab, how much of the tab it may fill
+constexpr double TabSymbolPx = 15.95;
+// (two thirds of the tab at most: the room round a pair is wider than the room inside it)
+constexpr double TabSymbolMaxScale = 1.15;
+constexpr double TabSymbolInset = 0.66;
 // a template's cell: at least this wide in a column, this wide and tall in a row, this tall in a column
 constexpr int ColumnCellMin = 38;
 constexpr int RowCellWidth = 40;
@@ -37,6 +62,78 @@ constexpr double PictureMaxScale = 1.25;
 constexpr double PictureInset = 0.88;
 constexpr double CasesMaxScale = 1.85;
 constexpr double CasesInset = 0.98;
+
+// The tabs: in a column, even rows (12, 6 or 4 to a row: as many as are each at least TabMinWidth wide) across the whole
+// width, edge to edge with the templates under them, their symbols at one size whatever the width (decided
+// 2026-12-07); in a row of the panel, one row at the least width, scrolling sideways.
+class TabStrip : public QWidget {
+public:
+    explicit TabStrip(Qt::Orientation orientation) : orientation_(orientation)
+    {
+        QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        policy.setHeightForWidth(orientation == Qt::Vertical);
+        setSizePolicy(policy);
+    }
+
+    void setTabs(const QList<controls::Button *> &tabs)
+    {
+        tabs_ = tabs;
+        for (controls::Button *tab : tabs_) {
+            tab->setParent(this);
+            tab->setFixedHeight(TabHeight);
+        }
+        place();
+    }
+
+    // How many tabs stand in a row at a width.
+    int perRow(int width) const
+    {
+        if (orientation_ == Qt::Horizontal) return int(tabs_.size());
+        for (const int n : {12, 6, 4})
+            if ((width - 2 * CaseMargin) / n >= TabMinWidth) return n;
+        return 4;
+    }
+
+    QSize sizeHint() const override
+    {
+        const int n = orientation_ == Qt::Horizontal ? int(tabs_.size()) : 6;
+        const int width = 2 * CaseMargin + n * TabMinWidth;
+        return {width, heightForWidth(width)};
+    }
+    bool hasHeightForWidth() const override { return orientation_ == Qt::Vertical; }
+    int heightForWidth(int width) const override
+    {
+        const int n = perRow(width);
+        const int rows = (int(tabs_.size()) + n - 1) / n;
+        return 2 * MarginY + rows * TabHeight;
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *) override { place(); }
+
+private:
+    static constexpr int MarginY = 4;
+
+    void place()
+    {
+        // the strip as tall as its rows: a layout may not ask its height for its width
+        if (orientation_ == Qt::Vertical) {
+            const int h = heightForWidth(width());
+            if (height() != h) setFixedHeight(h);
+        }
+        const int n = perRow(width());
+        // a column: the rows' width shared out among their tabs; a row of the panel: the least width each
+        const double tab = orientation_ == Qt::Vertical ? double(width() - 2 * CaseMargin) / n : TabMinWidth;
+        for (int i = 0; i < int(tabs_.size()); ++i) {
+            const int row = i / n, column = i % n;
+            const int left = CaseMargin + qRound(column * tab);
+            tabs_[i]->setGeometry(left, MarginY + row * TabHeight, CaseMargin + qRound((column + 1) * tab) - left, TabHeight);
+        }
+    }
+
+    Qt::Orientation orientation_;
+    QList<controls::Button *> tabs_;
+};
 
 } // namespace
 
@@ -78,51 +175,87 @@ void TemplateGrid::setRows(int rows)
 
 QSize TemplateGrid::place(int width)
 {
+    std::vector<QRect> rects;
+    const QSize size = arrange(width, rects);
+    for (size_t i = 0; i < cells_.size(); ++i) cells_[i].rect = rects[i];
+    return size;
+}
+
+QSize TemplateGrid::arrange(int width, std::vector<QRect> &rects) const
+{
+    rects.assign(cells_.size(), QRect());
     if (orientation_ == Qt::Vertical) {
         const int columns = qMax(1, width / ColumnCellMin);
         const double cell = double(width) / columns;
+        // rows filled left to right: each place takes the first card left that fits the rest of its row
+        std::vector<bool> placed(cells_.size(), false);
+        size_t left = cells_.size();
         int column = 0, row = 0;
-        for (Cell &c : cells_) {
-            const int span = c.wide ? qMin(2, columns) : 1;
-            if (column + span > columns) {
+        while (left > 0) {
+            size_t pick = cells_.size();
+            for (size_t i = 0; i < cells_.size() && pick == cells_.size(); ++i)
+                if (!placed[i] && column + span(cells_[i], columns) <= columns) pick = i;
+            if (pick == cells_.size()) {
+                // nothing left fits the rest of the row (a wide card at its last cell, no single one left)
+                column = 0;
+                ++row;
+                continue;
+            }
+            const int s = span(cells_[pick], columns);
+            rects[pick] = QRect(qRound(column * cell), row * ColumnCellHeight, qRound((column + s) * cell) - qRound(column * cell),
+                                ColumnCellHeight);
+            placed[pick] = true;
+            --left;
+            column += s;
+            if (column == columns) {
                 column = 0;
                 ++row;
             }
-            c.rect = QRect(qRound(column * cell), row * ColumnCellHeight, qRound((column + span) * cell) - qRound(column * cell),
-                           ColumnCellHeight);
-            column += span;
         }
-        const int rows = cells_.empty() ? 0 : row + 1;
+        const int rows = cells_.empty() ? 0 : row + (column > 0 ? 1 : 0);
         return {width, rows * ColumnCellHeight + 1};
     }
-    // a row: rows of cells filled column by column, a wide cell taking two columns of its row
+    // a row: rows of cells filled column by column, each free place taking the first card left that fits it (a wide
+    // one takes the place beside it too)
     QSet<QPair<int, int>> taken;
-    int column = 0, row = 0, widest = 0;
-    const auto advance = [&] {
-        if (++row == rows_) {
-            row = 0;
-            ++column;
+    std::vector<bool> placed(cells_.size(), false);
+    size_t left = cells_.size();
+    int widest = 0;
+    for (int column = 0; left > 0; ++column)
+        for (int row = 0; row < rows_ && left > 0; ++row) {
+            if (taken.contains({column, row})) continue;
+            for (size_t i = 0; i < cells_.size(); ++i) {
+                if (placed[i]) continue;
+                const int s = cells_[i].wide ? 2 : 1;
+                if (s == 2 && taken.contains({column + 1, row})) continue;
+                for (int k = 0; k < s; ++k) taken.insert({column + k, row});
+                rects[i] = QRect(column * RowCellWidth, row * RowCellHeight, s * RowCellWidth, RowCellHeight);
+                widest = qMax(widest, column + s);
+                placed[i] = true;
+                --left;
+                break;
+            }
         }
-    };
-    for (Cell &c : cells_) {
-        const int span = c.wide ? 2 : 1;
-        while (taken.contains({column, row}) || (span == 2 && taken.contains({column + 1, row}))) advance();
-        for (int k = 0; k < span; ++k) taken.insert({column + k, row});
-        c.rect = QRect(column * RowCellWidth, row * RowCellHeight, span * RowCellWidth, RowCellHeight);
-        widest = qMax(widest, column + span);
-        advance();
-    }
     return {widest * RowCellWidth + 1, rows_ * RowCellHeight + 1};
 }
 
+int TemplateGrid::span(const Cell &cell, int columns)
+{
+    return cell.wide ? qMin(2, columns) : 1;
+}
+
+// The sizes a layout asks for widths it tries (a scroll area: with its scroll bar and without) are worked out only: the
+// cards are placed for the width the grid gets (resizeEvent).
 QSize TemplateGrid::sizeHint() const
 {
-    return const_cast<TemplateGrid *>(this)->place(orientation_ == Qt::Vertical ? qMax(width(), ColumnCellMin * 6) : 0);
+    std::vector<QRect> rects;
+    return arrange(orientation_ == Qt::Vertical ? qMax(width(), ColumnCellMin * 6) : 0, rects);
 }
 
 int TemplateGrid::heightForWidth(int width) const
 {
-    return const_cast<TemplateGrid *>(this)->place(width).height();
+    std::vector<QRect> rects;
+    return arrange(width, rects).height();
 }
 
 void TemplateGrid::resizeEvent(QResizeEvent *)
@@ -221,14 +354,24 @@ SymbolPanel::SymbolPanel(Qt::Orientation orientation, formula::Letter letter, in
     column->setSpacing(0);
 
     // the tabs: three a row in a column; one row that scrolls sideways in a row
-    tabs_ = new QWidget;
+    auto *strip = new TabStrip(orientation);
+    tabs_ = strip;
     tabs_->setAccessibleName(Texts::formulaCategories());
     QList<controls::Button *> buttons;
     for (int i = 0; i < Tabs; ++i) {
         auto *button = controls::Button::forTab(Texts::tab(i), tabs_);
+        auto symbol = std::make_shared<formula::Picture>(QString::fromLatin1(TabSymbols[i]), letter, TabSymbolPx);
+        button->setPicture([symbol](QPainter &painter, const QRectF &box, const QColor &ink) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            // fitted to the least tab, centred: one size at every width
+            QRectF least(0, 0, TabMinWidth, TabHeight);
+            least.moveCenter(box.center());
+            symbol->paint(painter, least, ink, TabSymbolMaxScale, TabSymbolInset);
+        });
         button->setChosen(i == tab ? controls::Chosen::Brackets : controls::Chosen::No);
         buttons.append(button);
     }
+    strip->setTabs(buttons);
     grid_ = new TemplateGrid(orientation, letter);
     grid_->setTab(tab);
     for (int i = 0; i < Tabs; ++i) {
@@ -246,27 +389,10 @@ SymbolPanel::SymbolPanel(Qt::Orientation orientation, formula::Letter letter, in
     scroll->setWidget(grid_);
 
     if (orientation == Qt::Vertical) {
-        auto *grid = new QGridLayout(tabs_);
-        grid->setContentsMargins(7, 6, 7, 7);
-        grid->setHorizontalSpacing(4);
-        grid->setVerticalSpacing(2);
-        for (int i = 0; i < Tabs; ++i) {
-            // each tab fills its third of the row
-            buttons[i]->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-            grid->addWidget(buttons[i], i / 3, i % 3);
-        }
         column->addWidget(tabs_);
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     } else {
-        auto *row = new QHBoxLayout(tabs_);
-        row->setContentsMargins(7, 4, 7, 4);
-        row->setSpacing(4);
-        for (controls::Button *button : buttons) {
-            button->setMinimumWidth(72);
-            row->addWidget(button);
-        }
-        row->addStretch();
         auto *tabScroll = new QScrollArea;
         tabScroll->setFrameShape(QFrame::NoFrame);
         tabScroll->setWidget(tabs_);

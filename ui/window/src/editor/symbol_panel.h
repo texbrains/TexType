@@ -1,7 +1,9 @@
-// The symbol panel (ui/editor/src/toolbar): a tab per category and the open one's templates as a type case, cells
-// ruled by hairlines, each drawn by the engine; a click inserts. In a column (the side edges) the tabs stand three a
-// row and the templates fill rows as wide as the panel; in a row (the top and bottom edges) the tabs are one row and
-// the templates fill as many rows as the panel's height holds, column by column, scrolling sideways.
+// The symbol panel (ui/editor/src/toolbar): a tab per group, drawn as two symbols of it (its name the tooltip), and
+// the open one's templates as a type case, cells ruled by hairlines, each drawn by the engine; a click inserts. A
+// wider or taller panel shows more, never bigger: in a column (the side edges) the tabs keep their width, as many to a
+// row as fit of 12, 6 or 4, and the templates fill rows as wide as the panel; in a row (the top and bottom edges) the
+// tabs are one row and the templates fill as many rows as the panel's height holds, column by column, scrolling
+// sideways.
 #pragma once
 
 #include "../formula/formula_field.h"
@@ -13,7 +15,8 @@
 
 namespace editor {
 
-// One tab's templates, painted: a cell per template (a wide one spans two).
+// One tab's templates, painted: a card per template, one cell (a physics expression's two), packed with no gap: a
+// wide card that does not fit the rest of a row waits for the next row and the next cards fill that rest.
 class TemplateGrid : public QWidget {
     Q_OBJECT
 
@@ -52,8 +55,12 @@ private:
         QRect rect;
         bool cases;
     };
-    // The cells' rectangles for a width (a column) or for the rows (a row); returns the size they take.
+    // The cells placed for a width (a column) or for the rows (a row); returns the size they take.
     QSize place(int width);
+    // The cells' rectangles for a width, worked out only.
+    QSize arrange(int width, std::vector<QRect> &rects) const;
+    // How many columns a card takes of a row of `columns`.
+    static int span(const Cell &cell, int columns);
     int cellAt(QPoint point) const;
 
     Qt::Orientation orientation_;

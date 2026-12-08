@@ -4,6 +4,7 @@
 // WINDOW_TEST_PICTURES set to a folder, the pictures it looks at are saved there (for a review page); with
 // WINDOW_TEST_LANGUAGE=zh the window shows Chinese.
 
+#include "../src/controls/button.h"
 #include "../src/controls/menu_item.h"
 #include "../src/controls/floating_box.h"
 #include "../src/editor/editor_window.h"
@@ -23,6 +24,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QMap>
+#include <climits>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -127,6 +130,76 @@ private slots:
         QVERIFY(!frac.isNull());
         QTest::mouseClick(grid, Qt::LeftButton, {}, frac.center());
         QVERIFY(s.window.rows()->latex().startsWith(QStringLiteral("\\frac")));
+    }
+
+    void theTabsStandInEvenRowsByWidth()
+    {
+        SymbolPanel panel(Qt::Vertical, formula::Letter::ComputerModern, 0, [](int) {});
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const auto rows = [&panel](int width) {
+            panel.resize(width, 400);
+            QApplication::processEvents();
+            QMap<int, int> perRow;
+            int left = INT_MAX, right = 0;
+            QWidget *strip = nullptr;
+            for (auto *b : panel.findChildren<controls::Button *>()) {
+                perRow[b->y()] += 1;
+                left = qMin(left, b->x());
+                right = qMax(right, b->x() + b->width());
+                strip = b->parentWidget();
+                // every tab whole in the strip, and the strip above the templates
+                if (!strip->rect().contains(b->geometry())) return QList<int>{-2};
+                if (strip->geometry().bottom() >= panel.grid()->mapTo(&panel, QPoint(0, 0)).y()) return QList<int>{-3};
+            }
+            // the rows across the whole width, edge to edge with the templates under them (no gap at either side)
+            if (left > 6 || strip->width() - right > 6) return QList<int>{-1};
+            return perRow.values();
+        };
+        QCOMPARE(rows(480), (QList<int>{12}));
+        QCOMPARE(rows(252), (QList<int>{6, 6}));
+        QCOMPARE(rows(210), (QList<int>{4, 4, 4}));
+    }
+
+    void theCardsFillEveryRowWithoutAGap()
+    {
+        SymbolPanel panel(Qt::Vertical, formula::Letter::ComputerModern, 0, [](int) {});
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        TemplateGrid *grid = panel.grid();
+        for (const int width : {220, 252, 330, 480})
+            for (int tab = 0; tab < panel.tabCount(); ++tab) {
+                panel.resize(width, 600);
+                grid->setTab(tab);
+                // the scroll bar coming or going narrows the grid once more
+                QTest::qWait(30);
+                size_t count = 0;
+                const TtTemplate *list = tt_toolbar_templates(size_t(tab), &count);
+                QMap<int, QList<QRect>> rows;
+                int single = 0;
+                for (size_t i = 0; i < count; ++i) {
+                    const QRect cell = grid->cellOf(QString::fromUtf8(list[i].id));
+                    rows[cell.top()].append(cell);
+                    if (!list[i].wide) single = cell.width();
+                }
+                const QString where = QStringLiteral("tab %1 at %2 px").arg(tab).arg(width);
+                for (auto row = rows.begin(); row != rows.end(); ++row) {
+                    QList<QRect> cells = row.value();
+                    std::sort(cells.begin(), cells.end(), [](const QRect &a, const QRect &b) { return a.left() < b.left(); });
+                    // from the left edge, one card against the next, one height, one cell or two
+                    QVERIFY2(cells.first().left() == 0, qPrintable(where));
+                    for (int k = 0; k < cells.size(); ++k) {
+                        QVERIFY2(cells[k].height() == cells.first().height(), qPrintable(where));
+                        QVERIFY2(qAbs(cells[k].width() - single) <= 1 || qAbs(cells[k].width() - 2 * single) <= 2, qPrintable(where));
+                        if (k > 0) QVERIFY2(qAbs(cells[k].left() - cells[k - 1].right() - 1) <= 1, qPrintable(where));
+                    }
+                    // every row but the last to the right edge
+                    if (std::next(row) != rows.end())
+                        QVERIFY2(qAbs(cells.last().right() + 1 - grid->width()) <= 1,
+                                 qPrintable(where + QStringLiteral(": row at %1 ends at %2 of %3, %4 cards")
+                                                        .arg(row.key()).arg(cells.last().right() + 1).arg(grid->width()).arg(cells.size())));
+                }
+            }
     }
 
     void theRightClickMenuInsertsAMatrix()
