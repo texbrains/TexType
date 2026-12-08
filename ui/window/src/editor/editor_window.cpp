@@ -168,7 +168,9 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                             toggle->setActive(mark_ == Mark::Numbered);
                             toggle->setAccessibleName(Texts::numbering());
                             toggle->setToolTip(Texts::numbering());
-                            toggle->setVisible(!update_ && mark_ != Mark::Inline);
+                            // only ever hidden here: shown before the layout takes it, a widget without a parent is a
+                            // window of its own, and flashes up on the screen
+                            if (update_ || mark_ == Mark::Inline) toggle->hide();
                             connect(toggle, &QAbstractButton::clicked, this, [this] {
                                 mark_ = mark_ == Mark::Numbered ? Mark::Display : Mark::Numbered;
                                 modules_->remake();
