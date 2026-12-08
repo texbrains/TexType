@@ -86,7 +86,7 @@ int SourceCompletions::shownCount() const
 
 QSize SourceCompletions::sizeHint() const
 {
-    const QFontMetrics label(codeFont(QFont::Normal, 12.5));
+    const QFontMetrics label(codeFont(QFont::Normal, TextSize));
     int widest = 0;
     for (const Row &row : rows_) widest = qMax(widest, label.horizontalAdvance(row.label));
     const int width = qBound(MinWidth, Side + NumberWidth + Gap + widest + Gap + DrawingWidth + Side, MaxWidth);
@@ -118,7 +118,7 @@ void SourceCompletions::paintEvent(QPaintEvent *event)
         const bool current = i == current_;
         if (i >= page && i < page + PageSize) {
             painter.setPen(current ? r.text : r.textMuted);
-            painter.setFont(uiFont(QFont::DemiBold, 12));
+            painter.setFont(uiFont(QFont::DemiBold, TextSizeMedium));
             painter.drawText(QRectF(row.left() + Side, row.top(), NumberWidth, row.height()), Qt::AlignCenter,
                              QString::number(i - page + 1));
         }
@@ -151,8 +151,8 @@ void SourceCompletions::paintLabel(QPainter &painter, const QRectF &box, const Q
             matched[i] = true;
             ++k;
         }
-    QFont plain = codeFont(QFont::Normal, 12.5);
-    QFont strong = codeFont(QFont::DemiBold, 12.5);
+    QFont plain = codeFont(QFont::Normal, TextSize);
+    QFont strong = codeFont(QFont::DemiBold, TextSize);
     strong.setUnderline(true);
     painter.save();
     painter.setClipRect(box);

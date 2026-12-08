@@ -107,19 +107,12 @@ void CandidatesBox::paintEvent(QPaintEvent *event)
         // hairlines between the cells
         if (column + 1 < shown) painter.fillRect(QRectF(box.right() - 1, box.top(), 1, box.height()), r.line);
         // the current one between brackets
-        if (cell.current) {
-            QPen pen(r.mark, MarkWidth);
-            pen.setCapStyle(Qt::FlatCap);
-            painter.setPen(pen);
-            const QRectF b = box.adjusted(3, 3, -3, -3);
-            painter.drawPolyline(QPolygonF{{b.left() + MarkArm, b.top()}, b.topLeft(), b.bottomLeft(), {b.left() + MarkArm, b.bottom()}});
-            painter.drawPolyline(QPolygonF{{b.right() - MarkArm, b.top()}, b.topRight(), b.bottomRight(), {b.right() - MarkArm, b.bottom()}});
-        }
+        if (cell.current) controls::paintBrackets(painter, box.adjusted(3, 3, -3, -3));
         const QColor ink = cell.current ? r.text : r.textMuted;
         const QFont::Weight weight = cell.current ? QFont::DemiBold : QFont::Normal;
         if (cell.number > 0) {
             painter.setPen(ink);
-            painter.setFont(uiFont(weight, 10));
+            painter.setFont(uiFont(weight, TextSizeTiny));
             painter.drawText(QRectF(box.left() + 10, box.top() + 4, 20, 12), Qt::AlignLeft | Qt::AlignTop,
                              QString::number(cell.number));
         }
@@ -138,12 +131,12 @@ void CandidatesBox::paintEvent(QPaintEvent *event)
             painter.restore();
         } else {
             painter.setPen(r.textMuted);
-            painter.setFont(uiFont(QFont::Normal, 12));
+            painter.setFont(uiFont(QFont::Normal, TextSizeMedium));
             painter.drawText(drawing, Qt::AlignCenter, Texts::noPreview());
         }
         // the command, on up to two lines, broken anywhere
         painter.setPen(ink);
-        painter.setFont(codeFont(weight, 10.5));
+        painter.setFont(codeFont(weight, TextSizeSmall));
         QTextOption option(Qt::AlignHCenter | Qt::AlignTop);
         option.setWrapMode(QTextOption::WrapAnywhere);
         const QRectF command(box.left() + CellSide, drawing.bottom(), CellWidth - 2 * CellSide, CommandHeight);

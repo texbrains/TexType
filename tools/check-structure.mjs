@@ -206,7 +206,8 @@ for (const parent of ['ui', 'hosts/windows', 'hosts/macos', 'resources', 'instal
 // ---- Rule 9: the windows' look and texts, defined once. ------------------------------------------------
 // Literal colours only in theme/palette.h; SVG drawings only through controls/icons.cpp; floating windows and
 // shadows only in controls/floating_box.cpp; corners square; no Qt style sheets (the controls paint themselves);
-// tr() only in texts.cpp, and no visible string handed to a widget elsewhere; the translation file complete.
+// font sizes by their names in theme/roles.h; buttons, the chosen one's brackets and a label's colour only in
+// controls/; tr() only in texts.cpp, and no visible string handed to a widget elsewhere; the translation file complete.
 {
   const WINDOW = 'ui/window/';
   const PALETTE = 'ui/window/src/theme/palette.h';
@@ -224,6 +225,12 @@ for (const parent of ['ui', 'hosts/windows', 'hosts/macos', 'resources', 'instal
     if (path !== CPP_BOX && /\bQt::(?:Popup|ToolTip)\b|\bQGraphicsDropShadowEffect\b/.test(text)) fail('look', `${path} floats something of its own: every floating box is ${CPP_BOX}`);
     if (/\b(?:drawRoundedRect|addRoundedRect)\b/.test(text)) fail('look', `${path} rounds a corner: corners are square`);
     if (/\bsetStyleSheet\b/.test(text)) fail('look', `${path} uses a style sheet: the controls paint themselves from the roles`);
+    const inTheme = path.startsWith('ui/window/src/theme/');
+    const inControls = path.startsWith('ui/window/src/controls/');
+    if (!inTheme && /\b(?:uiFont|codeFont)\(\s*[^,()]+,\s*[\d.]/.test(text)) fail('look', `${path} writes a font size: sizes are named in theme/roles.h`);
+    if (!inTheme && !inControls && /\bMarkArm\b/.test(text)) fail('look', `${path} draws the chosen one's brackets: controls::paintBrackets draws them`);
+    if (!inControls && /\bpublic\s+QAbstractButton\b/.test(text)) fail('look', `${path} makes a button of its own: buttons are controls::Button`);
+    if (!inControls && /\bsetColor\(\s*QPalette::WindowText\b/.test(text)) fail('look', `${path} colours a label itself: controls::label does`);
     if (path !== TEXTS && /\btr\(|\b(?:QCoreApplication|QObject)::(?:translate|tr)\(/.test(text)) fail('texts', `${path} translates a text: texts live in ${TEXTS}`);
     if (path.startsWith('ui/window/src/') && path !== TEXTS && visible.test(text)) fail('texts', `${path} hands a widget a visible text: texts live in ${TEXTS}`);
   }

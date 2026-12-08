@@ -45,7 +45,7 @@ FloatingBox *showMessage(QWidget *window, const QString &text)
     auto *box = new FloatingBox(window);
     box->setObjectName(QLatin1StringView(MessageName));
     auto *label = new QLabel(text, box);
-    label->setFont(uiFont(QFont::DemiBold, 12));
+    label->setFont(uiFont(QFont::DemiBold, TextSizeMedium));
     label->setContentsMargins(13, 9, 13, 9);
     label->setWordWrap(true);
     label->setMaximumWidth(window->width() - 40);

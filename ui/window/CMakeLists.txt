@@ -11,6 +11,8 @@ qt_add_library(window STATIC
     src/controls/shade.h src/controls/shade.cpp
     src/controls/icons.h src/controls/icons.cpp
     src/controls/button.h src/controls/button.cpp
+    src/controls/split_button.h src/controls/split_button.cpp
+    src/controls/label.h src/controls/label.cpp
     src/controls/floating_box.h src/controls/floating_box.cpp
     src/controls/window_edges.h src/controls/window_edges.cpp
     src/controls/menu_item.h src/controls/menu_item.cpp

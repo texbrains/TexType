@@ -3,6 +3,7 @@
 #include "../controls/button.h"
 #include "../controls/floating_box.h"
 #include "../controls/icons.h"
+#include "../controls/label.h"
 #include "../controls/shade.h"
 #include "../texts.h"
 #include "../theme/roles.h"
@@ -431,12 +432,8 @@ Frame *ModuleLayout::frameFor(const QString &id, Qt::Orientation orientation, st
     QWidget *content;
     if (label) {
         // a removed panel in the tray: its name
-        auto *name = new QLabel(m->label);
-        name->setFont(uiFont(QFont::DemiBold, TextSizeSmall));
+        QLabel *name = controls::label(m->label, QFont::DemiBold, TextSizeSmall, roles().textMuted);
         name->setContentsMargins(8, 6, 8, 6);
-        QPalette palette = name->palette();
-        palette.setColor(QPalette::WindowText, roles().textMuted);
-        name->setPalette(palette);
         content = name;
     } else {
         content = m->make(orientation);

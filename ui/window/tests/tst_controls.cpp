@@ -3,13 +3,16 @@
 
 #include "../src/controls/button.h"
 #include "../src/controls/floating_box.h"
+#include "../src/controls/label.h"
 #include "../src/controls/menu_item.h"
+#include "../src/controls/split_button.h"
 #include "../src/language.h"
 #include "../src/texts.h"
 #include "../src/theme/palette.h"
 #include "../src/theme/roles.h"
 
 #include <QApplication>
+#include <QLabel>
 #include <QLayout>
 #include <QPainter>
 #include <QSet>
@@ -125,6 +128,60 @@ private slots:
         disabled->setEnabled(false);
         look(disabled);
         QCOMPARE(looks.size(), 7);
+    }
+
+    void aPictureButtonDrawsInTheInkOfItsState()
+    {
+        QColor ink;
+        Button *button = Button::forPicture([&](QPainter &, const QRectF &, const QColor &given) { ink = given; });
+        QCOMPARE(button->sizeHint(), QSize(IconButtonSize, IconButtonSize));
+        picture(button);
+        QCOMPARE(ink, roles().text);
+        button->setChosen(Chosen::Solid);
+        const QImage solid = picture(button);
+        QCOMPARE(ink, roles().onPrimary);
+        QCOMPARE(solid.pixelColor(1, 1).rgb(), roles().primary.rgb());
+        delete button;
+    }
+
+    void theBracketsAreTheSameWhereverTheyAreDrawn()
+    {
+        // a chosen tab's brackets and brackets painted on their own in a box of the tab's size
+        Button *tab = Button::forTab(Texts::insert());
+        tab->setChosen(Chosen::Brackets);
+        const QImage chosen = picture(tab);
+        QImage alone(chosen.size(), QImage::Format_ARGB32);
+        alone.fill(Qt::transparent);
+        {
+            QPainter painter(&alone);
+            paintBrackets(painter, QRectF(QPointF(0, 0), QSizeF(chosen.size())));
+        }
+        for (const QPoint corner : {QPoint(0, 0), QPoint(chosen.width() - 1, chosen.height() - 1)})
+            QCOMPARE(chosen.pixelColor(corner).rgb(), alone.pixelColor(corner).rgb());
+        QCOMPARE(alone.pixelColor(0, 0).rgb(), roles().mark.rgb());
+        delete tab;
+    }
+
+    void aSplitButtonPutsItsPointerBesideOrUnderItsIcon()
+    {
+        for (const Qt::Orientation orientation : {Qt::Horizontal, Qt::Vertical}) {
+            SplitButton split(Icon::Recognize, orientation);
+            split.resize(split.sizeHint());
+            split.layout()->activate();
+            const QRect icon = split.icon()->geometry(), pointer = split.pointer()->geometry();
+            if (orientation == Qt::Horizontal) QCOMPARE(pointer.left(), icon.right() + 1);
+            else QCOMPARE(pointer.top(), icon.bottom() + 1);
+            QCOMPARE(pointer.size(), orientation == Qt::Horizontal ? QSize(PointerSize, IconButtonSize)
+                                                                  : QSize(IconButtonSize, PointerSize));
+        }
+    }
+
+    void aLabelTakesItsSizeAndColourFromTheRoles()
+    {
+        QLabel *muted = label(Texts::insert(), QFont::Normal, TextSizeTiny, roles().textMuted);
+        QCOMPARE(muted->font().pixelSize(), int(TextSizeTiny));
+        QCOMPARE(muted->palette().color(QPalette::WindowText), roles().textMuted);
+        delete muted;
     }
 
     void thePrimaryActionIsSolidAndShowsWork()

@@ -2,6 +2,7 @@
 
 #include "../controls/button.h"
 #include "../controls/menu_item.h"
+#include "../controls/split_button.h"
 #include "../texts.h"
 #include "../theme/palette.h"
 #include "../theme/roles.h"
@@ -146,18 +147,15 @@ QWidget *makeFormatControls(Qt::Orientation orientation, FormatTarget *target)
     std::array<Split, 2> splits{};
     for (int k = 0; k < 2; ++k) {
         const bool background = k == 0;
-        auto *split = new QWidget(group);
-        auto *box = line(row ? Qt::Horizontal : Qt::Vertical, split);
-        box->setSpacing(0);
-        auto *icon = keep(Button::forIcon(background ? Icon::BackgroundColor : Icon::FontColor, split));
-        auto *pointer = keep(Button::forPointer(!row, split));
+        auto *split = new SplitButton(background ? Icon::BackgroundColor : Icon::FontColor, row ? Qt::Horizontal : Qt::Vertical,
+                                      group);
+        Button *icon = split->icon();
+        Button *pointer = split->pointer();
         const QString name = background ? Texts::backgroundColour() : Texts::fontColour();
         icon->setToolTip(name);
         icon->setAccessibleName(name);
         pointer->setToolTip(Texts::coloursOf(name));
         pointer->setAccessibleName(Texts::coloursOf(name));
-        box->addWidget(icon);
-        box->addWidget(pointer);
         splits[size_t(k)] = {icon, pointer, background};
         if (row) grid->addWidget(split, 0, 2 + k);
         else grid->addWidget(split, 2 + k, 0);

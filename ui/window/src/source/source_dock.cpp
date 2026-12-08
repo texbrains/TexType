@@ -34,8 +34,7 @@ protected:
     void paintEvent(QPaintEvent *event) override
     {
         QPainter painter(this);
-        controls::paintShade(painter, rect(), controls::Shade::Hatch);
-        painter.fillRect(QRect(0, 0, width(), BoxRule), roles().text);
+        controls::paintNotice(painter, rect());
         painter.end();
         QLabel::paintEvent(event);
     }
