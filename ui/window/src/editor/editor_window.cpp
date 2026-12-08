@@ -61,7 +61,7 @@ public:
     explicit DraftPanel(QLabel *code)
     {
         setAccessibleName(Texts::unclosedLatex());
-        code->setFont(codeFont(QFont::Normal, 12));
+        code->setFont(codeFont(QFont::Normal, TextSizeMedium));
         code->setTextFormat(Qt::PlainText);
         code->setWordWrap(true);
         code->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -78,8 +78,7 @@ protected:
         QPainter painter(this);
         painter.fillRect(rect(), r.surface);
         const QRect heading(34, 10, width() - 68, HeadingHeight);
-        controls::paintShade(painter, heading, controls::Shade::Hatch);
-        painter.fillRect(QRect(heading.topLeft(), QSize(heading.width(), BoxRule)), r.text);
+        controls::paintNotice(painter, heading);
         const QSizeF logo = controls::iconSize(controls::Icon::Latex, true);
         const QRectF logoBox(heading.left() + 8, heading.center().y() - logo.height() / 2 + 1, logo.width(), logo.height());
         controls::paintIcon(painter, logoBox, controls::Icon::Latex, r.text, true);

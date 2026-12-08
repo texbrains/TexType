@@ -1,6 +1,8 @@
 #include "matrix_menu.h"
 
+#include "../controls/button.h"
 #include "../controls/icons.h"
+#include "../controls/label.h"
 #include "../controls/menu_item.h"
 #include "../controls/shade.h"
 #include "../formula/picture.h"
@@ -16,6 +18,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <app_ffi.h>
+#include <memory>
 
 namespace editor {
 
@@ -32,32 +35,15 @@ constexpr double BorderMaxScale = 1.15;
 constexpr double BorderInset = 0.72;
 
 // A border's button: its picture; the chosen one in solid ink (brackets would read as a border).
-class BorderButton : public QAbstractButton {
-public:
-    BorderButton(int border, formula::Letter letter, QWidget *parent)
-        : QAbstractButton(parent), picture_(QString::fromUtf8(tt_matrix_border_preview(size_t(border))), letter, BorderBasePx)
-    {
-        setFocusPolicy(Qt::NoFocus);
-        setAttribute(Qt::WA_Hover);
-        setCheckable(true);
-        setFixedSize(IconButtonSize, IconButtonSize);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        const Roles &r = roles();
-        QPainter painter(this);
+controls::Button *borderButton(int border, formula::Letter letter, QWidget *parent)
+{
+    auto picture = std::make_shared<formula::Picture>(QString::fromUtf8(tt_matrix_border_preview(size_t(border))), letter,
+                                                      BorderBasePx);
+    return controls::Button::forPicture([picture](QPainter &painter, const QRectF &box, const QColor &ink) {
         painter.setRenderHint(QPainter::Antialiasing);
-        if (isChecked()) painter.fillRect(rect(), r.primary);
-        else if (isDown()) controls::paintShade(painter, rect(), controls::Shade::Hatch);
-        else if (underMouse()) controls::paintShade(painter, rect(), controls::Shade::Dots);
-        picture_.paint(painter, rect(), isChecked() ? r.onPrimary : r.text, BorderMaxScale, BorderInset);
-    }
-
-private:
-    formula::Picture picture_;
-};
+        picture->paint(painter, box, ink, BorderMaxScale, BorderInset);
+    }, parent);
+}
 
 // The rows × columns grid: the cells a matrix of the hovered size covers are hatched; a click picks the size.
 class SizeGrid : public QWidget {
@@ -144,29 +130,28 @@ void openFormulaMenu(QWidget *rows, QPoint at, formula::Letter letter, std::func
         auto *borders = new QVBoxLayout;
         borders->setSpacing(2);
         auto chosen = std::make_shared<int>(2);
-        QList<BorderButton *> buttons;
+        const auto choose = [](controls::Button *button, bool on) {
+            button->setChosen(on ? controls::Chosen::Solid : controls::Chosen::No);
+        };
+        QList<controls::Button *> buttons;
         for (int b = 0; b < Borders; ++b) {
-            auto *button = new BorderButton(b, letter, content);
-            button->setChecked(b == *chosen);
+            auto *button = borderButton(b, letter, content);
+            choose(button, b == *chosen);
             buttons.append(button);
             borders->addWidget(button);
         }
         for (int b = 0; b < Borders; ++b)
             QObject::connect(buttons[b], &QAbstractButton::clicked, content, [=] {
                 *chosen = b;
-                for (int k = 0; k < Borders; ++k) buttons[k]->setChecked(k == b);
+                for (int k = 0; k < Borders; ++k) choose(buttons[k], k == b);
             });
         borders->addStretch();
         row->addLayout(borders);
         auto *right = new QVBoxLayout;
         right->setSpacing(4);
-        auto *size = new QLabel(content);
-        size->setFont(uiFont(QFont::Normal, 10));
+        QLabel *size = controls::label(QString(), QFont::Normal, TextSizeTiny, roles().textMuted, content);
         size->setAlignment(Qt::AlignCenter);
         size->setFixedHeight(18);
-        QPalette palette = size->palette();
-        palette.setColor(QPalette::WindowText, roles().textMuted);
-        size->setPalette(palette);
         auto *grid = new SizeGrid(size, [=](int r, int c) {
             insert(r, c, *chosen);
             menu->close();

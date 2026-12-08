@@ -35,6 +35,10 @@ public:
     };
 
     static Button *forIcon(controls::Icon drawing, QWidget *parent = nullptr);
+    // An icon button whose drawing is a picture: `paint` draws it in the box, in the ink the button's state gives
+    // (the matrix borders).
+    static Button *forPicture(std::function<void(QPainter &, const QRectF &, const QColor &)> paint,
+                              QWidget *parent = nullptr);
     static Button *forPointer(bool column, QWidget *parent = nullptr);
     static Button *forTab(const QString &label, QWidget *parent = nullptr);
     static Button *forSecondary(const QString &label, QWidget *parent = nullptr);

@@ -36,4 +36,24 @@ void paintShade(QPainter &painter, const QRectF &rect, Shade shade)
     painter.restore();
 }
 
+void paintBrackets(QPainter &painter, const QRectF &rect)
+{
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(roles().mark, MarkWidth, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+    const qreal inset = MarkWidth / 2;
+    const QRectF frame = rect.adjusted(inset, inset, -inset, -inset);
+    painter.drawPolyline(QPolygonF{{frame.left() + MarkArm, frame.top()}, frame.topLeft(), frame.bottomLeft(),
+                                   {frame.left() + MarkArm, frame.bottom()}});
+    painter.drawPolyline(QPolygonF{{frame.right() - MarkArm, frame.top()}, frame.topRight(), frame.bottomRight(),
+                                   {frame.right() - MarkArm, frame.bottom()}});
+    painter.restore();
+}
+
+void paintNotice(QPainter &painter, const QRectF &rect)
+{
+    paintShade(painter, rect, Shade::Hatch);
+    painter.fillRect(QRectF(rect.topLeft(), QSizeF(rect.width(), BoxRule)), roles().text);
+}
+
 } // namespace controls

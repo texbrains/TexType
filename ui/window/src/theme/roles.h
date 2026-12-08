@@ -40,8 +40,11 @@ QFont uiFont(QFont::Weight weight, qreal pixelSize);
 QFont codeFont(QFont::Weight weight, qreal pixelSize);
 
 // Sizes, in pixels at 100 %.
+inline constexpr qreal TextSizeHeading = 16; // a settings page's heading
 inline constexpr qreal TextSize = 13;
+inline constexpr qreal TextSizeMedium = 12;  // messages, the LaTeX source's code, the completions' numbers
 inline constexpr qreal TextSizeSmall = 11;
+inline constexpr qreal TextSizeTiny = 10;    // a candidate's number, the matrix size under its grid
 inline constexpr int ControlHeight = 30;
 inline constexpr int IconButtonSize = 28;
 inline constexpr qreal IconSize = 21;

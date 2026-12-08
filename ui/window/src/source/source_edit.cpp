@@ -22,8 +22,8 @@ namespace {
 // a line of code (today's --source-line-height), the code's size, the line numbers' column and its padding, the
 // text's margins (left, right, below the last line), the gap between the caret's line and the completions
 constexpr int LineHeight = 24;
-constexpr qreal CodeSize = 12;
-constexpr qreal NumberSize = 11;
+constexpr qreal CodeSize = TextSizeMedium;
+constexpr qreal NumberSize = TextSizeSmall;
 constexpr int GutterWidth = IconButtonSize;
 constexpr int NumberPadding = 6;
 constexpr int TextLeft = 8;

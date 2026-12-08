@@ -5,6 +5,7 @@
 
 #include "../src/controls/button.h"
 #include "../src/controls/floating_box.h"
+#include "../src/controls/label.h"
 #include "../src/controls/menu_item.h"
 #include "../src/language.h"
 #include "../src/texts.h"
@@ -27,12 +28,7 @@ namespace {
 // A small caption for the reviewer.
 QLabel *caption(const QString &words, qreal size = TextSizeSmall, QFont::Weight weight = QFont::Normal)
 {
-    auto *label = new QLabel(words);
-    label->setFont(uiFont(weight, size));
-    QPalette colours = label->palette();
-    colours.setColor(QPalette::WindowText, weight == QFont::Normal ? roles().textMuted : roles().text);
-    label->setPalette(colours);
-    return label;
+    return label(words, weight, size, weight == QFont::Normal ? roles().textMuted : roles().text);
 }
 
 // A control with its state's name under it.
@@ -250,11 +246,7 @@ QWidget *gallery(bool chinese)
                               Texts::withShortcut(Texts::undo(), QStringLiteral("Ctrl+Z")),
                               Texts::coloursOf(Texts::fontColour()), Texts::points(10.5), Texts::matrixSize(2, 3)};
     for (int i = 0; i < list.size(); ++i) {
-        auto *label = caption(list[i]);
-        QPalette text = label->palette();
-        text.setColor(QPalette::WindowText, roles().text);
-        label->setPalette(text);
-        words->addWidget(label, i / 4, i % 4);
+        words->addWidget(label(list[i], QFont::Normal, TextSizeSmall, roles().text), i / 4, i % 4);
     }
     page->add(words);
     return page;

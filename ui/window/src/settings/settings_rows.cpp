@@ -1,6 +1,7 @@
 #include "settings_rows.h"
 
 #include "../controls/button.h"
+#include "../controls/label.h"
 #include "../texts.h"
 #include "../theme/roles.h"
 
@@ -19,15 +20,7 @@ namespace {
 constexpr int NameWidth = 150;
 constexpr int PageMargin = 24;
 
-QLabel *label(const QString &text, QFont::Weight weight, qreal size, const QColor &colour)
-{
-    auto *l = new QLabel(text);
-    l->setFont(uiFont(weight, size));
-    QPalette palette = l->palette();
-    palette.setColor(QPalette::WindowText, colour);
-    l->setPalette(palette);
-    return l;
-}
+using controls::label;
 
 } // namespace
 
@@ -42,7 +35,7 @@ QVBoxLayout *pageColumn(QWidget *page)
 
 QLabel *heading(const QString &text)
 {
-    QLabel *l = label(text, QFont::DemiBold, TextSize + 3, roles().text);
+    QLabel *l = label(text, QFont::DemiBold, TextSizeHeading, roles().text);
     l->setContentsMargins(0, 6, 0, 4);
     return l;
 }

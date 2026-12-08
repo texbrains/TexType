@@ -2,6 +2,7 @@
 
 #include "../controls/button.h"
 #include "../controls/menu_item.h"
+#include "../controls/split_button.h"
 #include "../editor/popup.h"
 #include "../formula/formula_rows.h"
 #include "../texts.h"
@@ -48,23 +49,16 @@ RecognitionModule::RecognitionModule(QWidget *window, formula::FormulaRows *rows
 
 QWidget *RecognitionModule::make(Qt::Orientation orientation)
 {
-    auto *group = new QWidget;
-    auto *box = new QBoxLayout(orientation == Qt::Horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, group);
-    box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(0);
-    button_ = controls::Button::forIcon(controls::Icon::Recognize, group);
-    button_->setFocusPolicy(Qt::NoFocus);
+    auto *group = new controls::SplitButton(controls::Icon::Recognize, orientation);
+    button_ = group->icon();
     button_->setAccessibleName(Texts::recognizeScreenRegion());
     button_->setToolTip(Texts::recognizeScreenRegion());
     button_->setEnabled(!recognizer_->recognizing());
     connect(button_, &QAbstractButton::clicked, this, &RecognitionModule::fromScreen);
-    auto *pointer = controls::Button::forPointer(orientation == Qt::Vertical, group);
-    pointer->setFocusPolicy(Qt::NoFocus);
+    controls::Button *pointer = group->pointer();
     pointer->setAccessibleName(Texts::recognizeFrom());
     pointer->setToolTip(Texts::recognizeFrom());
     connect(pointer, &QAbstractButton::clicked, this, [this, pointer] { openChoices(pointer); });
-    box->addWidget(button_);
-    box->addWidget(pointer);
     return group;
 }
 

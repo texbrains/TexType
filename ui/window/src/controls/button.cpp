@@ -28,6 +28,13 @@ Button *Button::forIcon(controls::Icon drawing, QWidget *parent)
     return button;
 }
 
+Button *Button::forPicture(std::function<void(QPainter &, const QRectF &, const QColor &)> paint, QWidget *parent)
+{
+    auto *button = new Button(Kind::Icon, parent);
+    button->picture_ = std::move(paint);
+    return button;
+}
+
 Button *Button::forPointer(bool column, QWidget *parent)
 {
     auto *button = new Button(column ? Kind::PointerColumn : Kind::Pointer, parent);
@@ -180,16 +187,7 @@ void Button::paintEvent(QPaintEvent *)
         painter.drawText(box, Qt::AlignCenter, text());
     }
 
-    if (brackets) {
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(r.mark, MarkWidth, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-        const qreal inset = MarkWidth / 2;
-        const QRectF frame = box.adjusted(inset, inset, -inset, -inset);
-        painter.drawPolyline(QPolygonF{{frame.left() + MarkArm, frame.top()}, frame.topLeft(), frame.bottomLeft(),
-                                       {frame.left() + MarkArm, frame.bottom()}});
-        painter.drawPolyline(QPolygonF{{frame.right() - MarkArm, frame.top()}, frame.topRight(),
-                                       frame.bottomRight(), {frame.right() - MarkArm, frame.bottom()}});
-    }
+    if (brackets) paintBrackets(painter, box);
     if (busy_ && kind_ == Kind::Primary)
         painter.fillRect(QRectF(0, box.height() - BusyBar, box.width() * BusyFill, BusyBar), r.onPrimary);
 }
