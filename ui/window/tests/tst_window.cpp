@@ -202,6 +202,37 @@ private slots:
             }
     }
 
+    void theBarsControlsArePicturesThatKeepTheirNames()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        const auto named = [&s](const QString &name) {
+            for (auto *b : s.window.findChildren<controls::Button *>())
+                if (b->isVisible() && b->accessibleName() == name) return b;
+            return static_cast<controls::Button *>(nullptr);
+        };
+        // no words on them: their names are for the tooltip, the test door and screen readers
+        for (const QString &name : {Texts::inlineMark(), Texts::displayMark(), Texts::insert()}) {
+            controls::Button *b = named(name);
+            QVERIFY2(b, qPrintable(name));
+            QVERIFY2(b->toolTip().startsWith(name), qPrintable(name));
+            QVERIFY2(b->text().isEmpty() || b->width() < 60, qPrintable(name));
+        }
+        QCOMPARE(named(Texts::insert())->toolTip(), Texts::withShortcut(Texts::insert(), QStringLiteral("Ctrl+Enter")));
+        // one size with the bar's other icon buttons: Insert stands out by its ink, not its size
+        QCOMPARE(named(Texts::insert())->size(), named(Texts::inlineMark())->size());
+        QCOMPARE(named(Texts::insert())->size(), named(Texts::undo())->size());
+        // Insert answers to a click as before
+        QSignalSpy inserted(&s.window, &EditorWindow::inserted);
+        s.window.open(QStringLiteral("x"));
+        // the bar is made again with the formula
+        QApplication::processEvents();
+        controls::Button *insert = named(Texts::insert());
+        QVERIFY(insert);
+        insert->click();
+        QCOMPARE(inserted.count(), 1);
+    }
+
     void theRightClickMenuInsertsAMatrix()
     {
         Shown s;

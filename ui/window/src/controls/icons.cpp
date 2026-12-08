@@ -48,6 +48,9 @@ QString fileOf(Icon icon)
     case Icon::Plus: return QStringLiteral("plus");
     case Icon::Close: return QStringLiteral("close");
     case Icon::Check: return QStringLiteral("check");
+    case Icon::InlineMark: return QStringLiteral("inline");
+    case Icon::DisplayMark: return QStringLiteral("display");
+    case Icon::Insert: return QStringLiteral("insert");
     case Icon::Latex: return QStringLiteral("latex");
     case Icon::Recognize: return QStringLiteral("recognize");
     case Icon::Settings: return QStringLiteral("settings");

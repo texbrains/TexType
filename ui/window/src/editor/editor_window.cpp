@@ -219,10 +219,15 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                         if (!update_) {
                             auto *shape = new QWidget(group);
                             shape->setAccessibleName(Texts::shapeOfNewFormula());
-                            QBoxLayout *choices = line(orientation, shape, 0);
+                            // two icons apart as in the alignment and the formatting
+                            QBoxLayout *choices = line(orientation, shape, 2);
                             for (const Mark each : {Mark::Inline, Mark::Display}) {
                                 const bool display = each == Mark::Display;
-                                auto *choice = controls::Button::forTab(display ? Texts::displayMark() : Texts::inlineMark(), shape);
+                                // a picture of the layout, its name the tooltip (decided 2026-12-08)
+                                const QString name = display ? Texts::displayMark() : Texts::inlineMark();
+                                auto *choice = controls::Button::forIcon(display ? controls::Icon::DisplayMark : controls::Icon::InlineMark, shape);
+                                choice->setAccessibleName(name);
+                                choice->setToolTip(name);
                                 choice->setChosen((mark_ != Mark::Inline) == display ? controls::Chosen::Brackets : controls::Chosen::No);
                                 choice->setFocusPolicy(Qt::NoFocus);
                                 connect(choice, &QAbstractButton::clicked, this, [this, each] {
@@ -235,9 +240,13 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                             }
                             box->addWidget(shape);
                         }
+                        // the main action as a symbol: an arrow into the caret, for inserting and updating alike, an icon
+                        // button's size like every other, its solid ink marking it; its name and shortcut the tooltip
+                        // (decided 2026-12-08)
                         const QString insertName = update_ ? Texts::update() : Texts::insert();
                         auto *insert = controls::Button::forPrimary(insertName, group);
-                        if (compact) insert->setCompact(controls::Icon::Check);
+                        insert->setCompact(controls::Icon::Insert);
+                        insert->setAccessibleName(insertName);
                         insert->setToolTip(Texts::withShortcut(insertName, InsertShortcut));
                         insert->setFocusPolicy(Qt::NoFocus);
                         connect(insert, &QAbstractButton::clicked, this, &EditorWindow::insert);

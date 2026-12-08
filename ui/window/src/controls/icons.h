@@ -18,8 +18,8 @@ class QPainter;
 namespace controls {
 
 enum class Icon {
-    Undo,            // the last edit taken back: a swoosh back to a pointer
-    Redo,            // the edit put back: the undo swoosh mirrored
+    Undo,            // the last edit taken back: a band hooked back to a pointer, square corners
+    Redo,            // the edit put back: the undo hook mirrored
     AlignLeft,       // rows to the left: a pointer and bars ragged right
     AlignCenter,     // rows centred: bars on a middle line
     AlignRight,      // rows to the right: a pointer and bars ragged left
@@ -36,17 +36,20 @@ enum class Icon {
     Reset,           // back to the default: a solid ring turning back to a pointer
     Plus,            // another colour: a solid plus
     Close,           // cancel: a solid cross
-    Check,           // insert: a solid tick
+    Check,           // done: a solid tick (the main window's Copy in a narrow column)
+    InlineMark,      // a new formula inline: a solid block inside a line of text, lines above and below
+    DisplayMark,     // a new formula displayed: a solid block on its own line, centred, lines above and below
+    Insert,          // insert (or update) the formula: an arrow into the text caret, an I-beam
     Latex,           // the LaTeX source: the LaTeX logo, set as TeX sets it
     Recognize,       // recognition: a scan frame of four solid corners round a scan bar
     Settings,        // the settings: three solid slider bars, each with its knob
 };
 
-inline constexpr std::array<Icon, 22> AllIcons = {
+inline constexpr std::array<Icon, 25> AllIcons = {
     Icon::Undo,   Icon::Redo,      Icon::AlignLeft,  Icon::AlignCenter, Icon::AlignRight, Icon::Bold,  Icon::Italic,
     Icon::FontColor, Icon::BackgroundColor, Icon::Sample, Icon::Layout, Icon::Matrix, Icon::CaretDown,
-    Icon::CaretRight, Icon::Trash, Icon::Reset, Icon::Plus, Icon::Close, Icon::Check, Icon::Latex, Icon::Recognize,
-    Icon::Settings,
+    Icon::CaretRight, Icon::Trash, Icon::Reset, Icon::Plus, Icon::Close, Icon::Check, Icon::InlineMark,
+    Icon::DisplayMark, Icon::Insert, Icon::Latex, Icon::Recognize, Icon::Settings,
 };
 
 // The size an icon is drawn at: the family's size or small (inside a narrow control); type is narrower.

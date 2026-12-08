@@ -9,10 +9,11 @@
 // The panel (decided 2026-12-07): it shows what the caret of the document it works for is at.
 // In text it holds the user's own formula, inserted inline or display as the switch beside Insert says (set by the
 // add-in from the caret), a display one numbered when the toggle right of the LaTeX button is on (decided 2026-12-07);
-// on an equation it shows that equation to edit (Insert reads Update, neither control shows), and the user's own
+// on an equation it shows that equation to edit (Insert is named Update, neither control shows), and the user's own
 // formula comes back when the caret leaves it. Ctrl+Enter inserts (a written new formula empties the panel), Esc goes
 // back to the document, the close button closes the panel, a press on its empty places moves it; a refused insert
-// shows the add-in's reason at the panel's foot.
+// shows the add-in's reason at the panel's foot. The switch, Insert and undo / redo are pictures, their names and
+// shortcuts the tooltips (decided 2026-12-08).
 // The main window has Copy (Ctrl+S) instead: every row on the clipboard, and the settings button. Both have recognition
 // (recognition/recognition_module.h, also an image pasted into the formula; the panel's since 2026-12-07).
 #pragma once
