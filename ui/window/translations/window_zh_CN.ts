@@ -270,12 +270,27 @@
     <message>
         <source>Physics</source>
         <comment>symbol panel tab</comment>
-        <translation>物理常用</translation>
+        <translation>物理</translation>
     </message>
     <message>
         <source>Sets &amp; Logic</source>
         <comment>symbol panel tab</comment>
         <translation>集合与逻辑</translation>
+    </message>
+    <message>
+        <source>Operators</source>
+        <comment>symbol panel tab</comment>
+        <translation>运算</translation>
+    </message>
+    <message>
+        <source>Geometry</source>
+        <comment>symbol panel tab</comment>
+        <translation>几何</translation>
+    </message>
+    <message>
+        <source>Fonts</source>
+        <comment>symbol panel tab</comment>
+        <translation>字体</translation>
     </message>
     <message>
         <source>Gray</source>

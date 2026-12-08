@@ -159,7 +159,8 @@ private slots:
         QCOMPARE(Texts::insert(), QStringLiteral("Insert"));
         language::install(*qApp, language::Shown::Chinese);
         QCOMPARE(Texts::insert(), QStringLiteral("完成并插入"));
-        QCOMPARE(Texts::tab(8), QStringLiteral("集合与逻辑"));
+        QCOMPARE(Texts::tab(6), QStringLiteral("集合与逻辑"));
+        QCOMPARE(Texts::tab(11), QStringLiteral("字体"));
         QCOMPARE(Texts::withShortcut(Texts::undo(), QStringLiteral("Ctrl+Z")), QStringLiteral("撤销（Ctrl+Z）"));
         QCOMPARE(Texts::matrixSize(2, 3), QStringLiteral("2 行 3 列"));
     }

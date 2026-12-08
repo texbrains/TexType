@@ -756,9 +756,9 @@ try {
   log(await word("newdoc", MODE === "file-undo" ? { Where: "equation" } : {}));
 
   app = await startApp();
-  // the symbol panel, made from the command table: nine tabs, the common tab's 45 templates
+  // the symbol panel, made from the command table: twelve tabs, the common tab's 45 templates
   const toolbar = await page.state();
-  check(toolbar.tabs === 9 && toolbar.templates === 45, "the symbol panel has 9 tabs and the 45 common templates");
+  check(toolbar.tabs === 12 && toolbar.templates === 45, "the symbol panel has 12 tabs and the 45 common templates");
 
   if (WPS) {
     // only a newly started WPS reads the add-in registration

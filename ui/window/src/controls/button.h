@@ -7,7 +7,10 @@
 #include "shade.h"
 
 #include <QAbstractButton>
+#include <functional>
 #include <optional>
+
+class QPainter;
 
 namespace controls {
 
@@ -40,6 +43,9 @@ public:
     // A secondary or primary action in a narrow column: an icon instead of its words, square. The words stay as
     // its tooltip. An icon button made compact draws its icon at the column's width (the LaTeX logo).
     void setCompact(controls::Icon drawing);
+    // A tab drawn as a picture instead of its words (a formula): `paint` draws it in the box, in the ink the tab's state
+    // gives. The words stay as its tooltip and name.
+    void setPicture(std::function<void(QPainter &, const QRectF &, const QColor &)> paint);
     // The colour a colour icon applies (its bar), or the colour a sample stands for.
     void setApplying(std::optional<QColor> colour);
     // A toggle that is on (hatched).
@@ -61,6 +67,7 @@ private:
     Kind kind_;
     std::optional<controls::Icon> drawing_;
     std::optional<QColor> applies_;
+    std::function<void(QPainter &, const QRectF &, const QColor &)> picture_;
     bool compact_ = false;
     bool active_ = false;
     Chosen chosen_ = Chosen::No;

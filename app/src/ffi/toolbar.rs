@@ -10,16 +10,19 @@ use std::sync::OnceLock;
 use typeset::commands::{catalogue, CatalogueRow, Tab};
 
 /// The tabs in their order (the window names them).
-const TABS: [&str; 9] = [
+const TABS: [&str; 12] = [
     "common",
     "structure",
     "calculus",
     "matrix",
     "relation",
+    "operator",
+    "set",
+    "geometry",
     "greek",
     "arrow",
     "physics",
-    "set",
+    "font",
 ];
 
 /// The pictures buttons draw where they differ from the command's own preview (toolbarGroups.ts).
@@ -92,7 +95,9 @@ const PREVIEWS: &[(&str, &str)] = &[
     ("rank", "\\operatorname{rank}"),
     ("transpose", "A^{\\mathsf{T}}"),
     ("inverse", "A^{-1}"),
-    ("dotproduct", "\\bullet"),
+    // the products as they are written (a picture of a lone dot or cross says nothing of where it goes)
+    ("dotproduct", "a\\cdot b"),
+    ("crossproduct", "a\\times b"),
     (
         "matrix-dots",
         "\\begin{bmatrix}a&\\cdots&b\\\\\\vdots&\\ddots&\\vdots\\\\c&\\cdots&d\\end{bmatrix}",
@@ -108,7 +113,8 @@ const PREVIEWS: &[(&str, &str)] = &[
     ("block-matrix", "\\begin{bmatrix}A&B\\\\C&D\\end{bmatrix}"),
 ];
 
-/// Templates whose button spans two cells.
+/// Templates whose card spans two cells: physics expressions too long for one. Every other card is one cell, the
+/// matrices' too (decided 2026-12-07).
 const WIDE: &[&str] = &[
     "shortcut-pb",
     "commutator",
@@ -122,14 +128,10 @@ const WIDE: &[&str] = &[
     "physics-vev",
     "matrixelement",
     "expectation-operator",
-    "matrix-dots",
-    "diagonal-matrix",
-    "augmented-matrix",
-    "block-matrix",
 ];
 
 /// A template of the symbol panel: its catalogue id, the picture its button draws (LaTeX), its command (for the
-/// tooltip), its Chinese and English names, whether it spans two cells.
+/// tooltip), its Chinese and English names, whether its card spans two cells.
 #[repr(C)]
 pub struct TtTemplate {
     pub id: *const c_char,
@@ -199,7 +201,7 @@ fn tabs() -> &'static Tabs {
     })
 }
 
-/// The templates of a tab (0 to 8, in the order the window names the tabs); `*count` gets their number.
+/// The templates of a tab (0 to 11, in the order the window names the tabs); `*count` gets their number.
 ///
 /// # Safety
 /// `count` points to a writable size.
@@ -274,4 +276,42 @@ pub unsafe extern "C" fn tt_rows_insert_matrix(
     };
     // SAFETY: live (above)
     unsafe { super::rows::insert_row(rows, &row) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rows_by_id, tabs, TABS};
+    use std::collections::HashMap;
+
+    fn arrangement() -> HashMap<String, Vec<String>> {
+        serde_json::from_str(include_str!("../../../resources/symbols/toolbar-tabs.json")).unwrap()
+    }
+
+    #[test]
+    fn every_arranged_id_is_a_catalogue_row() {
+        let arrangement = arrangement();
+        let rows = rows_by_id();
+        for (tab, ids) in &arrangement {
+            assert!(
+                TABS.contains(&tab.as_str()),
+                "a tab the window does not name: {tab}"
+            );
+            for id in ids {
+                assert!(rows.contains_key(id), "{tab}: no catalogue row {id}");
+            }
+        }
+        for tab in TABS {
+            assert!(
+                arrangement.contains_key(tab),
+                "no arrangement for the tab {tab}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_physics_has_wide_cards() {
+        for (tab, templates) in TABS.iter().zip(&tabs().tabs) {
+            assert_eq!(templates.iter().any(|t| t.wide), *tab == "physics", "{tab}");
+        }
+    }
 }

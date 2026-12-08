@@ -65,6 +65,15 @@ void Button::setCompact(controls::Icon drawing)
     update();
 }
 
+void Button::setPicture(std::function<void(QPainter &, const QRectF &, const QColor &)> paint)
+{
+    picture_ = std::move(paint);
+    setToolTip(text());
+    setAccessibleName(text());
+    updateGeometry();
+    update();
+}
+
 void Button::setApplying(std::optional<QColor> colour)
 {
     applies_ = colour;
@@ -99,6 +108,7 @@ void Button::setShown(Shown shown)
 QSize Button::sizeHint() const
 {
     if (compact_) return {IconButtonSize, IconButtonSize};
+    if (picture_) return {IconButtonSize, IconButtonSize};
     switch (kind_) {
     case Kind::Icon: {
         // the same room round every drawing: a square icon's button is square, the logo's wider, type's narrower
@@ -162,6 +172,8 @@ void Button::paintEvent(QPaintEvent *)
         // a compact icon button draws at a column's width (the LaTeX logo)
         const bool small = pointerKind || (compact_ && kind_ == Kind::Icon);
         paintIcon(painter, box.translated(0, rise), *drawing_, colour, small, applies_);
+    } else if (picture_) {
+        picture_(painter, box, colour);
     } else {
         painter.setFont(uiFont(weight, TextSizeSmall));
         painter.setPen(colour);
