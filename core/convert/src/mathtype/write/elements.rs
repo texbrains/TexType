@@ -124,6 +124,59 @@ pub(super) fn fences(element: &Element) -> Option<()> {
         .then_some(())
 }
 
+/// The fence template of a fence character (an empty side: none).
+pub(super) fn fence_template(c: &str) -> Option<u8> {
+    match c {
+        "(" | ")" => Some(TEMPLATE_PAREN),
+        "[" | "]" => Some(TEMPLATE_BRACKET),
+        "{" | "}" => Some(TEMPLATE_BRACE),
+        "\u{27E8}" | "\u{27E9}" | "\u{2329}" | "\u{232A}" => Some(TEMPLATE_ANGLE),
+        "|" => Some(TEMPLATE_BAR),
+        "\u{2016}" | "\u{2225}" => Some(TEMPLATE_DOUBLE_BAR),
+        "\u{230A}" | "\u{230B}" => Some(TEMPLATE_FLOOR),
+        "\u{2308}" | "\u{2309}" => Some(TEMPLATE_CEILING),
+        "\u{27E6}" | "\u{27E7}" => Some(TEMPLATE_DOUBLE_BRACKET),
+        _ => None,
+    }
+}
+
+/// A fence MathType draws: a fence template's character, or none (an empty side).
+pub(super) fn drawn_fence(c: &str) -> bool {
+    c.is_empty() || fence_template(c).is_some()
+}
+
+/// The brackets MathType draws only in its bracket templates (its fonts have no character for them), each with its
+/// closing one.
+const TEMPLATE_ONLY: &[(char, char)] = &[
+    ('\u{230A}', '\u{230B}'),
+    ('\u{2308}', '\u{2309}'),
+    ('\u{27E6}', '\u{27E7}'),
+];
+
+/// Where the closing bracket of a plain one MathType draws only in a template is, the plain one at `start` of a row
+/// (\lfloor x\rfloor): in the same row, pairs of the same brackets inside it counted.
+pub(super) fn template_pair(nodes: &[&Element], start: usize) -> Option<usize> {
+    let bracket = |node: &Element| {
+        let text =
+            (node.name == "mo" && node.attribute("mathcolor").is_none()).then(|| node.text())?;
+        let mut chars = text.chars();
+        let c = chars.next()?;
+        chars.next().is_none().then_some(c)
+    };
+    let open = bracket(nodes[start])?;
+    let &(_, close) = TEMPLATE_ONLY.iter().find(|(o, _)| *o == open)?;
+    let mut depth = 0;
+    for (index, node) in nodes.iter().enumerate().skip(start + 1) {
+        match bracket(node) {
+            Some(c) if c == open => depth += 1,
+            Some(c) if c == close && depth == 0 => return Some(index),
+            Some(c) if c == close => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// MathType's code for an expanding fence character (its own codes for bars, floors and ceilings).
 pub(super) fn fence_code(c: char, left: bool) -> u16 {
     match c {

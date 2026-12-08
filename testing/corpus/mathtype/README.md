@@ -8,6 +8,15 @@ reference, and equations MathType saved are the reader's. The C# MathType codec 
   other corpora (Word equations, layout cases, chemistry), the kernel's LaTeX -> MathML given to MathType 7.9.1's own
   MathML import (`MTSetEqnFromLangStr` on a blank MathType equation in Word), and `native` the Equation Native
   stream (base64) MathType stored. Where MathType's import refused or hung, `error` says so instead of `native`.
+- `symbols.jsonl`: `{source, latex, display, mathml, native}`, **the writer's reference for single characters**
+  (`core/convert/tests/mathtype_symbols.rs`): MathType 6.9b's own MathML import (the test PC's install, 2026-12-08)
+  of every math symbol of the command table (`symbol-...`, from `cargo run -p convert --example
+  mathtype_symbol_inputs`), of identifier forms of Symbol, Euclid and MT Extra characters, upright, italic and bold
+  (`probe-...`), and of bracket pairs and arrows in a formula (`fence-...`). Where MathType stores its placeholder
+  (U+FFFD) it has no glyph for the character: drawn by MathType through its API, such a character stored in the
+  far-east font, in Times New Roman or in a font of its own (Cambria Math, Segoe UI Symbol) is its placeholder too
+  (`cargo run -p convert --example mtef_font_probe`). Its import also has no glyph for some characters MathType's
+  fonts do hold (⟨ ⟩, Euclid Math Two's ⪇ ⫅, the bracket templates); the writer writes those in MathType's fonts.
 - `read.jsonl`: `{source, native, mathml}`, equations and what the C# codec reads from them:
   - `genuine/...`: equations saved by MathType, from https://github.com/jure/mathtype
     (`spec/fixtures/input/mathtype5`, MIT, Copyright (c) 2015 Jure Triglav), the Equation Native stream of each;

@@ -151,37 +151,42 @@ pub(super) fn identifier(c: char, variant: &str) -> Glyph {
             encoded8: Some(0xF8),
         };
     }
-    // Euclid Math One's Greek variants, italic
+    // Euclid Math One's Greek variants, in the identifier's style
     let euclid_greek = match c {
         '\u{03F1}' => Some(0xF1),
         '\u{03F5}' => Some(0xF2),
         '\u{03F0}' => Some(0xF9),
         _ => None,
     };
+    let italic = variant.contains("italic");
+    // asked for upright (mathvariant normal), not only not italic (bold)
+    let upright = variant == "normal";
     if let Some(position) = euclid_greek {
         let font = Font {
             name: "Euclid Math One",
             encoding: Some("EuclidMath1"),
-            style: 2,
+            style: 0,
         };
-        return Glyph {
+        let glyph = Glyph {
             typeface: 0,
             font: Some(font),
             mt_code: c as u16,
             encoded8: Some(position),
         };
+        return styled(glyph, variant);
     }
     let greek_lower = matches!(
         c,
         '\u{03B1}'..='\u{03C9}' | '\u{03D1}' | '\u{03D5}' | '\u{03D6}'
     );
     let greek_upper = matches!(c, '\u{0391}'..='\u{03A9}');
-    let italic = variant.contains("italic");
     let bold = variant.contains("bold");
     if is_far_east(c) {
         return plain(TYPEFACE_FAR_EAST_TEXT, c);
     }
-    if bold && (c.is_ascii_alphanumeric() || greek_lower || greek_upper) {
+    // bold letters, digits and Greek the text fonts hold: the vector style (bold Greek they lack, ϕ, is Symbol's
+    // below, as MathType's import stores it)
+    if bold && (c.is_ascii_alphanumeric() || ((greek_lower || greek_upper) && basic_code_page(c))) {
         return Glyph {
             typeface: TYPEFACE_VECTOR,
             font: None,
@@ -189,16 +194,15 @@ pub(super) fn identifier(c: char, variant: &str) -> Glyph {
             encoded8: None,
         };
     }
-    // Greek: the lower-case style is Symbol italic, the capitals' style Symbol upright; upright capitals are
-    // Times New Roman text, as MathType's import stores \Gamma
+    // Greek: italic in the lower-case Greek style (Symbol italic; MathType's import puts italic capitals in their own
+    // style, which is upright, and loses the italic); upright as Times New Roman text (\Gamma, \upalpha), the letters
+    // its code page lacks (ϑ ϖ ϕ) Symbol's in the lower-case Greek style, as MathType's import stores them
     if greek_lower || greek_upper {
-        let typeface = match (italic, greek_upper) {
-            (false, true) => return plain(TYPEFACE_TEXT, c),
-            (true, _) => TYPEFACE_LOWER_GREEK,
-            (false, false) => TYPEFACE_UPPER_GREEK,
-        };
+        if !italic && basic_code_page(c) {
+            return plain(TYPEFACE_TEXT, c);
+        }
         return Glyph {
-            typeface,
+            typeface: TYPEFACE_LOWER_GREEK,
             font: None,
             mt_code: c as u16,
             encoded8: symbol_position(c),
@@ -210,17 +214,26 @@ pub(super) fn identifier(c: char, variant: &str) -> Glyph {
         } else {
             TYPEFACE_TEXT
         };
-        // a letter no text font holds but one of MathType's own fonts does (ℏ, MT Extra's planckover2pi): that glyph
-        // in its plain style, as MathType stores \hbar (the glyph is slanted already: italic would slant it twice)
-        if drawable(plain(typeface, c)).is_err() {
+        // a letter the text fonts' code pages lack: one of MathType's own fonts' glyph before the far-east font's
+        // (ℏ ℓ in MT Extra, plain as MathType stores \hbar: the glyph is slanted already; ℶ Ⅎ in Euclid Math One),
+        // then Symbol's (ℵ)
+        if !c.is_ascii() && !basic_code_page(c) {
             if let Some(glyph) = font_glyph(c) {
-                return glyph;
+                return styled(glyph, variant);
+            }
+            if let Some(position) = symbol_position(c) {
+                return coded(symbol_style(upright), c, position);
             }
         }
         return plain(typeface, c);
     }
     if c.is_ascii_digit() {
         return plain(TYPEFACE_NUMBER, c);
+    }
+    // an identifier Symbol holds, italic or bold: Symbol's glyph, also where a text font has one (® × °, as
+    // MathType's import stores them; upright they are text)
+    if let (false, Some(position)) = (upright, symbol_position(c)) {
+        return coded(TYPEFACE_SYMBOL, c, position);
     }
     if c.is_ascii() || basic_code_page(c) {
         return plain(
@@ -233,14 +246,35 @@ pub(super) fn identifier(c: char, variant: &str) -> Glyph {
         );
     }
     if let Some(position) = symbol_position(c) {
-        let typeface = if greek_style(c) && !italic {
-            TYPEFACE_LOWER_GREEK
-        } else {
-            TYPEFACE_SYMBOL
-        };
-        return coded(typeface, c, position);
+        return coded(symbol_style(upright), c, position);
     }
-    operator(c)
+    styled(operator(c), variant)
+}
+
+/// The style of an identifier in the Symbol font, as MathType's import stores it: asked for upright in the
+/// lower-case Greek style (∀ ∇ ∞ ⊥ ∠ ℘ ℵ), otherwise (italic, bold) in the Symbol style (∂ ′).
+fn symbol_style(upright: bool) -> u8 {
+    if upright {
+        TYPEFACE_LOWER_GREEK
+    } else {
+        TYPEFACE_SYMBOL
+    }
+}
+
+/// An identifier's glyph in a Euclid font in the identifier's bold and italic, as MathType's import stores ∄ ℶ ∁
+/// (italic) and ⊤ ♮ (upright, plain).
+fn styled(glyph: Glyph, variant: &str) -> Glyph {
+    let style = u8::from(variant.contains("bold")) | if variant.contains("italic") { 2 } else { 0 };
+    match glyph.font {
+        Some(font) if font.encoding.is_some_and(|e| e.starts_with("Euclid")) => Glyph {
+            font: Some(Font {
+                style: font.style | style,
+                ..font
+            }),
+            ..glyph
+        },
+        _ => glyph,
+    }
 }
 
 /// Non-ASCII characters of the Windows code pages 1250-1258 (MathType's WinAllBasicCodePages encoding, the
@@ -399,18 +433,17 @@ pub(super) fn operator(c: char) -> Glyph {
             mt_code: 0x2194,
             encoded8: Some(0xAB),
         },
+        '\u{27F8}' => coded(TYPEFACE_SYMBOL, '\u{21D0}', 0xDC),
+        '\u{27F9}' => coded(TYPEFACE_SYMBOL, '\u{21D2}', 0xDE),
+        '\u{27FA}' => coded(TYPEFACE_SYMBOL, '\u{21D4}', 0xDB),
+        '\u{27FC}' => coded(TYPEFACE_MT_EXTRA, '\u{21A6}', 0x61),
         '+' | '<' | '=' | '>' => coded(TYPEFACE_SYMBOL, c, c as u8),
         _ if c.is_ascii() => plain(TYPEFACE_FUNCTION, c),
         _ => {
             if let Some(glyph) = font_glyph(c) {
                 glyph
             } else if let Some(position) = symbol_position(c) {
-                let typeface = if greek_style(c) {
-                    TYPEFACE_LOWER_GREEK
-                } else {
-                    TYPEFACE_SYMBOL
-                };
-                coded(typeface, c, position)
+                coded(TYPEFACE_SYMBOL, c, position)
             } else if basic_code_page(c) {
                 plain(TYPEFACE_FUNCTION, c)
             } else {
@@ -418,14 +451,6 @@ pub(super) fn operator(c: char) -> Glyph {
             }
         }
     }
-}
-
-/// Symbol-font characters MathType's import puts in the lower-case Greek style.
-pub(super) fn greek_style(c: char) -> bool {
-    matches!(
-        c,
-        '\u{2207}' | '\u{2200}' | '\u{2203}' | '\u{221E}' | '\u{2205}'
-    )
 }
 
 pub(super) fn is_far_east(c: char) -> bool {
@@ -452,7 +477,7 @@ pub(super) fn symbol_position(c: char) -> Option<u8> {
 const SYMBOL: &[(char, u8)] = &[
     ('\u{2200}', 0x22),
     ('\u{2203}', 0x24),
-    ('\u{220B}', 0x27),
+    // Symbol's suchthat (0x27) left out: MathType's import stores ∋ in the far-east font
     ('\u{2217}', 0x2A),
     ('\u{2212}', 0x2D),
     ('\u{2245}', 0x40),
@@ -506,6 +531,7 @@ const SYMBOL: &[(char, u8)] = &[
     ('\u{2209}', 0xCF),
     ('\u{2220}', 0xD0),
     ('\u{2207}', 0xD1),
+    ('\u{00AE}', 0xD2),
     ('\u{220F}', 0xD5),
     ('\u{221A}', 0xD6),
     ('\u{22C5}', 0xD7),

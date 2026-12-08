@@ -268,8 +268,18 @@ impl Writer {
     }
 
     fn row(&mut self, nodes: &[&Element], size: u8, content: &mut Vec<Record>) {
-        for node in nodes {
-            self.node(node, size, content);
+        let mut index = 0;
+        while index < nodes.len() {
+            // a plain pair of brackets MathType draws only in a template (\lfloor x\rfloor, \lceil x\rceil,
+            // \llbracket x\rrbracket): its bracket template, as \left ... \right (owner, 2026-12-08)
+            if let Some(end) = template_pair(nodes, index) {
+                let (open, close) = (nodes[index].text(), nodes[end].text());
+                self.fence(open, close, &nodes[index + 1..end], size, content);
+                index = end + 1;
+                continue;
+            }
+            self.node(nodes[index], size, content);
+            index += 1;
         }
     }
 
@@ -288,11 +298,20 @@ impl Writer {
     fn element(&mut self, element: &Element, size: u8, content: &mut Vec<Record>) {
         let children: Vec<&Element> = element.elements().collect();
         match element.name.as_str() {
-            "mrow" if fences(element).is_some() => {
+            // a fence MathType has no template character for (\left\lgroup): its characters as they are, not a
+            // template without it
+            "mrow"
+                if fences(element).is_some()
+                    && drawn_fence(&children[0].text())
+                    && drawn_fence(&children[children.len() - 1].text()) =>
+            {
                 let (open, close) = (children[0].text(), children[children.len() - 1].text());
                 self.fence(open, close, &children[1..children.len() - 1], size, content)
             }
-            "mfenced" => {
+            "mfenced"
+                if drawn_fence(element.attribute("open").unwrap_or("("))
+                    && drawn_fence(element.attribute("close").unwrap_or(")")) =>
+            {
                 let open = element.attribute("open").unwrap_or("(").to_string();
                 let close = element.attribute("close").unwrap_or(")").to_string();
                 let inner = match &children[..] {
@@ -581,18 +600,7 @@ impl Writer {
         size: u8,
         content: &mut Vec<Record>,
     ) {
-        let kind = |c: &str| match c {
-            "(" | ")" => Some(TEMPLATE_PAREN),
-            "[" | "]" => Some(TEMPLATE_BRACKET),
-            "{" | "}" => Some(TEMPLATE_BRACE),
-            "\u{27E8}" | "\u{27E9}" | "\u{2329}" | "\u{232A}" => Some(TEMPLATE_ANGLE),
-            "|" => Some(TEMPLATE_BAR),
-            "\u{2016}" | "\u{2225}" => Some(TEMPLATE_DOUBLE_BAR),
-            "\u{230A}" | "\u{230B}" => Some(TEMPLATE_FLOOR),
-            "\u{2308}" | "\u{2309}" => Some(TEMPLATE_CEILING),
-            "\u{27E6}" | "\u{27E7}" => Some(TEMPLATE_DOUBLE_BRACKET),
-            _ => None,
-        };
+        let kind = fence_template;
         let (left, right) = (kind(&open), kind(&close));
         // an interval: two of ( ) [ ] that are not a pair, their codes 0-3 in the low and high nibble
         let interval = |c: &str| ["(", ")", "[", "]"].iter().position(|fence| *fence == c);
