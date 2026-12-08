@@ -29,13 +29,15 @@ legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier
 ui/
   window                C++ on Qt Widgets (docs/EDITOR.md): the program TexType.exe (main(), tray, one copy per
                         user), its windows (the editor: the main window with Copy, recognition and the settings
-                        button, the add-ins' window with Insert; the settings window), theme, shared controls, icons,
-                        translations, the test door
+                        button, and the formula panel the add-ins share, opened under the caret of the host window; the
+                        settings window), the panel's shortcut, theme, shared controls, icons, translations, the
+                        test door
 app/                  Rust. The program's service and the command line: its library (src/lib.rs) is what
                       ui/window links; src/main.rs is the command line over the same modules
   src/ffi               the C interface the program calls (header written by cbindgen, app/cbindgen.toml): the app
                         started, the windows the add-ins' requests need, the editor's rows, settings and layouts
-  src/editor_window     one formula of an add-in open in the program's editor window, the outcome back
+  src/panel             the formula panel the add-ins share: which host it works for, each add-in's wait, the user's
+                        actions back to it, the shortcut to the host in front
   src/render            headless drawing and MathML for the add-ins (core/typeset)
   src/recognition       the one OCR engine of the program: its models (download, pack file), ONNX Runtime (CPU)
   src/sessions          one add-in request from start to finish
@@ -66,7 +68,7 @@ Word / PowerPoint / WPS (Windows)        Word / PowerPoint (Mac)     WPS (Mac)
   C# add-in                                VBA add-in                  JS add-in
        | named pipe                             | AppleScriptTask + files  | loopback HTTP
        +----------------+-----------------------+--------------------------+
-                  app (Rust): sessions -> editor_window / render / recognition / settings
+                  app (Rust): sessions -> panel / render / recognition / settings
                         |                               | C interface (app/src/ffi)
                   core crates (Rust)              the program's windows (ui/window, C++ on Qt)
   OLE object (C++, Windows): stores the formula record and previews, draws the preview; double-click is caught by the add-in

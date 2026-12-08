@@ -1,1 +1,1 @@
-{"id":1,"body":{"type":"error","code":"protocol-mismatch","message":"the add-in speaks protocol 3 and the app speaks 2; install the same release of both"}}
+{"id":1,"body":{"type":"error","code":"protocol-mismatch","message":"the add-in speaks protocol 4 and the app speaks 3; install the same release of both"}}

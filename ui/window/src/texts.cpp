@@ -6,8 +6,14 @@
 QString Texts::insert() { return tr("Insert"); }
 QString Texts::update() { return tr("Update"); }
 QString Texts::cancel() { return tr("Cancel"); }
-QString Texts::insertAndClose() { return tr("Insert and close"); }
-QString Texts::cancelAndInsert() { return tr("Cancel and insert"); }
+QString Texts::shapeAndInsert() { return tr("Shape and insert"); }
+QString Texts::shapeOfNewFormula() { return tr("Insert as inline or display formula"); }
+QString Texts::inlineMark() { return tr("Inline", "a new formula's shape"); }
+QString Texts::displayMark() { return tr("Display", "a new formula's shape"); }
+QString Texts::numberedMark() { return tr("Numbered", "a display formula's number"); }
+QString Texts::numbering() { return tr("Number the display formula"); }
+QString Texts::closePanel() { return tr("Close the panel"); }
+QString Texts::formulaPanel() { return tr("Formula panel"); }
 QString Texts::enterAFormula() { return tr("Enter a formula before inserting"); }
 QString Texts::copy() { return tr("Copy"); }
 QString Texts::enterAFormulaToCopy() { return tr("Enter a formula before copying"); }
@@ -24,10 +30,6 @@ QString Texts::removedModules() { return tr("Removed modules"); }
 QString Texts::reset() { return tr("Reset"); }
 QString Texts::resize() { return tr("Resize"); }
 QString Texts::resizePanel() { return tr("Resize the panel"); }
-QString Texts::size() { return tr("Size"); }
-QString Texts::formulaFontSize() { return tr("Formula font size"); }
-QString Texts::chineseSizes() { return tr("Chinese sizes"); }
-QString Texts::pointSizes() { return tr("Point sizes"); }
 QString Texts::alignment() { return tr("Alignment"); }
 QString Texts::alignLeft() { return tr("Align left"); }
 QString Texts::centre() { return tr("Centre"); }
@@ -149,6 +151,9 @@ QString Texts::settingNotSaved() { return tr("The setting was not saved"); }
 QString Texts::language() { return tr("Language"); }
 QString Texts::followSystem() { return tr("System", "a setting that follows the system"); }
 QString Texts::languageAfterRestart() { return tr("The language changes when TexType starts again"); }
+QString Texts::panelShortcut() { return tr("Formula panel shortcut"); }
+QString Texts::pressAKey() { return tr("Press a key with Ctrl, Alt or Shift"); }
+QString Texts::keyTaken() { return tr("Another program uses this key"); }
 QString Texts::insertAs() { return tr("Insert as"); }
 QString Texts::wordEquation() { return tr("Word equation"); }
 QString Texts::numberFormat() { return tr("Number format", "equation numbers"); }

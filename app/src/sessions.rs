@@ -1,16 +1,15 @@
-//! One add-in request from start to finish: insert, edit, convert, recognise.
+//! One add-in request from start to finish: the panel, writing a formula, converting, recognising.
 //!
 //! Owns: the connection to each add-in (named pipe on Windows; AppleScriptTask with files for Word and
 //! PowerPoint on macOS; loopback HTTP for WPS on macOS),
 //! request routing, cancellation, the list of connected hosts.
 //! Limits: messages are defined in core/protocol; this module only carries and routes them.
 //!
-//! Today: the Windows named pipe, the settings requests, the equation request, the conversions (equations to
-//! another format, LaTeX in the text to equations) and Word equations numbered again. A connection starts with
-//! `hello`; an `editEquation` opens the editor and is answered when the user cancels or inserts a formula that
-//! converts (one that does not stays in the editor, which says why). If the add-in goes away meanwhile (Word closes,
-//! the pipe drops), the formula is cancelled and the editor closes. Every formula an answer carries is made in
-//! `formulas` (`produce`), whichever request asked for it.
+//! Today: the Windows named pipe, the settings requests, the panel (`panel` shows it for what the caret is at,
+//! `panelWait` waits for the user's action there, `writeFormula` makes the formula an insert writes), the conversions
+//! (equations to another format, LaTeX in the text to equations) and Word equations numbered again. A connection
+//! starts with `hello`. If the add-in goes away while it waits (its host closes, the pipe drops), the panel hides when
+//! it worked for it. Every formula an answer carries is made in `formulas` (`produce`), whichever request asked for it.
 
 mod conversions;
 mod formulas;
@@ -23,113 +22,147 @@ pub use conversions::{convert_equations, latex_to_equations, number_equations};
 #[cfg(windows)]
 pub use pipe::{show_running, start};
 
-use crate::editor_window::{self, EditError, EditorInput};
+use crate::panel::{self, PanelContent, PanelView};
 use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
 use protocol::{
-    EditEquation, EquationFormat, ErrorCode, Formula, Host, NumberFormat, ResponseBody,
+    EditEquation, EquationFormat, ErrorCode, Formula, Host, NumberFormat, Panel, PanelPlace,
+    ResponseBody, WriteFormula,
 };
 use settings::TextLanguage;
 use std::path::PathBuf;
 
-/// The answer to an `editEquation`: the equation the user inserted, `cancelled`, or why the editor could not run.
-pub async fn edit_equation(host: Host, mut request: EditEquation) -> ResponseBody {
-    let existing = request.word_open_xml.is_some() || request.math_type_object.is_some();
-    if existing && request.format.is_none() {
+/// The answer to a `panel` from an add-in in host `process`: the panel shown for its window, with the equation the
+/// caret is on read into LaTeX (one that cannot be read shows why).
+pub fn show_panel(process: u32, request: Panel) -> ResponseBody {
+    if !panel::has_windows() {
         return error(
-            ErrorCode::BadRequest,
-            "an existing equation was sent without its format".into(),
+            ErrorCode::EditorFailed,
+            "the panel could not open: the program has no window".into(),
         );
     }
+    let content = match request.place {
+        PanelPlace::New { mark } => PanelContent::New { mark },
+        PanelPlace::Unchanged => PanelContent::Unchanged,
+        PanelPlace::Equation { equation } => match equation_text(&equation) {
+            Ok(latex) => PanelContent::Equation { latex },
+            Err(message) => {
+                // an unreadable settings file: the system's language
+                let language = read_settings().map_or_else(
+                    |_| {
+                        if system_is_chinese() {
+                            TextLanguage::Zh
+                        } else {
+                            TextLanguage::En
+                        }
+                    },
+                    |settings| language(&settings),
+                );
+                PanelContent::Unreadable {
+                    message: reasons::worded(&message, language),
+                }
+            }
+        },
+    };
+    panel::show(
+        process,
+        &PanelView {
+            window: request.window,
+            caret: request.caret,
+            content,
+            focus: request.focus,
+        },
+    );
+    ResponseBody::Shown
+}
+
+/// The LaTeX of an equation in a document or on a slide, in its format.
+fn equation_text(equation: &EditEquation) -> Result<String, String> {
+    let xml = equation.word_open_xml.as_deref().unwrap_or_default();
+    match equation.format {
+        Some(EquationFormat::WordEquation) => equation_latex(xml, equation.display),
+        Some(EquationFormat::MathType) => {
+            mathtype_latex(xml, equation.math_type_object.as_deref()).map(|(latex, ..)| latex)
+        }
+        None => Err("an equation was sent without its format".into()),
+    }
+}
+
+/// The answer to a `writeFormula`: the formula for the LaTeX at the place described (an edited MathType equation keeps
+/// its other records), or why it cannot be made, worded for the user.
+pub async fn write_formula(host: Host, request: WriteFormula) -> ResponseBody {
     let settings = match read_settings() {
         Ok(settings) => settings,
         Err(message) => return error(ErrorCode::SettingsUnreadable, message),
     };
-    let format = request.format.unwrap_or(settings.insert_format);
-    let fonts = user_fonts(&settings);
     let language = language(&settings);
-    let object = request.math_type_object.as_deref();
-    let xml = request.word_open_xml.as_deref().unwrap_or_default();
-    let (latex, font_size_pt) = match format {
-        _ if !existing => (None, request.font_size_pt),
-        EquationFormat::WordEquation => match equation_latex(xml, request.display) {
-            Ok(latex) => (Some(latex), request.font_size_pt),
-            Err(message) => return error(ErrorCode::UnreadableEquation, message),
-        },
-        EquationFormat::MathType => match mathtype_latex(xml, object) {
-            Ok((latex, size, display)) => {
-                // a MathType object on a slide is inline or display by its own data (no paragraph says so)
-                if object.is_some() {
-                    request.display = display;
-                }
-                (Some(latex), size)
-            }
-            Err(message) => return error(ErrorCode::UnreadableEquation, message),
-        },
-    };
-    let input = EditorInput {
-        latex,
-        font_size_pt,
-    };
-    // the inserted formula is converted while the editor is open: a formula that does not convert stays there
-    let convert = |latex: String, font_size_pt: f64| {
-        let request = request.clone();
-        async move {
-            tokio::task::spawn_blocking(move || {
-                inserted(host, &request, format, fonts, &latex, font_size_pt)
-            })
-            .await
-            .map_err(|error| format!("the conversion stopped: {error}"))?
-            .map_err(|error| reasons::worded(&format!("{error:#}"), language))
-        }
-    };
-    match editor_window::edit(input, convert).await {
-        Ok(None) => ResponseBody::Cancelled,
-        Ok(Some(body)) => body,
-        Err(EditError::Busy) => error(
-            ErrorCode::Busy,
-            "another formula is open in the editor".into(),
+    let fonts = user_fonts(&settings);
+    let format = request.equation.format.unwrap_or(settings.insert_format);
+    let made = tokio::task::spawn_blocking(move || written(host, request, format, fonts)).await;
+    match made {
+        Ok(Ok(formula)) => ResponseBody::FormulaEdited { formula },
+        Ok(Err(failure)) => error(
+            ErrorCode::ConversionFailed,
+            reasons::worded(&format!("{failure:#}"), language),
         ),
-        Err(EditError::NoWindow) => self::error(
-            ErrorCode::EditorFailed,
-            "the editor could not open: the program has no window".into(),
+        Err(stopped) => error(
+            ErrorCode::ConversionFailed,
+            format!("the conversion stopped: {stopped}"),
         ),
     }
 }
 
-/// The answer for the inserted LaTeX: the formula to write (an edited MathType equation keeps its other records).
-fn inserted(
+fn written(
     host: Host,
-    request: &EditEquation,
+    request: WriteFormula,
     format: EquationFormat,
     fonts: FormulaFonts,
-    latex: &str,
-    font_size_pt: f64,
-) -> Result<ResponseBody> {
-    let existing = request.word_open_xml.is_some() || request.math_type_object.is_some();
+) -> Result<Formula> {
+    let equation = &request.equation;
+    let existing = equation.word_open_xml.is_some() || equation.math_type_object.is_some();
+    let xml = equation.word_open_xml.as_deref().unwrap_or_default();
+    let object = equation.math_type_object.as_deref();
+    let mut display = equation.display;
     let original = match format {
-        EquationFormat::MathType if existing => Some(
-            mathtype_object(
-                request.word_open_xml.as_deref().unwrap_or_default(),
-                request.math_type_object.as_deref(),
-            )
-            .map_err(|error| anyhow!(error))?,
-        ),
+        EquationFormat::MathType if existing => {
+            // a MathType object on a slide is inline or display by its own data (no paragraph says so)
+            if object.is_some() {
+                display = mathtype_latex(xml, object)
+                    .map_err(|error| anyhow!(error))?
+                    .2;
+            }
+            Some(mathtype_object(xml, object).map_err(|error| anyhow!(error))?)
+        }
         _ => None,
     };
-    let formula = produce(&Wanted {
-        latex,
-        display: request.display,
-        size_pt: font_size_pt,
+    produce(&Wanted {
+        latex: &request.latex,
+        display,
+        size_pt: equation_size(equation, xml, object, format, existing)?,
         format,
-        math_font: &request.math_font,
+        math_font: &equation.math_font,
         fonts,
         original: original.as_deref(),
-        number: request.number.as_ref(),
+        number: equation.number.as_ref(),
         host,
-    })?;
-    Ok(ResponseBody::FormulaEdited { formula })
+    })
+}
+
+/// The size a written formula gets: an edited MathType equation keeps its own (in its data), else the size sent.
+fn equation_size(
+    equation: &EditEquation,
+    xml: &str,
+    object: Option<&str>,
+    format: EquationFormat,
+    existing: bool,
+) -> Result<f64> {
+    if existing && format == EquationFormat::MathType {
+        return Ok(mathtype_latex(xml, object)
+            .map_err(|error| anyhow!(error))?
+            .1);
+    }
+    Ok(equation.font_size_pt)
 }
 
 /// The answer to `getSettings`.

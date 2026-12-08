@@ -483,11 +483,12 @@ fn alternate_token_recovery() {
         "<math><mrow data-mjx-alternate='1'><mo>∥</mo></mrow></math>",
         r"\parallel",
     );
-    // PlanckGlyphSelectionPreservesDeclaredInheritedStyleAndScriptSlots
+    // PlanckGlyphSelectionPreservesDeclaredInheritedStyleAndScriptSlots (TexType draws \hbar and \hslash as one
+    // character: ℏ reads as \hbar, with MathJax's alternate marker or without)
     for role in ["mi", "mo"] {
         for style in ["normal", "italic", "bold", "bold-italic"] {
             for alternate in [false, true] {
-                let command = if alternate { r"\hbar" } else { r"\hslash" };
+                let command = r"\hbar";
                 let expected = match style {
                     "italic" => format!("\\mathit{{{command}}}"),
                     "bold" => format!("\\mathbf{{{command}}}"),
@@ -523,21 +524,18 @@ fn alternate_token_recovery() {
         } else {
             ""
         };
-        c.eq(
-            &format!("<math><{role}{flag}>ℏ</{role}></math>"),
-            if alternate { r"\hbar" } else { r"\hslash" },
-        );
+        c.eq(&format!("<math><{role}{flag}>ℏ</{role}></math>"), r"\hbar");
     }
-    // PlanckGlyphInvalidOrContainerAlternateCannotInventHbar
+    // PlanckGlyphInvalidOrContainerAlternate: the same character
     for flag in ["", "0", "2", "true"] {
         for role in ["mi", "mo"] {
             c.eq(
                 &format!("<math><{role} data-mjx-alternate='{flag}'>ℏ</{role}></math>"),
-                r"\hslash",
+                r"\hbar",
             );
             c.eq(
                 &format!("<math><mrow data-mjx-alternate='1'><{role}>ℏ</{role}></mrow></math>"),
-                r"\hslash",
+                r"\hbar",
             );
         }
     }
@@ -917,7 +915,7 @@ fn symbol_style_recovery() {
         r"\parallel",
     );
     for (symbol, attributes, expected) in [
-        ("ℏ", "", r"\mathrm{\hslash}"),
+        ("ℏ", "", r"\mathrm{\hbar}"),
         ("ℏ", " data-mjx-alternate='1'", r"\mathrm{\hbar}"),
         ("∠", "", r"\mathrm{\angle}"),
     ] {

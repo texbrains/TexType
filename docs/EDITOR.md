@@ -28,21 +28,21 @@ table; 2026-12-05: Qt Widgets, free LGPL Qt pinned to 6.12.1); the editing rules
 | Chinese input inline; composition committed when focus leaves | today the web view; Qt commits on focus change (IMM32) | M |
 | Speakable text, accessibility, keyboard layout tables, macOS text input, MathLive web component API | `formats/atom-to-speakable-text`, `editor/a11y`, `keyboard-layouts`, `public/` | X |
 
-### 1.2 The window (`ui/editor`, `app/src/editor_window.rs`)
+### 1.2 The window (`ui/editor`; on Qt the formula panel, `app/src/panel.rs`)
 
 | Feature | Where today | |
 |---|---|---|
 | Formula rows: Enter splits, Up/Down between rows, selection and drag across rows, alignment left/centre/right, zoom, scrolling | `editor/row*`, `MathEditor`, `rowsDrag` | M |
-| Every control is a module; layout button (Escape ends), drag to any edge, tray removes, reset; Insert and the layout button cannot be removed; one dock per edge | `layout/` (`layoutRules.ts` + test) | D |
-| Size: Chinese sizes and points; a column shows the short name | `office/EditorWindow`, `fontSizes.ts` | M |
+| Every control is a module; layout button (Escape ends), drag to any edge, tray removes, reset; the actions (Insert) and the layout button cannot be removed; one dock per edge | `layout/` (`layoutRules.ts` + test) | D |
+| Size: Chinese sizes and points; a column shows the short name | `office/EditorWindow`, `fontSizes.ts` | X (2026-12-07: the panel has no size box; a new formula has the text's size at the caret) |
 | Formatting: alignment, B, I, colour split buttons (Automatic, nine colours as "A" samples five a row, system picker) | `workspace/FormulaFormattingControls`, `FormulaColorPopover` | D |
 | Symbol panel: 9 tabs (常用 结构 微积分 矩阵 关系 希腊字母 箭头 物理常用 集合与逻辑), templates drawn by the engine, 35 px buttons, rows that scroll sideways on top/bottom | `toolbar/`, `resources/symbols/command-catalogue.json` | D |
 | LaTeX source: live apply, preview of an incomplete draft, "LaTeX 环境未闭合", ink-shade colouring, line numbers, bracket pair, completion; Ctrl+\ moves focus; opens where its button is | `source-editor/` (CodeMirror), `EditorWorkspace` | D |
 | Right-click menu: Insert matrix, borders then a 5 × 5 grid | `FormulaContextMenu`, `MatrixBuilder` | D |
-| Undo/redo module; Cancel and Insert (Ctrl+S; "更新公式" for an edited formula); a message box with the app's reason when an insert fails | `office/EditorWindow` | M |
+| Undo/redo module; Cancel and Insert (Ctrl+S; "更新公式" for an edited formula); a message box with the app's reason when an insert fails | `office/EditorWindow` | D (2026-12-07: the panel's inline/display switch, Insert (Ctrl+Enter; Update for an equation of the document) and close, the numbering toggle right of the LaTeX button for a display formula; Esc back to the document; the reason at the panel's foot) |
 | Clipboard: copy/cut as LaTeX (plain text, `application/x-latex`, the multi-row type), paste LaTeX (`$..$`, `\[..\]`, environments, Chinese normalised), copy as MathML | `clipboard/`, `useRowsPointer`, `FormulaField` | M |
-| Office round trip: formula in (LaTeX, display, size), inserted rows (several rows joined into `aligned`) or cancel; the window stays open while the app converts; closing with the title bar inserts a changed formula | `editor_window.rs`, `bridge.ts` | M |
-| Layout kept in the settings file (`layouts["editor"]`: edges, start/end, removed) | `app/src/layouts.rs`, `core/settings` | M, same JSON |
+| Office round trip: formula in (LaTeX, display, size), inserted rows (several rows joined into `aligned`) or cancel; the window stays open while the app converts; closing with the title bar inserts a changed formula | `editor_window.rs`, `bridge.ts` | D (2026-12-07: the panel follows the caret and shows what it is at; an insert is written by the add-in, which answers how it went; DECISIONS 2026-12-07) |
+| Layout kept in the settings file (`layouts["editor"]`: edges, start/end, removed) | `app/src/layouts.rs`, `core/settings` | M, same JSON (the panel's under `layouts["panel"]`) |
 | Font profile, Chinese font, exam-zh sign spelling, fraction order | settings and editor store defaults | M |
 | Chinese and English texts | `editorStore.language` | D (12-04: the system language, or set by hand) |
 
@@ -167,11 +167,31 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   indentation are `core/editing/src/source`.
 - **Clipboard.** `QMimeData` with plain text, `application/x-latex`, the multi-row type and MathML; Qt registers
   the custom formats with Windows.
-- **Opening it for an add-in.** `editor_window::edit(input, accept)` keeps its meaning, so `sessions` does not
-  change: the pipe's request crosses to the window, which is hidden at start, shown for a formula, brought to the
-  front (briefly topmost, after the add-in's AllowSetForegroundWindow, as today; Win32 calls on `winId()`), hidden
-  after insert or cancel. A failed insert shows the app's reason; closing with the title bar inserts a changed
-  formula.
+- **The panel for the add-ins** (2026-12-07, replacing the window opened per formula). What it does beyond the
+  decision: the switch is preset from the caret (display in an empty paragraph, inline elsewhere; the
+  numbered-equation button presets display and numbered), display chosen again keeps the number and inline has none;
+  on an equation of the document it shows that equation to edit, with neither control, and the user's own formula
+  comes back when the caret leaves it; a written new formula empties it; an inline Word equation stays inline also
+  alone in its paragraph (WPS makes it display, its rule kept); Esc, a written insert and the shortcut in the panel
+  give the document the focus back; a press on its empty places moves it, its edges resize it (it has no frame of the
+  system's: they answer Windows' hit test, `src/controls/window_edges.cpp`). Hidden at start; an add-in's
+  `panel` request shows it for that host window: owned by it (a transient parent over the foreign window), placed
+  in physical pixels under the caret's line (above it near the screen's foot; under the window's middle when the host
+  gives no caret position) when it appears, brought to the front when the user opened it (briefly topmost; Win32
+  calls on `winId()`). While open, each caret move the add-in sends shows what the caret is at, and moves the panel
+  only when the caret's line is under it: then just under that line (above it near the screen's foot), its left edge
+  kept. A move without a caret position (the caret out of view) leaves it; a panel off the host window is never in
+  the way. Scrolling is no caret move, so the panel stays while the user scrolls; a jump (Page Down, Ctrl+End, a
+  click elsewhere) moves it only when the new line is under it. Measured 2026-12-07: WPS tells a selection change
+  while the user types (about two per burst) and none for scrolling; Word tells none for typing, so its add-in reads
+  where the caret is in the text every 150 ms while the panel is open (`PanelSession`'s caret watch); Word's system
+  caret is not used, as it moves when the document scrolls. Both give the caret's line (Window.GetPoint, WPS 12.1
+  too). Each add-in keeps one `panelWait` open on its own connection; Ctrl+Enter, Esc and the
+  close button answer the wait of the host the panel works for, and the add-in writes the insert and says how it
+  went with its next wait. Esc, a written insert and the shortcut in the panel give the host window the foreground
+  back (TexType hands it on; the add-in cannot take it while TexType is in front). The shortcut is registered with Windows only while a host window or the panel is in front
+  (a foreground hook; the host by its process, or by its program: WPS runs its add-ins in another process;
+  `src/program/hotkey.cpp`).
 - **Qt itself.** Qt 6.12.1 (LGPLv3), modules Core, Gui, Widgets, Svg, and Linguist's tools for the build; built from
   the source archives (SHA-256 pinned) by `tools/qt/build-qt.ps1`, shared libraries, release. Patches to Qt, if any,
   live in `tools/qt/patches/` and are applied by that script. Packaging ships the Qt DLLs and plugins it needs

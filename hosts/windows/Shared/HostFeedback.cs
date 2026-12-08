@@ -15,8 +15,6 @@ public sealed class HostFeedback(Func<IntPtr> window, Action<string>? status)
     public void Report(Exception error)
     {
         status?.Invoke(Texts.Status(error.Message));
-        // The app has brought its open editor to the front; that says enough.
-        if (error is AppErrorException { Code: ErrorCode.Busy }) return;
         MessageBox.Show(Owner(), error.Message, Texts.Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 

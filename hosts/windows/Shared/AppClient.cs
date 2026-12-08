@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 namespace TexType.Shared;
 
 /// <summary>
-/// One request to the app on the named pipe <c>\\.\pipe\&lt;pipe_name&gt;-&lt;Windows session id&gt;</c>: connect,
-/// <c>hello</c>, the request, its answer. Every message is a 4-byte little-endian length and the UTF-8 JSON.
-/// The calls are asynchronous; run them off Office's UI thread.
+/// Requests to the app on the named pipe <c>\\.\pipe\&lt;pipe_name&gt;-&lt;Windows session id&gt;</c>: connect,
+/// <c>hello</c>, the request, its answer (or several, one after the other, on a connection kept open). Every message
+/// is a 4-byte little-endian length and the UTF-8 JSON. The calls are asynchronous; run them off Office's UI thread.
 /// </summary>
 public static class AppClient
 {
@@ -18,19 +18,48 @@ public static class AppClient
     /// <summary>The answer to <paramref name="request"/>; an error answer is thrown as <see cref="AppErrorException"/>.</summary>
     public static async Task<ResponseBody> SendAsync(Hello hello, RequestBody request)
     {
-        using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
-        try
+        using var connection = await AppConnection.OpenAsync(hello).ConfigureAwait(false);
+        return await connection.SendAsync(request).ConfigureAwait(false);
+    }
+
+    /// <summary>A connection kept open for several requests, one after the other (the panel's waits).</summary>
+    public sealed class AppConnection : IDisposable
+    {
+        private readonly NamedPipeClientStream pipe;
+        private ulong next = 2;
+
+        private AppConnection(NamedPipeClientStream pipe) => this.pipe = pipe;
+
+        /// <summary>Connected, and <paramref name="hello"/> welcomed.</summary>
+        public static async Task<AppConnection> OpenAsync(Hello hello)
         {
-            await pipe.ConnectAsync(ConnectTimeoutMs).ConfigureAwait(false);
+            var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
+            try
+            {
+                try
+                {
+                    await pipe.ConnectAsync(ConnectTimeoutMs).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    throw new AppNotRunningException();
+                }
+                var welcome = await ExchangeAsync(pipe, new Request(1, hello)).ConfigureAwait(false);
+                if (welcome is not Welcome)
+                    throw new ProtocolException($"the app answered hello with {welcome.GetType().Name}");
+                return new AppConnection(pipe);
+            }
+            catch
+            {
+                pipe.Dispose();
+                throw;
+            }
         }
-        catch (TimeoutException)
-        {
-            throw new AppNotRunningException();
-        }
-        var welcome = await ExchangeAsync(pipe, new Request(1, hello)).ConfigureAwait(false);
-        if (welcome is not Welcome)
-            throw new ProtocolException($"the app answered hello with {welcome.GetType().Name}");
-        return await ExchangeAsync(pipe, new Request(2, request)).ConfigureAwait(false);
+
+        /// <summary>The answer to <paramref name="request"/>; an error answer is thrown as <see cref="AppErrorException"/>.</summary>
+        public Task<ResponseBody> SendAsync(RequestBody request) => ExchangeAsync(pipe, new Request(next++, request));
+
+        public void Dispose() => pipe.Dispose();
     }
 
     private static string PipeName()

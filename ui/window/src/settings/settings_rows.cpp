@@ -1,9 +1,12 @@
 #include "settings_rows.h"
 
 #include "../controls/button.h"
+#include "../texts.h"
 #include "../theme/roles.h"
 
 #include <QBoxLayout>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 
 namespace settings {
@@ -69,6 +72,64 @@ QWidget *choiceRow(const QString &name, const QList<Choice> &choices, const QStr
                 buttons[j]->setChosen(j == k ? controls::Chosen::Brackets : controls::Chosen::No);
             chosen(value);
         });
+    return row;
+}
+
+QWidget *keyRow(const QString &name, const QString &current, std::function<bool(const QString &)> chosen)
+{
+    auto *row = new QWidget;
+    row->setAccessibleName(name);
+    auto *line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(4);
+    QLabel *title = label(name, QFont::Normal, TextSize, roles().text);
+    title->setFixedWidth(NameWidth);
+    line->addWidget(title);
+    const QString shown = QKeySequence::fromString(current, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+    auto *key = controls::Button::forSecondary(shown, row);
+    key->setAccessibleName(name);
+    line->addWidget(key);
+    line->addStretch();
+    // while it waits, the key's own presses decide
+    struct Waiting : QObject {
+        controls::Button *key;
+        QString kept;
+        std::function<bool(const QString &)> chosen;
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::FocusOut) return end(kept), false;
+            if (event->type() != QEvent::KeyPress) return false;
+            const auto *press = static_cast<QKeyEvent *>(event);
+            const int k = press->key();
+            if (k == Qt::Key_Escape) return end(kept), true;
+            if (k == Qt::Key_Control || k == Qt::Key_Shift || k == Qt::Key_Alt || k == Qt::Key_Meta) return true;
+            const QKeySequence sequence(QKeyCombination(press->modifiers(), Qt::Key(k)));
+            if (press->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)
+                && chosen(sequence.toString(QKeySequence::PortableText)))
+                kept = sequence.toString(QKeySequence::NativeText);
+            end(kept);
+            return true;
+        }
+        void end(const QString &text)
+        {
+            key->removeEventFilter(this);
+            key->setText(text);
+            key->setChosen(controls::Chosen::No);
+            key->clearFocus();
+        }
+    };
+    auto *waiting = new Waiting;
+    waiting->setParent(key);
+    waiting->key = key;
+    waiting->kept = shown;
+    waiting->chosen = std::move(chosen);
+    QObject::connect(key, &QAbstractButton::clicked, key, [key, waiting] {
+        key->setText(Texts::pressAKey());
+        key->setChosen(controls::Chosen::Brackets);
+        key->setFocusPolicy(Qt::StrongFocus);
+        key->installEventFilter(waiting);
+        key->setFocus(Qt::MouseFocusReason);
+    });
     return row;
 }
 

@@ -368,6 +368,22 @@ switch ($Action) {
     $r = $d.InlineShapes.Item($Index).Range; $r.Collapse(0); $r.Select()
     'caret after object ' + $Index
   }
+  'front' {
+    # the program of the window in front
+    Add-Type 'using System; using System.Runtime.InteropServices; public static class Front { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }'
+    $id = 0; [Front]::GetWindowThreadProcessId([Front]::GetForegroundWindow(), [ref]$id) | Out-Null
+    (Get-Process -Id $id).ProcessName
+  }
+  'type-here' {
+    # types the text where the caret is, as a user does, and says which equation texts the document has then; the
+    # typing is taken back
+    $d = Get-Doc
+    $d.Activate()
+    $d.Application.Selection.TypeText($Name)
+    $texts = @(); foreach ($m in $d.OMaths) { $texts += $m.Range.Text }
+    $d.Undo(1) | Out-Null
+    $texts -join '|'
+  }
   'type-after-object' {
     # types the text after object n as a user does (Word's typing format, from the character before) and says how far
     # it is raised or lowered

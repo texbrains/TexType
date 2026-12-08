@@ -220,8 +220,8 @@ in text takes no space factor, as TeX's `\ `. Changed: 156 Word rows (150 of the
 Done (M4, 2026-12-04): `produce` (app/src/sessions/formulas.rs) takes its MathML from `render::mathml`, which calls
 `typeset::mathml::latex_to_mathml` with the pictures' options and the app's measuring of installed fonts; an error is
 the engine's (`Unsupported LaTeX: \name`), worded for the user in `app/src/sessions/reasons.rs` (Chinese when
-Windows shows Chinese, as the add-ins' texts; the conversion summaries and the editor window show the same words).
-`app equation` runs without starting the windows. The editor window joins several rows into one `aligned` itself
+Windows shows Chinese, as the add-ins' texts; the conversion summaries and the formula panel show the same words).
+`app equation` runs without starting the windows. The formula panel joins several rows into one `aligned` itself
 (`latexOf`), which the MathJax path did. The letter and Chinese fonts are the user's (`style.fontProfile` "cm" or
 "ntx", `style.cjkFont`; `render::FormulaFonts`), read from the settings with each request: a Word equation follows
 the document and a MathType object holds no style of ours, so no narrower scope applies. `app render` and

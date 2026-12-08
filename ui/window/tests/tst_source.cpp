@@ -45,7 +45,7 @@ struct Shown {
     EditorWindow window;
     explicit Shown(const char *latex, EditorWindow::LayoutStore store = {}) : window(std::move(store))
     {
-        window.open(QString::fromUtf8(latex), 12);
+        window.open(QString::fromUtf8(latex));
         window.show();
         window.activateWindow();
         window.setSourceOpen(true);
@@ -122,7 +122,7 @@ private slots:
         picture(s.window, QStringLiteral("source-preview"));
         // Insert takes the rows' own formula
         QSignalSpy inserted(&s.window, &EditorWindow::inserted);
-        QTest::keyClick(s.edit(), Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(s.edit(), Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(inserted.first().at(0).toString(), QStringLiteral("x"));
         QVERIFY(s.window.rows()->previewing());
         // a wrapper left open with no preview: the draft in the rows' place, Reset brings the formula back
@@ -218,8 +218,8 @@ private slots:
     void theSourceOpensWhereItsButtonIs()
     {
         using namespace layout;
-        const QStringList tools = {QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"),
-                                   QStringLiteral("format"), QStringLiteral("history")};
+        const QStringList tools = {QStringLiteral("layout"), QStringLiteral("alignment"), QStringLiteral("format"),
+                                   QStringLiteral("numbering"), QStringLiteral("history")};
         const std::array<std::pair<Edge, const char *>, 4> edges = {
             {{Edge::Top, "top"}, {Edge::Left, "left"}, {Edge::Right, "right"}, {Edge::Bottom, "bottom"}}};
         for (const auto &[edge, name] : edges) {

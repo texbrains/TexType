@@ -12,6 +12,7 @@ qt_add_library(window STATIC
     src/controls/icons.h src/controls/icons.cpp
     src/controls/button.h src/controls/button.cpp
     src/controls/floating_box.h src/controls/floating_box.cpp
+    src/controls/window_edges.h src/controls/window_edges.cpp
     src/controls/menu_item.h src/controls/menu_item.cpp
     src/texts.h src/texts.cpp
     src/language.h src/language.cpp
@@ -24,7 +25,6 @@ qt_add_library(window STATIC
     src/formula/picture.h src/formula/picture.cpp
     src/editor/popup.h src/editor/popup.cpp
     src/editor/format_controls.h src/editor/format_controls.cpp
-    src/editor/size_control.h src/editor/size_control.cpp
     src/editor/symbol_panel.h src/editor/symbol_panel.cpp
     src/editor/matrix_menu.h src/editor/matrix_menu.cpp
     src/source/source_completions.h src/source/source_completions.cpp
@@ -39,6 +39,7 @@ qt_add_library(window STATIC
     src/settings/addins_page.h src/settings/addins_page.cpp
     src/settings/settings_window.h src/settings/settings_window.cpp
     src/program/program.h src/program/program.cpp
+    src/program/hotkey.h src/program/hotkey.cpp
     src/program/test_door.h src/program/test_door.cpp
 )
 target_link_libraries(window PUBLIC Qt6::Widgets Qt6::Svg app_ffi)

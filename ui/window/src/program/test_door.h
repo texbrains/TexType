@@ -1,6 +1,5 @@
-// The test door (docs/EDITOR.md, layer 3): what the Office runs do in the add-ins' editor window, through the window's
-// own paths (key events to the part with the focus, the buttons' clicks, the rows' paste), and the window's state read
-// back. Served only when the program was started with --test-door.
+// The test door (docs/EDITOR.md, layer 3): what the Office runs do in the formula panel, through the panel's own paths
+// (key events to the part with the focus, the buttons' clicks, the rows' paste), and the panel's state read back. Served only when the program was started with --test-door.
 #pragma once
 
 #include <QByteArray>

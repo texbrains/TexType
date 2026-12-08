@@ -36,8 +36,9 @@ public sealed class WpsConnect : AddIn
 }
 
 /// <summary>
-/// What PowerPoint and WPS Presentation load: the ribbon and its commands, and the double-click on a formula; only in
-/// the host of the class (in the other host it connects to nothing and adds no ribbon).
+/// What PowerPoint and WPS Presentation load: the ribbon and its commands, and the formula panel (opened from the
+/// ribbon or by a double-click on a formula, following the caret while open); only in the host of the class (in the
+/// other host it connects to nothing and adds no ribbon).
 /// </summary>
 [ComVisible(true)]
 [ClassInterface(ClassInterfaceType.None)]
@@ -52,7 +53,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     private PowerPointApplication? application;
     private OfficeDispatcher? dispatcher;
     private HostFeedback? feedback;
-    private EquationCommands? commands;
+    private SlidePanel? panelHost;
+    private PanelSession? panel;
     private ConversionCommands? conversions;
     private SettingsCache? settings;
     private DoubleClickHook? doubleClicks;
@@ -72,16 +74,24 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         settings = new SettingsCache(dispatcher, hello);
         settings.Changed += () => ribbon?.Invalidate();
         var cache = settings;
-        commands = new EquationCommands(app, dispatcher, hello, feedback, () => cache.Current);
+        panelHost = new SlidePanel(app, dispatcher, feedback, () => cache.Current);
+        var session = new PanelSession(hello, dispatcher, panelHost, feedback.Report);
+        panel = session;
+        panelHost.Open = () => session.Open(onEquation: true);
+        app.WindowSelectionChange += OnSelectionChange;
+        app.WindowActivate += OnWindowActivate;
+        // the add-in waits for the panel from now on, so its shortcut works at once (once the host has finished
+        // connecting it; started from OnStartupComplete instead, the shortcut stayed unregistered in WPS, 12-07)
+        dispatcher.Post(session.Start);
         conversions = new ConversionCommands(app, dispatcher, hello, feedback);
-        doubleClicks = new DoubleClickHook(commands.ClaimDoubleClick, commands.AfterDoubleClick);
+        doubleClicks = new DoubleClickHook(panelHost.ClaimDoubleClick, panelHost.AfterDoubleClick);
         try
         {
             doubleClicks.Start();
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            // no double-click: the Edit button still opens a formula
+            // no double-click: the Edit button still opens the panel for a formula
             doubleClicks = null;
         }
     }
@@ -90,11 +100,18 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     {
         doubleClicks?.Dispose();
         doubleClicks = null;
+        if (application is not null)
+        {
+            application.WindowSelectionChange -= OnSelectionChange;
+            application.WindowActivate -= OnWindowActivate;
+        }
+        panel?.Dispose();
+        panel = null;
+        panelHost = null;
         dispatcher?.Dispose();
         application = null;
         dispatcher = null;
         feedback = null;
-        commands = null;
         conversions = null;
         settings = null;
         ribbon = null;
@@ -119,11 +136,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             switch (control.Id)
             {
-                case RibbonXml.InlineButton: commands!.Insert(display: false); break;
-                case RibbonXml.DisplayButton: commands!.Insert(display: true); break;
-                // a MathType object on a slide: a display equation (the app makes every new one so)
-                case RibbonXml.ObjectButton: commands!.Insert(display: true); break;
-                case RibbonXml.EditButton: commands!.EditSelected(); break;
+                case RibbonXml.PanelButton: panel!.Open(); break;
+                case RibbonXml.EditButton: EditSelected(); break;
                 default:
                     if (RibbonXml.ConversionOf(control.Id) is { } conversion)
                         conversions!.Convert(conversion.Target, conversion.Whole);
@@ -141,9 +155,6 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
 
     public bool GetPressed(IRibbonControl control) =>
         RibbonXml.FormatOf(control.Id) is { } format && settings?.Current.InsertFormat == format;
-
-    public bool GetVisible(IRibbonControl control) =>
-        RibbonXml.Visible(control.Id, settings?.Current.InsertFormat ?? SettingsView.Default.InsertFormat);
 
     // The "Insert as" menu shows the insert format; every other text is the ribbon's own, in the current language.
     public string GetLabel(IRibbonControl control) => control.Id == RibbonXml.InsertFormatMenu
@@ -168,6 +179,25 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             feedback!.Report(error);
         }
         ribbon?.Invalidate();
+    }
+
+    // The panel for the selected formula; none selected: the user is told.
+    private void EditSelected()
+    {
+        using var equation = (IEquationEdit?)ExistingMathType.AtSelection(application!) ?? ExistingEquation.AtSelection(application!)
+            ?? throw new InvalidOperationException(Texts.NoEquationSelected);
+        panel!.Open(onEquation: true);
+    }
+
+    // The caret moved: the open panel follows.
+    private void OnSelectionChange(Microsoft.Office.Interop.PowerPoint.Selection selection) => panel?.CaretMoved();
+
+    // Another window is active: the open panel follows it, and the add-in waits for the panel again if the app had gone.
+    private void OnWindowActivate(Microsoft.Office.Interop.PowerPoint.Presentation presentation,
+        Microsoft.Office.Interop.PowerPoint.DocumentWindow window)
+    {
+        panel?.Start();
+        panel?.CaretMoved();
     }
 
     // PowerPoint's main window, for dialogs over it.

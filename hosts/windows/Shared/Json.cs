@@ -291,6 +291,9 @@ public sealed class JsonWriter
 
     public JsonWriter Integer(ulong value) => Literal(value.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>A whole number that may be negative (a screen coordinate left of the main screen).</summary>
+    public JsonWriter Integer(long value) => Literal(value.ToString(CultureInfo.InvariantCulture));
+
     public JsonWriter Number(double value) =>
         double.IsNaN(value) || double.IsInfinity(value)
             ? throw new ArgumentException($"JSON has no number for {value}")

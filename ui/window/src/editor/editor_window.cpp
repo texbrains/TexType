@@ -2,6 +2,7 @@
 
 #include "../controls/button.h"
 #include "../controls/floating_box.h"
+#include "../controls/window_edges.h"
 #include "../formula/formula_rows.h"
 #include "../layout/module_layout.h"
 #include "../recognition/recognition_module.h"
@@ -11,16 +12,18 @@
 #include "../theme/palette.h"
 #include "../theme/roles.h"
 #include "matrix_menu.h"
-#include "size_control.h"
+#include "popup.h"
 #include "symbol_panel.h"
 
 #include <QBoxLayout>
 #include <QCloseEvent>
+#include <QMouseEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QWindow>
 
 namespace editor {
 
@@ -29,14 +32,14 @@ using namespace theme;
 
 namespace {
 
-// The window's modules and their default places: the layout button first on the bottom edge, then the size, the
-// alignment, the formatting and the LaTeX source toggle; undo / redo then Cancel and Insert at its end; the symbol
-// panel on the right.
+// The window's modules and their default places: the layout button first on the bottom edge, then the alignment, the
+// formatting and the LaTeX source toggle; undo / redo then the actions at its end; the symbol panel on the right.
 const ModuleSpec LayoutButtonPlace{QString(), false, false, Edge::Bottom, Half::Start, 0};
-const ModuleSpec SizeSpec{QStringLiteral("size"), false, true, Edge::Bottom, Half::Start, 10};
 const ModuleSpec AlignmentSpec{QStringLiteral("alignment"), false, true, Edge::Bottom, Half::Start, 20};
 const ModuleSpec FormatSpec{QStringLiteral("format"), false, true, Edge::Bottom, Half::Start, 30};
 const ModuleSpec SourceSpec{QStringLiteral("source"), false, true, Edge::Bottom, Half::Start, 40};
+// the panel's: numbering a display formula, right of the source toggle
+const ModuleSpec NumberingSpec{QStringLiteral("numbering"), false, true, Edge::Bottom, Half::Start, 45};
 const ModuleSpec HistorySpec{QStringLiteral("history"), false, true, Edge::Bottom, Half::End, 10};
 const ModuleSpec ActionsSpec{QStringLiteral("actions"), false, false, Edge::Bottom, Half::End, 20};
 const ModuleSpec SymbolsSpec{QStringLiteral("symbols"), true, true, Edge::Right, Half::Start, 0};
@@ -47,6 +50,9 @@ const ModuleSpec SettingsSpec{QStringLiteral("settings"), false, true, Edge::Bot
 // the LaTeX source's size where it has a place of its own: its height on the top and bottom, its width on a side
 constexpr QSize SourceSize{320, 190};
 const QString SourceShortcut = QStringLiteral("Ctrl+\\");
+const QString InsertShortcut = QStringLiteral("Ctrl+Enter");
+// how far in from its sides the panel's edges resize it (logical pixels)
+constexpr int ResizeEdge = 5;
 
 // The rows' place while the source holds a draft that does not even preview: the notice on a hatched band under an
 // ink rule (the LaTeX logo and "Incomplete LaTeX environment"), the draft under it.
@@ -116,6 +122,8 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     typing_.background = colours[3].second;
 
     rows_ = new formula::FormulaRows;
+    // an empty formula from the start: the panel opens for a new one without being given any
+    rows_->setLatex(QString());
     auto *scroll = new QScrollArea;
     scroll->setWidget(rows_);
     scroll->setWidgetResizable(true);
@@ -129,15 +137,6 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     dock_->hide();
 
     QList<Module> modules;
-    // the size the formula goes into the document at: only for an add-in (the main window copies LaTeX)
-    if (purpose_ == Purpose::Insert)
-        modules.append({SizeSpec, Texts::size(), [this](Qt::Orientation orientation) {
-                            return makeSizeControl(orientation, fontSizePt_, [this](double pt) {
-                                fontSizePt_ = pt;
-                                modules_->remake();
-                                rows_->setFocus();
-                            });
-                        }});
     modules.append({AlignmentSpec, Texts::alignment(), [this](Qt::Orientation orientation) {
                         return makeAlignmentControls(orientation, alignment_, [this](Alignment alignment) {
                             alignment_ = alignment;
@@ -161,6 +160,23 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                         connect(button, &QAbstractButton::clicked, this, [this] { setSourceOpen(!sourceOpen_); });
                         return button;
                     }});
+    // the panel: a display formula numbered or not, shown while a new display formula is chosen
+    if (purpose_ == Purpose::Panel)
+        modules.append({NumberingSpec, Texts::numbering(), [this](Qt::Orientation orientation) {
+                            auto *toggle = controls::Button::forSecondary(Texts::numberedMark());
+                            if (orientation == Qt::Vertical) toggle->setCompact(controls::Icon::Check);
+                            toggle->setFocusPolicy(Qt::NoFocus);
+                            toggle->setActive(mark_ == Mark::Numbered);
+                            toggle->setAccessibleName(Texts::numbering());
+                            toggle->setToolTip(Texts::numbering());
+                            toggle->setVisible(!update_ && mark_ != Mark::Inline);
+                            connect(toggle, &QAbstractButton::clicked, this, [this] {
+                                mark_ = mark_ == Mark::Numbered ? Mark::Display : Mark::Numbered;
+                                modules_->remake();
+                                rows_->setFocus();
+                            });
+                            return toggle;
+                        }});
     modules.append({HistorySpec, Texts::undoAndRedo(), [this](Qt::Orientation orientation) {
                         auto *group = new QWidget;
                         QBoxLayout *box = line(orientation, group, 2);
@@ -184,7 +200,7 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                         refreshHistory();
                         return group;
                     }});
-    const QString actions = purpose_ == Purpose::Copy ? Texts::copy() : Texts::cancelAndInsert();
+    const QString actions = purpose_ == Purpose::Copy ? Texts::copy() : Texts::shapeAndInsert();
     modules.append({ActionsSpec, actions, [this](Qt::Orientation orientation) {
                         auto *group = new QWidget;
                         const bool compact = orientation == Qt::Vertical;
@@ -198,23 +214,40 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                             box->addWidget(copy);
                             return group;
                         }
-                        auto *cancel = controls::Button::forSecondary(Texts::cancel(), group);
+                        // a new formula inline or display, the chosen one between brackets (none while an equation of the
+                        // document is edited: it keeps its own)
+                        if (!update_) {
+                            auto *shape = new QWidget(group);
+                            shape->setAccessibleName(Texts::shapeOfNewFormula());
+                            QBoxLayout *choices = line(orientation, shape, 0);
+                            for (const Mark each : {Mark::Inline, Mark::Display}) {
+                                const bool display = each == Mark::Display;
+                                auto *choice = controls::Button::forTab(display ? Texts::displayMark() : Texts::inlineMark(), shape);
+                                choice->setChosen((mark_ != Mark::Inline) == display ? controls::Chosen::Brackets : controls::Chosen::No);
+                                choice->setFocusPolicy(Qt::NoFocus);
+                                connect(choice, &QAbstractButton::clicked, this, [this, each] {
+                                    // display keeps its number, inline has none
+                                    if (each == Mark::Inline || mark_ == Mark::Inline) mark_ = each;
+                                    modules_->remake();
+                                    rows_->setFocus();
+                                });
+                                choices->addWidget(choice);
+                            }
+                            box->addWidget(shape);
+                        }
                         const QString insertName = update_ ? Texts::update() : Texts::insert();
                         auto *insert = controls::Button::forPrimary(insertName, group);
-                        // in a column: icons, named by their tooltips
-                        if (compact) {
-                            cancel->setCompact(controls::Icon::Close);
-                            insert->setCompact(controls::Icon::Check);
-                            insert->setToolTip(Texts::withShortcut(insertName, QStringLiteral("Ctrl+S")));
-                        } else {
-                            insert->setToolTip(Texts::withShortcut(Texts::insertAndClose(), QStringLiteral("Ctrl+S")));
-                        }
-                        cancel->setFocusPolicy(Qt::NoFocus);
+                        if (compact) insert->setCompact(controls::Icon::Check);
+                        insert->setToolTip(Texts::withShortcut(insertName, InsertShortcut));
                         insert->setFocusPolicy(Qt::NoFocus);
-                        connect(cancel, &QAbstractButton::clicked, this, &EditorWindow::cancel);
                         connect(insert, &QAbstractButton::clicked, this, &EditorWindow::insert);
-                        box->addWidget(cancel);
                         box->addWidget(insert);
+                        auto *close = controls::Button::forIcon(controls::Icon::Close, group);
+                        close->setFocusPolicy(Qt::NoFocus);
+                        close->setAccessibleName(Texts::closePanel());
+                        close->setToolTip(Texts::closePanel());
+                        connect(close, &QAbstractButton::clicked, this, &EditorWindow::close);
+                        box->addWidget(close);
                         return group;
                     }});
     modules.append({SymbolsSpec, Texts::symbolsAndTemplates(), [this](Qt::Orientation orientation) {
@@ -242,7 +275,9 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     }
     modules_ = new ModuleLayout(modules, LayoutButtonPlace, centre_);
     auto *column = new QVBoxLayout(this);
-    column->setContentsMargins(0, 0, 0, 0);
+    // the panel has no frame of the system's: a hairline round it
+    const int frame = purpose_ == Purpose::Panel ? 1 : 0;
+    column->setContentsMargins(frame, frame, frame, frame);
     column->addWidget(modules_);
     if (store.read) modules_->setStored(store.read());
     if (store.write) connect(modules_, &ModuleLayout::layoutChanged, this, store.write);
@@ -264,25 +299,81 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
             rows_->setFocus();
         });
     });
-    auto *insertKey = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_S), this);
-    connect(insertKey, &QShortcut::activated, this, &EditorWindow::insert);
-    resize(960, 560);
+    if (purpose_ == Purpose::Copy) {
+        auto *copyKey = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_S), this);
+        connect(copyKey, &QShortcut::activated, this, &EditorWindow::insert);
+        resize(960, 560);
+        return;
+    }
+    for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {
+        auto *insertKey = new QShortcut(QKeySequence(Qt::CTRL | key), this);
+        connect(insertKey, &QShortcut::activated, this, &EditorWindow::insert);
+    }
+    auto *leaveKey = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    connect(leaveKey, &QShortcut::activated, this, &EditorWindow::leave);
+    resize(720, 320);
 }
 
 EditorWindow::~EditorWindow() = default;
 
-void EditorWindow::open(const QString &latex, double fontSizePt)
+void EditorWindow::open(const QString &latex)
 {
     rows_->setLatex(latex);
     rows_->setAlignment(rowsAlignment(alignment_));
     dock_->sync();
-    fontSizePt_ = wordFontSize(fontSizePt);
-    update_ = !latex.isEmpty();
-    opened_ = QString::number(fontSizePt_) + QLatin1Char('\n') + ownLatex();
     finishing_ = false;
     typingChanged();
     modules_->remake();
     rows_->setFocus();
+}
+
+void EditorWindow::showNew(Mark mark)
+{
+    const bool changed = update_ || mark != mark_;
+    mark_ = mark;
+    if (update_) {
+        update_ = false;
+        unreadable_ = false;
+        rows_->setLatex(kept_);
+        kept_.clear();
+        dock_->sync();
+        controls::clearMessage(this);
+    }
+    finishing_ = false;
+    if (changed) modules_->remake();
+}
+
+void EditorWindow::showEquation(const QString &latex)
+{
+    if (!update_) kept_ = ownLatex();
+    update_ = true;
+    unreadable_ = false;
+    finishing_ = false;
+    rows_->setLatex(latex);
+    dock_->sync();
+    controls::clearMessage(this);
+    modules_->remake();
+}
+
+void EditorWindow::showUnreadable(const QString &reason)
+{
+    if (!update_) kept_ = ownLatex();
+    update_ = true;
+    unreadable_ = true;
+    finishing_ = false;
+    rows_->setLatex(QString());
+    dock_->sync();
+    modules_->remake();
+    showMessage(reason);
+}
+
+void EditorWindow::written()
+{
+    finishing_ = false;
+    if (update_) return;
+    rows_->setLatex(QString());
+    dock_->sync();
+    controls::clearMessage(this);
 }
 
 void EditorWindow::insert()
@@ -297,10 +388,12 @@ void EditorWindow::insert()
         if (previewing) dock_->reapply();
         return showMessage(empty ? Texts::enterAFormulaToCopy() : Texts::copied());
     }
+    // an equation that cannot be read: its reason stays, there is nothing to update
+    if (unreadable_) return;
     const QString latex = ownLatex();
     if (latex.isEmpty()) return showMessage(Texts::enterAFormula());
     finishing_ = true;
-    emit inserted(latex, fontSizePt_);
+    emit inserted(latex, mark_);
 }
 
 void EditorWindow::refuse(const QString &reason)
@@ -309,22 +402,19 @@ void EditorWindow::refuse(const QString &reason)
     showMessage(reason);
 }
 
-void EditorWindow::cancel()
+void EditorWindow::leave()
 {
-    if (finishing_) return;
-    finishing_ = true;
-    emit cancelled();
+    // an open box (a menu, the colours) closes first
+    for (auto *popup : findChildren<Popup *>()) {
+        if (popup->isVisible()) return void(popup->close());
+    }
+    emit left();
 }
 
 void EditorWindow::closeEvent(QCloseEvent *event)
 {
-    if (purpose_ == Purpose::Copy) return event->accept();
-    // the title bar's close: a changed formula is inserted, anything else is cancelled; the window stays until the
-    // formula ends (a refused insert keeps it open with the reason)
-    event->ignore();
-    const QString latex = ownLatex();
-    if (!latex.isEmpty() && QString::number(fontSizePt_) + QLatin1Char('\n') + latex != opened_) insert();
-    else cancel();
+    event->accept();
+    if (purpose_ == Purpose::Panel) emit closed();
 }
 
 QString EditorWindow::message() const
@@ -407,9 +497,29 @@ void EditorWindow::typingChanged()
     rows_->setFocus();
 }
 
+void EditorWindow::mousePressEvent(QMouseEvent *event)
+{
+    // a press no control took (it reaches the window): the system moves the panel while the button is held
+    if (purpose_ != Purpose::Panel || event->button() != Qt::LeftButton) return QWidget::mousePressEvent(event);
+    windowHandle()->startSystemMove();
+    event->accept();
+}
+
+bool EditorWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
+{
+    // the panel has no frame of the system's: its edges resize it
+    if (purpose_ == Purpose::Panel && controls::resizeEdgeHit(message, ResizeEdge, devicePixelRatioF(), result)) return true;
+    return QWidget::nativeEvent(eventType, message, result);
+}
+
 void EditorWindow::paintEvent(QPaintEvent *)
 {
-    QPainter(this).fillRect(rect(), roles().surface);
+    QPainter painter(this);
+    painter.fillRect(rect(), roles().surface);
+    if (purpose_ == Purpose::Panel) {
+        painter.setPen(roles().line);
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
 }
 
 } // namespace editor

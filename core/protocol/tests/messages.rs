@@ -142,8 +142,10 @@ fn the_test_door_reads_actions_and_answers_the_window_state() {
         })
     );
     let state = protocol::EditorState {
-        open: true,
         visible: true,
+        focused: true,
+        mark: Some(protocol::PanelMark::Inline),
+        writing: false,
         latex: "a+".into(),
         message: None,
         source: None,
@@ -155,5 +157,7 @@ fn the_test_door_reads_actions_and_answers_the_window_state() {
         id: 3,
         body: ResponseBody::EditorState { state },
     });
-    assert!(answer.starts_with(br#"{"id":3,"body":{"type":"editorState","state":{"open":true"#));
+    assert!(answer.starts_with(
+        br#"{"id":3,"body":{"type":"editorState","state":{"visible":true,"focused":true,"mark":"inline""#
+    ));
 }

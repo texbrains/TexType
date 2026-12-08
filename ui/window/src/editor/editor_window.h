@@ -1,15 +1,20 @@
-// The editor window an add-in opens for one formula (ui/editor/src/office/EditorWindow.tsx, EditorWorkspace.tsx):
-// the formula rows in the centre and every control a module of the module layer: the size, undo and redo, Cancel and
-// Insert (the window's own), the alignment, the formatting, the LaTeX source toggle and the symbol panel, each movable
-// to any edge and removable (Insert and the layout button cannot be removed); the formula's right-click menu inserts a
-// matrix. The LaTeX source opens where its button is: in the panel place of that edge (in place of the symbols when
-// they are there, at their size), without the button on the symbols' edge, else at the bottom; Ctrl+\ moves the
-// focus between the formula and the source, opening it when needed. While the source has the focus or an incomplete
-// draft the rows are shown only; a draft that does not even preview shows in their place.
-// Insert (Ctrl+S) answers with the rows' LaTeX and the size; closing with the title bar inserts a changed formula,
-// else cancels; a refused insert shows the app's reason at the window's foot. The main window has Copy (Ctrl+S)
-// instead: every row on the clipboard; and two modules more: recognition (recognition/recognition_module.h, also an
-// image pasted into the formula) and the settings button.
+// The formula panel the add-ins share, and the main window (ui/editor/src/office/EditorWindow.tsx, EditorWorkspace.tsx):
+// the formula rows in the centre and every control a module of the module layer: undo and redo, the actions (the
+// window's own), the alignment, the formatting, the LaTeX source toggle and the symbol panel, each movable to any edge
+// and removable (the actions and the layout button cannot be removed); the formula's right-click menu inserts a matrix.
+// The LaTeX source opens where its button is: in the panel place of that edge (in place of the symbols when they are
+// there, at their size), without the button on the symbols' edge, else at the bottom; Ctrl+\ moves the focus between
+// the formula and the source, opening it when needed. While the source has the focus or an incomplete draft the rows
+// are shown only; a draft that does not even preview shows in their place.
+// The panel (decided 2026-12-07): it shows what the caret of the document it works for is at.
+// In text it holds the user's own formula, inserted inline or display as the switch beside Insert says (set by the
+// add-in from the caret), a display one numbered when the toggle right of the LaTeX button is on (decided 2026-12-07);
+// on an equation it shows that equation to edit (Insert reads Update, neither control shows), and the user's own
+// formula comes back when the caret leaves it. Ctrl+Enter inserts (a written new formula empties the panel), Esc goes
+// back to the document, the close button closes the panel, a press on its empty places moves it; a refused insert
+// shows the add-in's reason at the panel's foot.
+// The main window has Copy (Ctrl+S) instead: every row on the clipboard; and two modules more: recognition
+// (recognition/recognition_module.h, also an image pasted into the formula) and the settings button.
 #pragma once
 
 #include "format_controls.h"
@@ -49,19 +54,36 @@ public:
         std::function<void(const QJsonValue &)> write;
     };
 
-    // What the window is for: an add-in's formula (Cancel and Insert), or the program's main window (Copy puts the
-    // formula on the clipboard; closing it only hides it; recognition and the settings button).
-    enum class Purpose { Insert, Copy };
+    // What the window is for: the add-ins' formula panel (the mark, Insert, close), or the program's main window (Copy
+    // puts the formula on the clipboard; closing it only hides it; recognition and the settings button).
+    enum class Purpose { Panel, Copy };
+    // The shape a new formula is inserted in.
+    enum class Mark { Inline, Display, Numbered };
+    Q_ENUM(Mark)
 
     // `recognizer`: the main window's (Purpose::Copy) recognition.
-    explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Insert, recognition::Recognizer *recognizer = nullptr,
+    explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Panel, recognition::Recognizer *recognizer = nullptr,
                           QWidget *parent = nullptr);
     ~EditorWindow() override;
 
-    // A formula to edit (empty: a new one) at a size in points; Insert reads "Update" for a formula opened to edit.
-    void open(const QString &latex, double fontSizePt);
-    // The app refused the insert (its reason is worded for the user): the formula stays for the user to correct.
+    // The formula shown, as the user's own (the main window starts empty).
+    void open(const QString &latex);
+    // The panel: the caret is in text (the user's own formula, inserted as `mark`), on an equation (shown to edit), or
+    // on an equation that cannot be read (why, with nothing to update).
+    void showNew(Mark mark);
+    void showEquation(const QString &latex);
+    void showUnreadable(const QString &reason);
+    // The last insert was written: a new formula empties, an edited one stays.
+    void written();
+    // The add-in refused the insert (its reason is worded for the user): the formula stays for the user to correct.
     void refuse(const QString &reason);
+    Mark mark() const { return mark_; }
+    // The panel shows an equation of the document to edit.
+    bool editing() const { return update_; }
+    // An insert is being written (the add-in has not answered).
+    bool writing() const { return finishing_; }
+    // Esc: back to the document (an open box closes first).
+    void leave();
 
     formula::FormulaRows *rows() const { return rows_; }
     recognition::RecognitionModule *recognition() const { return recognition_; }
@@ -71,7 +93,6 @@ public:
     bool sourceOpen() const { return sourceOpen_; }
     void setSourceOpen(bool open);
     layout::ModuleLayout *modules() const { return modules_; }
-    double fontSizePt() const { return fontSizePt_; }
 
     // FormatTarget
     TypingState &typing() override { return typing_; }
@@ -80,18 +101,24 @@ public:
     void typingChanged() override;
 
 signals:
-    void inserted(const QString &latex, double fontSizePt);
-    void cancelled();
+    // Insert (the main window: Copy needs no signal); `mark` is the shape for a new formula
+    void inserted(const QString &latex, editor::EditorWindow::Mark mark);
+    // Esc: back to the document
+    void left();
+    // the close button (or the system's close)
+    void closed();
     // the settings button, or recognition without the models (`recognition`: open at its section)
     void settingsWanted(bool recognition);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    // the panel has no title bar: a press on its empty places (the strips between the controls, its frame) moves it
+    void mousePressEvent(QMouseEvent *event) override;
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
 
 private:
     void insert();
-    void cancel();
     void showMessage(const QString &text);
     void refreshHistory();
     // the source's place (its button's edge), and the rows following its state
@@ -110,13 +137,16 @@ private:
     bool sourceOpen_ = false;
     layout::ModuleLayout *modules_;
     formula::Letter letter_ = formula::Letter::ComputerModern;
-    double fontSizePt_ = 12;
     Alignment alignment_ = Alignment::Left;
     TypingState typing_;
     int tab_ = 0;
     bool update_ = false;
-    // what the formula was when opened (size and LaTeX), to tell whether the user changed it
-    QString opened_;
+    // the caret's equation cannot be read: nothing to update
+    bool unreadable_ = false;
+    Mark mark_ = Mark::Inline;
+    // the user's own formula while the panel shows an equation of the document
+    QString kept_;
+    // an insert is being written: no second one until the add-in answers
     bool finishing_ = false;
     std::array<QPointer<QWidget>, 2> history_;
 };

@@ -13,8 +13,14 @@ public:
     static QString insert();
     static QString update();
     static QString cancel();
-    static QString insertAndClose();
-    static QString cancelAndInsert();
+    static QString shapeAndInsert();
+    static QString shapeOfNewFormula();
+    static QString inlineMark();
+    static QString displayMark();
+    static QString numberedMark();
+    static QString numbering();
+    static QString closePanel();
+    static QString formulaPanel();
     static QString enterAFormula();
     static QString copy();
     static QString copied();
@@ -31,10 +37,6 @@ public:
     static QString reset();
     static QString resize();
     static QString resizePanel();
-    static QString size();
-    static QString formulaFontSize();
-    static QString chineseSizes();
-    static QString pointSizes();
     static QString alignment();
     static QString alignLeft();
     static QString centre();
@@ -90,6 +92,9 @@ public:
     static QString language();
     static QString followSystem();
     static QString languageAfterRestart();
+    static QString panelShortcut();
+    static QString pressAKey();
+    static QString keyTaken();
     static QString insertAs();
     static QString wordEquation();
     static QString numberFormat();

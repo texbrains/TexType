@@ -14,19 +14,70 @@ public sealed record Hello(uint Protocol, Host Host, string HostVersion, string 
 public sealed record GetSettings : RequestBody;
 
 /// <summary>
-/// Opens the editor for one Word equation: <paramref name="WordOpenXml"/> is the edited equation's range as the host
-/// exports it (the m:oMath, or the run holding a MathType object), or null for a new equation;
-/// <paramref name="Format"/> is the edited equation's format, or null for a new one in the format the user inserts
-/// in; <paramref name="FontSizePt"/> is the edited equation's size, or the text's where a new one goes (a MathType
-/// equation's own size is read by the app). Answered when the user inserts it or closes the editor.
+/// An equation the panel edits, or the place of a new one (<see cref="Panel"/>, <see cref="WriteFormula"/>):
+/// <paramref name="WordOpenXml"/> is the equation's range as the host exports it (the m:oMath, or the run holding a
+/// MathType object), or null for a new one; <paramref name="Format"/> is the equation's format, or null for a new one
+/// in the format the user inserts in; <paramref name="FontSizePt"/> is the equation's size, or the text's where a new
+/// one goes (a MathType equation's own size is read by the app).
 /// </summary>
 public sealed record EditEquation(
     string? WordOpenXml, EquationFormat? Format, bool Display, EquationNumbering? Number, string MathFont, double FontSizePt)
-    : RequestBody
 {
     /// <summary>A MathType object on a slide being edited: the object itself (base64), which a slide does not export.</summary>
     public string? MathTypeObject { get; init; }
 }
+
+/// <summary>
+/// Shows the formula panel under the caret of the host window <paramref name="Window"/> (its handle), for what the caret
+/// is at; with <paramref name="Focus"/> the panel comes to the front with the focus. Answered with <see cref="Shown"/>.
+/// <paramref name="Caret"/> is null where the host gives no place for the caret (out of view): the panel appears under
+/// the window's middle, and a shown panel stays where it is.
+/// </summary>
+public sealed record Panel(ulong Window, ScreenRect? Caret, PanelPlace Place, bool Focus) : RequestBody;
+
+/// <summary>A rectangle on the screen in physical pixels: the caret's line.</summary>
+public sealed record ScreenRect(int Left, int Top, int Right, int Bottom);
+
+/// <summary>What the caret is at.</summary>
+public abstract record PanelPlace;
+
+/// <summary>Text: a new formula goes there in the shape <paramref name="Mark"/>.</summary>
+public sealed record NewPlace(PanelMark Mark) : PanelPlace;
+
+/// <summary>An equation: the panel shows it to edit.</summary>
+public sealed record EquationPlace(EditEquation Equation) : PanelPlace;
+
+/// <summary>What the panel shows stays; it only follows the caret (PowerPoint reads a slide's equations from a saved copy).</summary>
+public sealed record UnchangedPlace : PanelPlace;
+
+/// <summary>The shape a new formula is inserted in.</summary>
+public enum PanelMark
+{
+    Inline,
+    Display,
+    Numbered,
+}
+
+/// <summary>
+/// Waits for what the user does in the panel for this add-in (<see cref="PanelInsert"/>, <see cref="PanelClosed"/>,
+/// <see cref="PanelSummon"/>); <paramref name="After"/> says how the previous insert ended.
+/// </summary>
+public sealed record PanelWait(PanelAfter? After) : RequestBody;
+
+/// <summary>How the add-in's last <see cref="PanelInsert"/> ended.</summary>
+public abstract record PanelAfter;
+
+/// <summary>Written: the panel empties (a new formula) or keeps the updated equation.</summary>
+public sealed record PanelWritten : PanelAfter;
+
+/// <summary>Not written: the panel keeps the formula and shows why.</summary>
+public sealed record PanelRefused(string Message) : PanelAfter;
+
+/// <summary>
+/// Makes the formula for <paramref name="Latex"/>, inserted from the panel, for the place <paramref name="Equation"/>
+/// describes; answered with <see cref="FormulaEdited"/>.
+/// </summary>
+public sealed record WriteFormula(string Latex, EditEquation Equation) : RequestBody;
 
 /// <summary>
 /// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, or the one the
@@ -134,7 +185,7 @@ public sealed record Welcome(uint Protocol, string AppVersion) : ResponseBody;
 /// <summary>The settings are defined in core/settings; the add-ins read only a few of them (<see cref="SettingsView"/>), so they stay JSON.</summary>
 public sealed record UserSettings(JsonObject Settings) : ResponseBody;
 
-/// <summary>The formula the user inserted in the editor, at the size chosen there.</summary>
+/// <summary>The answer to <see cref="WriteFormula"/>: the formula to write.</summary>
 public sealed record FormulaEdited(Formula Formula) : ResponseBody;
 
 /// <summary>The answer to <see cref="ConvertEquations"/>.</summary>
@@ -143,8 +194,20 @@ public sealed record EquationsConverted(Converted[] Equations) : ResponseBody;
 /// <summary>The answer to <see cref="LatexToEquations"/>: per paragraph, the formulas found in it.</summary>
 public sealed record LatexConverted(FoundLatex[][] Paragraphs) : ResponseBody;
 
-/// <summary>The user closed the editor without inserting.</summary>
+/// <summary>A <see cref="PanelWait"/> that no longer waits: the add-in sent another one.</summary>
 public sealed record Cancelled : ResponseBody;
+
+/// <summary>The answer to <see cref="Panel"/>.</summary>
+public sealed record Shown : ResponseBody;
+
+/// <summary>The user inserted from the panel: the LaTeX, and the shape chosen there (for a new formula).</summary>
+public sealed record PanelInsert(string Latex, PanelMark Mark) : ResponseBody;
+
+/// <summary>The user closed the panel: the add-in stops following the caret until it is opened again.</summary>
+public sealed record PanelClosed : ResponseBody;
+
+/// <summary>The panel's shortcut was pressed in this add-in's host: the add-in answers with a <see cref="Panel"/> with the focus.</summary>
+public sealed record PanelSummon : ResponseBody;
 
 public sealed record AppError(ErrorCode Code, string Message) : ResponseBody;
 
@@ -152,8 +215,6 @@ public enum ErrorCode
 {
     ProtocolMismatch,
     BadRequest,
-    /// <summary>Another formula is open in the editor; the app brings it to the front.</summary>
-    Busy,
     UnreadableEquation,
     EditorFailed,
     SettingsUnreadable,

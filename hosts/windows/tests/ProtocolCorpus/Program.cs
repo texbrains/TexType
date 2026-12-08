@@ -58,7 +58,7 @@ using (var parsed = JsonDocument.Parse(written))
 // A response that is not valid UTF-8 is refused.
 try
 {
-    Protocol.DecodeResponse([.. Encoding.UTF8.GetBytes("""{"id":3,"body":{"type":"error","code":"busy","message":"""), 0xC3, 0x28, .. Encoding.UTF8.GetBytes("\"}}")]);
+    Protocol.DecodeResponse([.. Encoding.UTF8.GetBytes("""{"id":3,"body":{"type":"error","code":"editor-failed","message":"""), 0xC3, 0x28, .. Encoding.UTF8.GetBytes("\"}}")]);
     failures++;
     Console.WriteLine("accepted: invalid UTF-8");
 }
@@ -78,7 +78,7 @@ foreach (var broken in new[]
     """{"id":4,"body":{"type":"cancelled"}} x""",
     """{"id":4,"id":5,"body":{"type":"cancelled"}}""",
     """{"id":4,"body":{"type":"cancelled",}}""",
-    """{"id":4,"body":{"type":"error","code":"busy","message":"a\qb"}}""",
+    """{"id":4,"body":{"type":"error","code":"editor-failed","message":"a\qb"}}""",
     """{"id":4,"body":{"type":"welcome","protocol":2}}""",
     """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","fontSizePt":12.0}}}""",
     """{"id":4,"body":{"type":"formulaEdited","formula":{"format":"wordEquation","omml":null,"fontSizePt":12.0}}}""",

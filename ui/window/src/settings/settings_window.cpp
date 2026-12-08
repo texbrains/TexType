@@ -2,6 +2,7 @@
 
 #include "../controls/button.h"
 #include "../controls/floating_box.h"
+#include "../program/hotkey.h"
 #include "../texts.h"
 #include "../theme/roles.h"
 #include "addins_page.h"
@@ -146,6 +147,14 @@ QWidget *SettingsWindow::generalPage(const QJsonObject &s)
                                     if (change([&](QJsonObject &all) { all.insert(QStringLiteral("language"), value); }))
                                         showMessage(Texts::languageAfterRestart());
                                 }));
+    // the panel's key: one another program holds is refused (the program registers it while a host is in front)
+    column->addWidget(keyRow(Texts::panelShortcut(), s.value(QStringLiteral("panelShortcut")).toString(), [this](const QString &key) {
+        if (!program::keyIsFree(QKeySequence::fromString(key, QKeySequence::PortableText))) {
+            showMessage(Texts::keyTaken());
+            return false;
+        }
+        return change([&](QJsonObject &all) { all.insert(QStringLiteral("panelShortcut"), key); });
+    }));
     return page;
 }
 

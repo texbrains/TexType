@@ -39,37 +39,6 @@ internal static class EquationXml
 
     public static string Write(XDocument package) => package.ToString(SaveOptions.DisableFormatting);
 
-    /// <summary>
-    /// The equation of <paramref name="package"/> (an equation's export) with the content of <paramref name="equation"/>
-    /// where the marker text is. The marker is in a math run, at the top of the equation or inside a structure's
-    /// argument; text before and after it stays in runs of that run's formatting.
-    /// </summary>
-    public static XElement Splice(XDocument package, string marker, XElement equation)
-    {
-        var texts = MainBody(package).Descendants(M + "t").Where(text => text.Value.Contains(marker)).ToList();
-        if (texts.Count != 1)
-            throw new InvalidDataException($"The equation was exported with the insertion point {texts.Count} times.");
-        var text = texts[0];
-        var run = text.Parent is { } parent && parent.Name == M + "r"
-            ? parent
-            : throw new InvalidDataException("The insertion point was exported outside a math run.");
-        var root = run.Ancestors(M + "oMath").Last();
-
-        var at = text.Value.IndexOf(marker, StringComparison.Ordinal);
-        var prefix = text.Value.Substring(0, at);
-        var suffix = text.Value.Substring(at + marker.Length);
-        XElement MathRun(string value) =>
-            new(M + "r",
-                run.Elements().Where(element => element.Name != M + "t").Select(element => new XElement(element)),
-                new XElement(M + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), value));
-        var replacements = new List<XNode>();
-        if (prefix.Length > 0) replacements.Add(MathRun(prefix));
-        replacements.AddRange(equation.Nodes().Select(node => node is XElement element ? new XElement(element) : node));
-        if (suffix.Length > 0) replacements.Add(MathRun(suffix));
-        run.ReplaceWith(replacements);
-        return new XElement(root);
-    }
-
     /// <summary>The equation at <paramref name="index"/> (document order, from 0) in the package's body.</summary>
     public static XElement EquationAt(XDocument package, int index) =>
         MainBody(package).Descendants(M + "oMath").ElementAtOrDefault(index)

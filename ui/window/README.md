@@ -5,12 +5,13 @@
 - the app's windows, written in C++ on Qt Widgets (docs/EDITOR.md): the theme, the shared controls, the icons,
   the texts, the formula field (read only: it draws the engine's view), the formula rows being edited (core/editing's
   rows: caret, markers, selection, candidates, the mouse, the clipboard; `src/formula`), the module layer
-  (`src/layout`), the editor window and its controls (`src/editor`), the LaTeX source dock (`src/source`: a
+  (`src/layout`), the editor (the formula panel and the main window) and its controls (`src/editor`), the LaTeX source dock (`src/source`: a
   `QTextEdit`, as the plain text box ignores a fixed line height)
 - the program (`program/main.cpp`, `src/program`): TexType.exe starts the app's service behind the add-ins, keeps one
   copy per user, lives in the tray, shows the main window (the editor with Copy, recognition and the settings
-  button), the settings window and the add-ins' editor window; with `--background` it starts in the tray only (the
-  login entry), with `--test-door` the Office runs drive the add-ins' window through the app's pipe
+  button), the settings window and the formula panel the add-ins share (owned by the host window, under its caret;
+  its shortcut registered while a host window is in front, `src/program/hotkey.cpp`); with `--background` it starts
+  in the tray only (the login entry), with `--test-door` the Office runs drive the panel through the app's pipe
   (`src/program/test_door.cpp`); `--register` and `--unregister` (Windows) run the install's registration for the
   installer and end
 - recognition in the main window (`src/recognition`: the screen region capture, the module, the answers of the app's

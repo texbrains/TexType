@@ -1,5 +1,5 @@
 //! Why a formula cannot be written, worded for the user: the formula engine's (English) messages in the language the
-//! settings resolve to, for the conversion summaries and the editor window alike. One table: an engine message it does
+//! settings resolve to, for the conversion summaries and the formula panel alike. One table: an engine message it does
 //! not know is passed on as it is.
 
 use settings::TextLanguage;

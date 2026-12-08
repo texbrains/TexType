@@ -5,6 +5,7 @@
 // WINDOW_TEST_LANGUAGE=zh the window shows Chinese.
 
 #include "../src/controls/menu_item.h"
+#include "../src/controls/floating_box.h"
 #include "../src/editor/editor_window.h"
 #include "../src/editor/popup.h"
 #include "../src/editor/symbol_panel.h"
@@ -42,9 +43,20 @@ struct Shown {
     EditorWindow window{{}};
     explicit Shown(const char *latex = "")
     {
-        window.open(QString::fromUtf8(latex), 12);
+        window.open(QString::fromUtf8(latex));
         window.show();
         window.activateWindow();
+    }
+};
+
+// The presses that reach a widget (also those its children pass on to it).
+struct PressesReaching : QObject {
+    int count = 0;
+    explicit PressesReaching(QWidget *widget) { widget->installEventFilter(this); }
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseButtonPress) ++count;
+        return false;
     }
 };
 
@@ -77,8 +89,8 @@ private slots:
         QCOMPARE(layout.right.start, QStringList{QStringLiteral("symbols")});
         QCOMPARE(layout.bottom.end, (QStringList{QStringLiteral("history"), QStringLiteral("actions")}));
         QCOMPARE(layout.bottom.start,
-                 (QStringList{QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"), QStringLiteral("format"),
-                              QStringLiteral("source")}));
+                 (QStringList{QStringLiteral("layout"), QStringLiteral("alignment"), QStringLiteral("format"), QStringLiteral("source"),
+                              QStringLiteral("numbering")}));
         picture(s.window, "window");
     }
 
@@ -88,14 +100,14 @@ private slots:
         const std::array<std::pair<Edge, const char *>, 4> edges = {
             {{Edge::Top, "edge-top"}, {Edge::Left, "edge-left"}, {Edge::Right, "edge-right"}, {Edge::Bottom, "edge-bottom"}}};
         for (const auto &[edge, name] : edges) {
-            // every module on one edge: the tools from its start (Cancel and Insert at its end), the symbols its panel
+            // every module on one edge: the tools from its start (the actions at its end), the symbols its panel
             WindowLayout stored;
-            stored.at(edge).start = {QStringLiteral("layout"), QStringLiteral("size"), QStringLiteral("alignment"),
-                                     QStringLiteral("format"), QStringLiteral("source"), QStringLiteral("history"),
-                                     QStringLiteral("symbols")};
+            stored.at(edge).start = {QStringLiteral("layout"), QStringLiteral("alignment"),
+                                     QStringLiteral("format"), QStringLiteral("source"), QStringLiteral("numbering"),
+                                     QStringLiteral("history"), QStringLiteral("symbols")};
             stored.at(edge).end = {QStringLiteral("actions")};
             EditorWindow shown({[&] { return stored.toJson(); }, {}});
-            shown.open(QStringLiteral("\\int_0^1 \\frac{x^2}{\\sqrt{1+x^2}}\\,\\mathrm{d}x"), 12);
+            shown.open(QStringLiteral("\\int_0^1 \\frac{x^2}{\\sqrt{1+x^2}}\\,\\mathrm{d}x"));
             shown.show();
             QVERIFY(QTest::qWaitForWindowExposed(&shown));
             QApplication::processEvents();
@@ -142,12 +154,34 @@ private slots:
         QTest::mouseMove(grid, cell);
         QMouseEvent move(QEvent::MouseMove, QPointF(cell), grid->mapToGlobal(QPointF(cell)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(grid, &move);
+        // the press stays in the picker: one reaching the panel would move the panel and take the release
+        PressesReaching panel(&s.window);
         QTest::mouseClick(grid, Qt::LeftButton, {}, cell);
+        QCOMPARE(panel.count, 0);
         QCOMPARE(s.window.rows()->latex(),
                  QStringLiteral("\\begin{bmatrix}\\placeholder{} & \\placeholder{} & \\placeholder{}\\\\ \\placeholder{} & "
                                 "\\placeholder{} & \\placeholder{}\\end{bmatrix}"));
         QApplication::processEvents();
         QVERIFY(!openPopup(s.window));
+    }
+
+    void aPressOnTheRowsClosesTheRightClickMenu()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        QTest::mouseClick(s.window.rows(), Qt::RightButton, {}, QPoint(100, 30));
+        QVERIFY(openPopup(s.window));
+        // left of the menu (it opens right of and below the point)
+        QTest::mouseClick(s.window.rows(), Qt::LeftButton, {}, QPoint(20, 20));
+        QVERIFY(!openPopup(s.window));
+        // right-clicks one after another: one menu, at the last
+        QTest::mouseClick(s.window.rows(), Qt::RightButton, {}, QPoint(100, 30));
+        QTest::mouseClick(s.window.rows(), Qt::RightButton, {}, QPoint(20, 20));
+        QApplication::processEvents();
+        int open = 0;
+        for (auto *popup : s.window.findChildren<editor::Popup *>())
+            if (popup->isVisible()) ++open;
+        QCOMPARE(open, 1);
     }
 
     void theFontColourIconColoursTheSelection()
@@ -168,51 +202,131 @@ private slots:
         picture(s.window, "colours");
     }
 
-    void aSizeIsChosenFromTheList()
-    {
-        Shown s;
-        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
-        QAbstractButton *size = nullptr;
-        for (auto *b : s.window.findChildren<QAbstractButton *>())
-            if (b->accessibleName() == Texts::formulaFontSize() && b->isVisible()) size = b;
-        QVERIFY(size);
-        size->click();
-        editor::Popup *list = openPopup(s.window);
-        QVERIFY(list);
-        picture(s.window, "sizes");
-        const QString name = Texts::sizeAndPoints(Texts::chineseSize(5), 18);
-        controls::MenuItem *second = nullptr;
-        for (auto *item : list->findChildren<controls::MenuItem *>())
-            if (item->text() == name) second = item;
-        QVERIFY(second);
-        second->click();
-        QCOMPARE(s.window.fontSizePt(), 18.0);
-    }
-
     void insertAnswersWithTheFormulaOrAMessage()
     {
         Shown s;
         QVERIFY(QTest::qWaitForWindowExposed(&s.window));
         QSignalSpy inserted(&s.window, &EditorWindow::inserted);
-        QTest::keyClick(s.window.rows(), Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(inserted.count(), 0);
-        bool message = false;
-        for (auto *label : s.window.findChildren<QLabel *>())
-            if (label->text() == Texts::enterAFormula()) message = true;
-        QVERIFY(message);
+        QCOMPARE(s.window.message(), Texts::enterAFormula());
         QTest::keyClicks(s.window.rows(), QStringLiteral("x+1"));
-        QTest::keyClick(s.window.rows(), Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(inserted.count(), 1);
         QCOMPARE(inserted.first().at(0).toString(), QStringLiteral("x+1"));
-        QCOMPARE(inserted.first().at(1).toDouble(), 12.0);
+        QCOMPARE(inserted.first().at(1).value<EditorWindow::Mark>(), EditorWindow::Mark::Inline);
+        // no second insert while the first is written
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(inserted.count(), 1);
         // refused: the reason shows, and Insert works again
         s.window.refuse(QStringLiteral("the document is read-only"));
-        message = false;
-        for (auto *label : s.window.findChildren<QLabel *>())
-            if (label->text() == QStringLiteral("the document is read-only")) message = true;
-        QVERIFY(message);
-        QTest::keyClick(s.window.rows(), Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(s.window.message(), QStringLiteral("the document is read-only"));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(inserted.count(), 2);
+        // written: a new formula empties the panel, and no message (not even an empty one) stays
+        s.window.written();
+        QCOMPARE(s.window.rows()->latex(), QString());
+        QVERIFY(!s.window.findChild<controls::FloatingBox *>(QStringLiteral("message"), Qt::FindDirectChildrenOnly));
+    }
+
+    void aNewPanelTakesTypingAtOnce()
+    {
+        // as the program opens it: no formula given, only what the caret is at
+        EditorWindow panel{{}};
+        panel.showNew(EditorWindow::Mark::Inline);
+        panel.show();
+        panel.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        panel.rows()->setFocus();
+        QTest::keyClicks(panel.rows(), QStringLiteral("x+1"));
+        QCOMPARE(panel.rows()->latex(), QStringLiteral("x+1"));
+    }
+
+    void inlineOrDisplayIsChosenAndADisplayFormulaNumbered()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        const auto button = [&](const QString &name) -> QAbstractButton * {
+            // the modules are made again on the next turn
+            QApplication::processEvents();
+            for (auto *b : s.window.findChildren<QAbstractButton *>())
+                if (b->isVisible() && (b->text() == name || b->accessibleName() == name)) return b;
+            return nullptr;
+        };
+        // set from the caret: inline, no number toggle
+        s.window.showNew(EditorWindow::Mark::Inline);
+        QVERIFY(button(Texts::inlineMark()) && button(Texts::displayMark()));
+        QVERIFY(!button(Texts::numbering()));
+        // display: the number toggle shows beside the LaTeX button, off
+        button(Texts::displayMark())->click();
+        QCOMPARE(s.window.mark(), EditorWindow::Mark::Display);
+        QAbstractButton *number = button(Texts::numbering());
+        QVERIFY(number);
+        number->click();
+        QCOMPARE(s.window.mark(), EditorWindow::Mark::Numbered);
+        picture(s.window, "panel-numbered");
+        // display chosen again keeps the number; inline has none
+        button(Texts::displayMark())->click();
+        QCOMPARE(s.window.mark(), EditorWindow::Mark::Numbered);
+        button(Texts::inlineMark())->click();
+        QCOMPARE(s.window.mark(), EditorWindow::Mark::Inline);
+        QVERIFY(!button(Texts::numbering()));
+        // the numbered-equation button's panel: display, numbered
+        s.window.showNew(EditorWindow::Mark::Numbered);
+        QVERIFY(button(Texts::numbering()));
+        QCOMPARE(s.window.mark(), EditorWindow::Mark::Numbered);
+    }
+
+    void anEquationOfTheDocumentIsEditedAndTheUsersFormulaComesBack()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        QTest::keyClicks(s.window.rows(), QStringLiteral("a+b"));
+        s.window.showEquation(QStringLiteral("x^{2}"));
+        QVERIFY(s.window.editing());
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("x^{2}"));
+        // Update, neither inline nor display (the modules are made again on the next turn)
+        QApplication::processEvents();
+        bool update = false;
+        bool shape = false;
+        for (auto *b : s.window.findChildren<QAbstractButton *>()) {
+            if (!b->isVisible()) continue;
+            if (b->text() == Texts::update()) update = true;
+            if (b->text() == Texts::inlineMark() || b->text() == Texts::displayMark()) shape = true;
+        }
+        QVERIFY(update && !shape);
+        picture(s.window, "panel-update");
+        // written: an edited equation stays
+        QSignalSpy inserted(&s.window, &EditorWindow::inserted);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(inserted.count(), 1);
+        s.window.written();
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("x^{2}"));
+        // the caret leaves the equation: the user's own formula is back
+        s.window.showNew(EditorWindow::Mark::Inline);
+        QVERIFY(!s.window.editing());
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("a+b"));
+        // an equation that cannot be read: its reason, nothing to update
+        s.window.showUnreadable(QStringLiteral("not readable"));
+        QCOMPARE(s.window.message(), QStringLiteral("not readable"));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(inserted.count(), 1);
+        s.window.showNew(EditorWindow::Mark::Inline);
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("a+b"));
+    }
+
+    void escapeGoesBackToTheDocumentAndCloseClosesThePanel()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        QSignalSpy left(&s.window, &EditorWindow::left);
+        QSignalSpy closed(&s.window, &EditorWindow::closed);
+        QTest::keyClick(s.window.rows(), Qt::Key_Escape);
+        QCOMPARE(left.count(), 1);
+        for (auto *b : s.window.findChildren<QAbstractButton *>())
+            if (b->accessibleName() == Texts::closePanel() && b->isVisible()) b->click();
+        QCOMPARE(closed.count(), 1);
+        QVERIFY(!s.window.isVisible());
     }
 
     void theMainWindowCopiesEveryRow()
@@ -220,7 +334,7 @@ private slots:
         // (the offscreen platform keeps its own clipboard)
         recognition::Recognizer recognizer;
         EditorWindow shown({}, EditorWindow::Purpose::Copy, &recognizer);
-        shown.open(QStringLiteral("a+1"), 12);
+        shown.open(QStringLiteral("a+1"));
         shown.show();
         QVERIFY(QTest::qWaitForWindowExposed(&shown));
         QSignalSpy inserted(&shown, &EditorWindow::inserted);
@@ -228,10 +342,10 @@ private slots:
         QCOMPARE(inserted.count(), 0);
         QCOMPARE(QGuiApplication::clipboard()->mimeData()->data(QStringLiteral("application/x-latex")), QByteArray("a+1"));
         QCOMPARE(shown.message(), Texts::copied());
-        // no Insert or Cancel in the main window: Copy only
+        // no Insert or close in the main window: Copy only
         bool insert = false;
         for (auto *b : shown.findChildren<QAbstractButton *>())
-            if (b->text() == Texts::insert() || b->text() == Texts::cancel()) insert = true;
+            if (b->text() == Texts::insert() || b->accessibleName() == Texts::closePanel()) insert = true;
         QVERIFY(!insert);
         picture(shown, "main-window");
     }
@@ -255,12 +369,12 @@ private slots:
         {
             // today's JSON: the symbols on the bottom, the history removed
             const QByteArray stored =
-                R"({"top":{"start":[],"end":[]},"bottom":{"start":["layout","size","alignment","format","symbols"],"end":["actions"]},)"
+                R"({"top":{"start":[],"end":[]},"bottom":{"start":["layout","alignment","format","symbols"],"end":["actions"]},)"
                 R"("left":{"start":[],"end":[]},"right":{"start":[],"end":[]},"removed":["history"]})";
             QVERIFY(tt_layout_write(path.constData(), window.constData(), stored.constData()));
         }
         EditorWindow shown(store);
-        shown.open(QString(), 12);
+        shown.open(QString());
         shown.show();
         QVERIFY(QTest::qWaitForWindowExposed(&shown));
         const auto &layout = shown.modules()->windowLayout();

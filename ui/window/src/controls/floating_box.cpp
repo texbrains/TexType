@@ -58,6 +58,11 @@ FloatingBox *showMessage(QWidget *window, const QString &text)
     return box;
 }
 
+void clearMessage(QWidget *window)
+{
+    delete window->findChild<FloatingBox *>(QLatin1StringView(MessageName), Qt::FindDirectChildrenOnly);
+}
+
 QString messageOf(const QWidget *window)
 {
     auto *box = window->findChild<FloatingBox *>(QLatin1StringView(MessageName), Qt::FindDirectChildrenOnly);

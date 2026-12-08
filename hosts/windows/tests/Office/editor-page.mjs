@@ -1,5 +1,5 @@
-// The app's editor window, driven through its test door on the add-ins' pipe (the app started with --test-door):
-// keys go through the window's own key path, its buttons are clicked by the window, and its state is read back; no
+// The app's formula panel, driven through its test door on the add-ins' pipe (the app started with --test-door):
+// keys go through the panel's own key path, its buttons are clicked by the panel, and its state is read back; no
 // global input.
 import net from "node:net";
 import { readFileSync } from "node:fs";
@@ -27,7 +27,7 @@ export class Page {
         this.queue.shift()?.(message);
       }
     });
-    const welcome = await this.request({ type: "hello", protocol: 2, host: "app", hostVersion: "", addinVersion: "test" });
+    const welcome = await this.request({ type: "hello", protocol: 3, host: "app", hostVersion: "", addinVersion: "test" });
     if (welcome.type !== "welcome") throw new Error(`the app refused the test client: ${JSON.stringify(welcome)}`);
   }
   request(body) {
@@ -41,7 +41,7 @@ export class Page {
       this.socket.write(Buffer.concat([length, json]));
     });
   }
-  // an action in the window; its state after it
+  // an action in the panel; its state after it
   async door(action) {
     const answer = await this.request({ type: "editorTest", ...action });
     if (answer.type !== "editorState") throw new Error(`the test door answered ${JSON.stringify(answer)}`);
@@ -56,10 +56,8 @@ export class Page {
   paste(text) { return this.door({ action: "paste", text }); }
   focus(part) { return this.door({ action: "focus", part }); }
   picture(file) { return this.door({ action: "picture", path: file }); }
-  // a button by what it does (insert, cancel, source); true once the window has done it
+  // a button by what it does (insert, inline, display, numbered, close, leave, source); true once the panel has done it
   async button(name) { await this.door({ action: "press", button: name }); return true; }
-  // "null" between formulas, else the open formula's LaTeX as it is now
-  async openFormula() { const s = await this.state(); return s.open ? JSON.stringify(s.latex) : "null"; }
   async value() { return (await this.state()).latex; }
   close() { this.socket?.destroy(); }
 }

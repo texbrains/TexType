@@ -36,6 +36,13 @@ internal static class MessageJson
         (ConvertTarget.Latex, "latex"),
     ];
 
+    private static readonly (PanelMark Value, string Name)[] PanelMarks =
+    [
+        (PanelMark.Inline, "inline"),
+        (PanelMark.Display, "display"),
+        (PanelMark.Numbered, "numbered"),
+    ];
+
     private static readonly (Host Value, string Name)[] Hosts =
     [
         (Host.Word, "word"),
@@ -48,7 +55,6 @@ internal static class MessageJson
     [
         (ErrorCode.ProtocolMismatch, "protocol-mismatch"),
         (ErrorCode.BadRequest, "bad-request"),
-        (ErrorCode.Busy, "busy"),
         (ErrorCode.UnreadableEquation, "unreadable-equation"),
         (ErrorCode.EditorFailed, "editor-failed"),
         (ErrorCode.SettingsUnreadable, "settings-unreadable"),
@@ -69,12 +75,39 @@ internal static class MessageJson
             case GetSettings:
                 Type(json, "getSettings");
                 break;
-            case EditEquation edit:
-                Type(json, "editEquation").Name("wordOpenXml").String(edit.WordOpenXml);
-                if (edit.MathTypeObject is { } editedObject) json.Name("mathTypeObject").String(editedObject);
-                json.Name("format").String(edit.Format is { } format ? Name(format, EquationFormats) : null)
-                    .Name("display").Bool(edit.Display).Name("number");
-                Numbering(json, edit.Number).Name("mathFont").String(edit.MathFont).Name("fontSizePt").Number(edit.FontSizePt);
+            case Panel panel:
+                Rect(Type(json, "panel").Name("window").Integer(panel.Window).Name("caret"), panel.Caret)
+                    .Name("place").StartObject();
+                switch (panel.Place)
+                {
+                    case NewPlace place:
+                        json.Name("kind").String("new").Name("mark").String(Name(place.Mark, PanelMarks));
+                        break;
+                    case EquationPlace place:
+                        json.Name("kind").String("equation").Name("equation");
+                        Equation(json, place.Equation);
+                        break;
+                    case UnchangedPlace:
+                        json.Name("kind").String("unchanged");
+                        break;
+                    default:
+                        throw new ArgumentException($"no JSON form for {panel.Place.GetType().Name}");
+                }
+                json.EndObject().Name("focus").Bool(panel.Focus);
+                break;
+            case PanelWait wait:
+                Type(json, "panelWait").Name("after");
+                switch (wait.After)
+                {
+                    case null: json.Null(); break;
+                    case PanelWritten: json.StartObject().Name("kind").String("written").EndObject(); break;
+                    case PanelRefused refused: json.StartObject().Name("kind").String("refused").Name("message").String(refused.Message).EndObject(); break;
+                    default: throw new ArgumentException($"no JSON form for {wait.After.GetType().Name}");
+                }
+                break;
+            case WriteFormula write:
+                Type(json, "writeFormula").Name("latex").String(write.Latex).Name("equation");
+                Equation(json, write.Equation);
                 break;
             case SetInsertFormat set:
                 Type(json, "setInsertFormat").Name("format").String(Name(set.Format, EquationFormats));
@@ -121,12 +154,9 @@ internal static class MessageJson
         {
             "hello" => new Hello(UInt(body, "protocol"), Enum(body, "host", Hosts), String(body, "hostVersion"), String(body, "addinVersion")),
             "getSettings" => new GetSettings(),
-            "editEquation" => new EditEquation(StringOrNull(body, "wordOpenXml"),
-                Field(body, "format") is null ? null : Enum(body, "format", EquationFormats), Bool(body, "display"),
-                NumberingOrNull(body, "number"), String(body, "mathFont"), Double(body, "fontSizePt"))
-            {
-                MathTypeObject = OptionalString(body, "mathTypeObject"),
-            },
+            "panel" => new Panel(ULong(body, "window"), Field(body, "caret") is null ? null : ReadRect(Object(body, "caret")), ReadPlace(Object(body, "place")), Bool(body, "focus")),
+            "panelWait" => new PanelWait(Field(body, "after") is null ? null : ReadAfter(Object(body, "after"))),
+            "writeFormula" => new WriteFormula(String(body, "latex"), ReadEquation(Object(body, "equation"))),
             "setInsertFormat" => new SetInsertFormat(Enum(body, "format", EquationFormats)),
             "setNumberFormat" => new SetNumberFormat(Enum(body, "format", NumberFormats)),
             "convertEquations" => new ConvertEquations(
@@ -200,6 +230,18 @@ internal static class MessageJson
             case Cancelled:
                 Type(json, "cancelled");
                 break;
+            case Shown:
+                Type(json, "shown");
+                break;
+            case PanelInsert insert:
+                Type(json, "panelInsert").Name("latex").String(insert.Latex).Name("mark").String(Name(insert.Mark, PanelMarks));
+                break;
+            case PanelClosed:
+                Type(json, "panelClosed");
+                break;
+            case PanelSummon:
+                Type(json, "panelSummon");
+                break;
             case AppError error:
                 Type(json, "error").Name("code").String(Name(error.Code, ErrorCodes)).Name("message").String(error.Message);
                 break;
@@ -222,6 +264,10 @@ internal static class MessageJson
             "latexConverted" => new LatexConverted(Items(body, "paragraphs", paragraph =>
                 AsArray(paragraph, "a paragraph").Select(found => ReadFound(AsObject(found, "a formula"))).ToArray())),
             "cancelled" => new Cancelled(),
+            "shown" => new Shown(),
+            "panelInsert" => new PanelInsert(String(body, "latex"), Enum(body, "mark", PanelMarks)),
+            "panelClosed" => new PanelClosed(),
+            "panelSummon" => new PanelSummon(),
             "error" => new AppError(Enum(body, "code", ErrorCodes), String(body, "message")),
             var other => throw new FormatException($"an unknown message '{other}'"),
         };
@@ -294,7 +340,46 @@ internal static class MessageJson
 
     // ---- parts
 
+    private static void Equation(JsonWriter json, EditEquation edit)
+    {
+        json.StartObject().Name("wordOpenXml").String(edit.WordOpenXml);
+        if (edit.MathTypeObject is { } editedObject) json.Name("mathTypeObject").String(editedObject);
+        json.Name("format").String(edit.Format is { } format ? Name(format, EquationFormats) : null)
+            .Name("display").Bool(edit.Display).Name("number");
+        Numbering(json, edit.Number).Name("mathFont").String(edit.MathFont).Name("fontSizePt").Number(edit.FontSizePt).EndObject();
+    }
+
+    private static EditEquation ReadEquation(JsonObject e) =>
+        new(StringOrNull(e, "wordOpenXml"), Field(e, "format") is null ? null : Enum(e, "format", EquationFormats), Bool(e, "display"),
+            NumberingOrNull(e, "number"), String(e, "mathFont"), Double(e, "fontSizePt"))
+        {
+            MathTypeObject = OptionalString(e, "mathTypeObject"),
+        };
+
+    private static ScreenRect ReadRect(JsonObject r) => new(Int(r, "left"), Int(r, "top"), Int(r, "right"), Int(r, "bottom"));
+
+    private static PanelPlace ReadPlace(JsonObject place) => String(place, "kind") switch
+    {
+        "new" => new NewPlace(Enum(place, "mark", PanelMarks)),
+        "equation" => new EquationPlace(ReadEquation(Object(place, "equation"))),
+        "unchanged" => new UnchangedPlace(),
+        var other => throw new FormatException($"an unknown panel place '{other}'"),
+    };
+
+    private static PanelAfter ReadAfter(JsonObject after) => String(after, "kind") switch
+    {
+        "written" => new PanelWritten(),
+        "refused" => new PanelRefused(String(after, "message")),
+        var other => throw new FormatException($"an unknown panel outcome '{other}'"),
+    };
+
     private static JsonWriter Type(JsonWriter json, string type) => json.Name("type").String(type);
+
+    private static JsonWriter Rect(JsonWriter json, ScreenRect? rect) =>
+        rect is null
+            ? json.Null()
+            : json.StartObject().Name("left").Integer((long)rect.Left).Name("top").Integer((long)rect.Top)
+                .Name("right").Integer((long)rect.Right).Name("bottom").Integer((long)rect.Bottom).EndObject();
 
     private static JsonWriter Numbering(JsonWriter json, EquationNumbering? number) =>
         number is null
@@ -368,6 +453,20 @@ internal static class MessageJson
         try
         {
             return ulong.Parse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture);
+        }
+        catch (Exception error) when (error is OverflowException or FormatException)
+        {
+            throw new FormatException($"'{name}' is not a whole number in range");
+        }
+    }
+
+    private static int Int(JsonObject obj, string name)
+    {
+        // a whole number, perhaps negative, without fraction or exponent
+        var number = Field(obj, name) as JsonNumber ?? throw Wrong(name, "a number");
+        try
+        {
+            return int.Parse(number.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
         }
         catch (Exception error) when (error is OverflowException or FormatException)
         {

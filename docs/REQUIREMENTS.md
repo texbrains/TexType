@@ -55,7 +55,7 @@ the background service the add-ins talk to.
 
 | No. | Requirement |
 |---|---|
-| E1 | Every module of a window (the editor window now, the main window later) can be moved to any edge of the window, removed and brought back. Editing the layout takes one button. (Owner, 2026-11-29 and 2026-12-02.) |
+| E1 | Every module of a window (the formula panel and the main window) can be moved to any edge of the window, removed and brought back. Editing the layout takes one button. (Owner, 2026-11-29 and 2026-12-02.) |
 
 ## How the structure answers each requirement
 

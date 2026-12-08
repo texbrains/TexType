@@ -72,12 +72,15 @@ async function full() {
     // WPS: a table cell is refused with a message, the slide left as it was
     log(await slides("cell", { Index: 3, Row: 1, Column: 1, Offset: 4 }));
     const unchanged = await snapshot();
-    log(await press("行内公式"));
-    const shown = await waitFor("the refusal", async () => { const s = await popupList("确定"); return s.length ? s : null; });
-    log("message box", JSON.stringify(shown));
-    check(shown.length === 1 && /表格单元格/.test(shown[0].text), "table cell: TexType's message says why");
-    check((await page.openFormula()) === "null", "table cell: no editor opened");
+    await openEditor("行内公式");
+    await page.type("e");
+    check(await page.button(INSERT), "table cell: pressed insert");
+    const message = await waitFor("the refusal", async () => (await page.state()).message);
+    log("message", message);
+    check(/表格单元格/.test(message), "table cell: the panel says why");
+    check((await page.value()) === "e", "table cell: the formula stays in the panel");
     check((await snapshot()) === unchanged, "table cell: refused, the slide as it was");
+    await finish(CANCEL);
   } else {
     await undoable("table cell", "行内公式", () => slides("cell", { Index: 3, Row: 1, Column: 1, Offset: 4 }), "e", async () => {
       same((await state()).cells[0], "Cell math=1", "an equation in the table cell, built up");

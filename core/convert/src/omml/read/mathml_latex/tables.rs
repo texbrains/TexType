@@ -65,7 +65,8 @@ pub static TOKEN_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::
         ("\u{25EF}", r"\bigcirc "),
         ("\u{00F7}", r"\div "),
         ("\u{221E}", r"\infty "),
-        ("\u{210F}", r"\hslash "),
+        // TexType draws \hbar and \hslash as the same character: it reads as the common one
+        ("\u{210F}", r"\hbar "),
         ("\u{2135}", r"\aleph "),
         ("\u{2118}", r"\wp "),
         ("\u{211C}", r"\Re "),

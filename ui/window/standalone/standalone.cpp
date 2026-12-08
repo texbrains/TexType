@@ -1,6 +1,6 @@
-// The editor window on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one): a box
+// The formula panel on its own, for trying a build without Office (docs/EDITOR.md: each step ends with one): a box
 // to type any LaTeX, the letter font and the zoom, and the editor window with its modules (its layout kept in the
-// app's settings file). Insert and Cancel are shown in the box's caption line.
+// app's settings file). What Insert sends is shown in the box's caption line.
 //   standalone                                   the window
 //   standalone --pictures <list.txt> --out <dir> [--letter cm|times] [--size <px>]
 //                                                every line of the list drawn into <dir>\<line number>.png and
@@ -82,7 +82,7 @@ public:
         char *path = tt_settings_path();
         const QByteArray settings(path);
         tt_string_free(path);
-        const QByteArray window("editor");
+        const QByteArray window("panel");
         editor_ = new editor::EditorWindow(
             {[settings, window] {
                  char *json = tt_layout_read(settings.constData(), window.constData());
@@ -96,8 +96,8 @@ public:
              }});
         field_ = editor_->rows();
         column->addWidget(editor_, 1);
-        connect(editor_, &editor::EditorWindow::inserted, this, [this](const QString &latex, double pt) {
-            error_->setText(Texts::withShortcut(latex, Texts::points(pt)));
+        connect(editor_, &editor::EditorWindow::inserted, this, [this](const QString &latex, editor::EditorWindow::Mark) {
+            error_->setText(latex);
         });
         error_ = new QLabel;
         error_->setFont(theme::uiFont(QFont::Normal, theme::TextSizeSmall));
@@ -126,7 +126,7 @@ private:
         for (const auto &[button, percent] : zooms_) button->setChosen(percent == zoom_ ? Chosen::Brackets : Chosen::No);
         field_->setLetter(letter_);
         field_->setZoom(zoom_ / 100.0);
-        editor_->open(source_->text(), 12);
+        editor_->open(source_->text());
         error_->setText(field_->error());
     }
 

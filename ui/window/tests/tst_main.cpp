@@ -64,19 +64,16 @@ class Main : public QObject {
     Q_OBJECT
 
 private slots:
-    void recognitionAndSettingsAreModulesOfTheMainWindowWithoutTheSize()
+    void recognitionAndSettingsAreModulesOfTheMainWindow()
     {
         recognition::Recognizer recognizer;
         EditorWindow window({}, EditorWindow::Purpose::Copy, &recognizer);
-        window.open(QString(), 12);
+        window.open(QString());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         const QStringList start = window.modules()->windowLayout().bottom.start;
         QVERIFY(start.contains(QStringLiteral("recognize")));
         QVERIFY(start.contains(QStringLiteral("settings")));
-        // the size is an add-in's (the size the formula goes into the document at)
-        QVERIFY(!start.contains(QStringLiteral("size")));
-        QVERIFY(!window.modules()->windowLayout().bottom.end.contains(QStringLiteral("size")));
     }
 
     void aPastedImageWithoutModelsAsksForTheModels()
@@ -84,7 +81,7 @@ private slots:
         recognition::Recognizer recognizer;
         QVERIFY(!recognizer.models().ready);
         EditorWindow window({}, EditorWindow::Purpose::Copy, &recognizer);
-        window.open(QString(), 12);
+        window.open(QString());
         window.show();
         QSignalSpy wanted(&window, &EditorWindow::settingsWanted);
         QImage image(40, 20, QImage::Format_RGB32);
@@ -99,10 +96,10 @@ private slots:
     void recognisedRowsGoInAtTheCaret()
     {
         EditorWindow window({});
-        window.open(QStringLiteral("a"), 12);
+        window.open(QStringLiteral("a"));
         window.rows()->insertRows({QStringLiteral("x^2")});
         QCOMPARE(window.rows()->latex(), QStringLiteral("ax^2"));
-        window.open(QString(), 12);
+        window.open(QString());
         window.rows()->insertRows({QStringLiteral("a=b"), QStringLiteral("\\text{so }c")});
         QCOMPARE(window.rows()->latex(), QStringLiteral("\\begin{aligned}&a=b\\\\&\\text{so }c\\end{aligned}"));
     }
@@ -111,7 +108,7 @@ private slots:
     {
         EditorWindow window({});
         window.resize(700, 400);
-        window.open(QString(), 12);
+        window.open(QString());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         const int narrow = window.rows()->minimumWidth();

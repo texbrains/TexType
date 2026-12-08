@@ -8,14 +8,14 @@ using WordApplication = Microsoft.Office.Interop.Word.Application;
 namespace TexType.Word;
 
 /// <summary>
-/// An equation in the document being edited: its export goes to the app, and the answer replaces it in place, keeps
+/// An equation in the document the panel edits: its export goes to the app, and the answer replaces it in place, keeps
 /// its type and stays selected. A numbered equation keeps its number: the app numbers the edited formula in the same
 /// series and the document's format, and the number's fields are updated in the same undo entry.
 /// </summary>
 internal sealed class ExistingEquation : IEquationEdit
 {
     private readonly WordApplication word;
-    // The equation's range; Word moves it along with edits elsewhere while the editor is open.
+    // The equation's range; Word moves it along with edits elsewhere while the app makes the formula.
     private readonly Range range;
     private readonly bool display;
 

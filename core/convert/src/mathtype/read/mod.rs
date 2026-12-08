@@ -178,6 +178,8 @@ impl<'a> Reader<'a> {
         let latin = ch.is_ascii_alphanumeric();
         let style = Style {
             family: if latin { style.family } else { Family::Plain },
+            // MT Extra's planckover2pi is slanted in its plain face: MathType's \hbar, read as the italic letter
+            italic: style.italic || (typeface == i32::from(TYPEFACE_MT_EXTRA) && ch == '\u{210F}'),
             ..style
         };
         let (tag, run) = match typeface as u8 {
