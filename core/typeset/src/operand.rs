@@ -7,9 +7,9 @@
 //! the end of the row; a sum also ends at a top-level sign (+ - ± ∓: `∑ aᵢ + b` is (∑ aᵢ) + b); an integral only at
 //! one that comes after its differential (`∫ x + 1 dx` holds the plus, `∫ f dx + c` does not).
 
-const OPENERS: &str = "([{⟨⌈⌊";
-const CLOSERS: &str = ")]}⟩⌉⌋";
-const STOPS: &str = "=<>≤≥≠≈≡∼≃≅∝→←↔⇒⇐⇔↦∈∉⊂⊆⊃⊇≪≫≺≻⩽⩾,;";
+use crate::commands::{class_of_char, Class};
+
+// the signs that end a sum's operand (the Word writer's rule; other binary operators, × ⊕, do not)
 const SIGNS: &str = "+-−±∓";
 
 /// What an item of a row is to the rule: an opening or closing fence, a relation or separator (`Stop`), a sign, the
@@ -41,24 +41,24 @@ pub fn is_differential(text: &str) -> bool {
     text == "d" || text == "ⅆ"
 }
 
-/// An operator's class from its text (one character: a fence, a relation, a separator, a sign, a full stop).
+/// An operator's token from its text (one character): a full stop, a sign, else by its class in the command table (a
+/// fence opening or closing, a relation or punctuation).
 pub fn token_of_operator(text: &str) -> Token {
     let mut chars = text.chars();
     let Some(c) = chars.next().filter(|_| chars.next().is_none()) else {
         return Token::Other;
     };
-    if OPENERS.contains(c) {
-        Token::Open
-    } else if CLOSERS.contains(c) {
-        Token::Close
-    } else if STOPS.contains(c) {
-        Token::Stop
-    } else if SIGNS.contains(c) {
-        Token::Sign
-    } else if c == '.' {
-        Token::Period
-    } else {
-        Token::Other
+    if c == '.' {
+        return Token::Period;
+    }
+    if SIGNS.contains(c) {
+        return Token::Sign;
+    }
+    match class_of_char(c) {
+        Some(Class::Open) => Token::Open,
+        Some(Class::Close) => Token::Close,
+        Some(Class::Rel | Class::Punct) => Token::Stop,
+        _ => Token::Other,
     }
 }
 
@@ -104,6 +104,38 @@ pub fn keep_nested(spans: &mut [(usize, usize)]) {
             if o != n && inner.0 > outer.0 && inner.0 <= outer.1 && inner.1 > outer.1 {
                 spans[n].1 = inner.0.max(outer.1);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{token_of_operator, Token};
+    use crate::commands::big_operator;
+
+    #[test]
+    fn every_relation_and_separator_of_the_command_table_ends_an_operand() {
+        for stop in ["=", "≤", "⊊", "≲", "⊢", "↦", "∈", ",", ";"] {
+            assert_eq!(token_of_operator(stop), Token::Stop, "{stop}");
+        }
+        // ∥ is \| (a norm bar) as a typed character reads it, not \parallel: it does not end an operand
+        assert_eq!(token_of_operator("∥"), Token::Other);
+        // a sum's signs end it; other binary operators do not
+        assert_eq!(token_of_operator("±"), Token::Sign);
+        assert_eq!(token_of_operator("⊕"), Token::Other);
+        assert_eq!(token_of_operator("×"), Token::Other);
+        assert_eq!(token_of_operator("⟨"), Token::Open);
+        assert_eq!(token_of_operator(")"), Token::Close);
+    }
+
+    #[test]
+    fn the_big_operators_are_the_command_table_s() {
+        for op in ['∑', '∫', '⨁', '⨂', '⋃'] {
+            assert!(big_operator(op), "{op}");
+        }
+        // binary operators as LaTeX defines them
+        for bin in ['⊔', '⊓', '⊎', '≀', '⨿', '⋒', '⋓'] {
+            assert!(!big_operator(bin), "{bin}");
         }
     }
 }

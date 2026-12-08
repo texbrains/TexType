@@ -109,11 +109,6 @@ pub const COMMANDS: &[Command] = &[
     // no limits (larger in display style, centered on the axis)
     f(&["int"], "", integral('\u{222b}', false)).editor(calculus::INT),
     f(&["oint"], "", integral('\u{222e}', false)).editor(calculus::OINT),
-    f(&["sqcup"], "", integral('\u{2294}', false)),
-    f(&["sqcap"], "", integral('\u{2293}', false)),
-    f(&["uplus"], "", integral('\u{228e}', false)),
-    f(&["wr"], "", integral('\u{2240}', false)),
-    f(&["amalg"], "", integral('\u{2a3f}', false)),
     f(&["mathop"], "m", MathOperator)
         .mode(Both)
         .editor(matrix::MATH_OPERATOR),

@@ -2,6 +2,8 @@
 //! quotients and integral measures set with an upright d (or back to an italic d when the judgment is reverted).
 //! The source is read as characters; positions are character indices.
 
+use typeset::commands::{Structure, What};
+
 const PROTECTED_TYPOGRAPHY_COMMANDS: [&str; 6] = [
     "text",
     "textnormal",
@@ -9,43 +11,6 @@ const PROTECTED_TYPOGRAPHY_COMMANDS: [&str; 6] = [
     "mathrm",
     "operatorname",
     "mbox",
-];
-
-// The esint and rare integral spellings (ui/kernel/src/latex/extended-integrals.ts).
-const EXTENDED_INTEGRAL_COMMANDS: [&str; 33] = [
-    "oiint",
-    "oiiint",
-    "intclockwise",
-    "varointclockwise",
-    "ointctrclockwise",
-    "sumint",
-    "iiiint",
-    "intbar",
-    "intBar",
-    "fint",
-    "cirfnint",
-    "awint",
-    "intctrclockwise",
-    "rppolint",
-    "scpolint",
-    "npolint",
-    "pointint",
-    "quatint",
-    "intlarhk",
-    "intx",
-    "intcap",
-    "intcup",
-    "upint",
-    "lowint",
-    "idotsint",
-    "dotsint",
-    "sqint",
-    "sqiint",
-    "ointclockwise",
-    "varointctrclockwise",
-    "varoiint",
-    "landupint",
-    "landdownint",
 ];
 
 const NON_VARIABLE_COMMANDS: [&str; 29] = [
@@ -229,7 +194,7 @@ fn read_variable_end(s: &Src, start: usize) -> Option<usize> {
     let command = text(&s[index + 1..command_end]);
     if command.is_empty()
         || NON_VARIABLE_COMMANDS.contains(&command.as_str())
-        || EXTENDED_INTEGRAL_COMMANDS.contains(&command.as_str())
+        || is_integral(&command)
     {
         return None;
     }
@@ -402,8 +367,14 @@ fn inside_command_name(s: &Src, index: usize) -> bool {
     cursor > 0 && s[cursor - 1] == '\\'
 }
 
+// An integral command: a big operator of the command table whose sign is an integral (typeset::operand).
 fn is_integral(name: &str) -> bool {
-    matches!(name, "iiint" | "iint" | "oint" | "int") || EXTENDED_INTEGRAL_COMMANDS.contains(&name)
+    typeset::commands::command(name).is_some_and(|c| match c.what {
+        What::Structure(Structure::BigOperator { char, .. }) => {
+            typeset::operand::is_integral(&char.to_string())
+        }
+        _ => false,
+    })
 }
 
 impl Differentials {

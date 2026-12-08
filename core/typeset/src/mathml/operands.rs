@@ -4,10 +4,9 @@
 //! separator, a fence closing something opened before the operator, or the end of the row; never ending in a space.
 
 use super::El;
+use crate::commands::big_operator;
 use crate::operand::{is_differential, is_integral, keep_nested, scope, token_of_operator, Token};
 
-/// The n-ary operators of Word's equations.
-const NARY: &str = "∑∏∐∫∬∭∮∯∰∱∲∳⨋⨌⨍⨎⨏⨐⨑⨒⨓⨔⨕⨖⨗⨘⨙⨚⨛⨜⋀⋁⋂⋃";
 /// Group the operands in the whole tree.
 pub fn group(el: &mut El) {
     for kid in &mut el.kids {
@@ -33,8 +32,8 @@ fn nary(el: &El) -> Option<&str> {
         _ => return None,
     };
     let text = carrier.text.trim();
-    (carrier.name == "mo" && !text.is_empty() && text.chars().all(|c| NARY.contains(c)))
-        .then_some(text)
+    // a big operator of the command table (the editor's operand region takes the same)
+    (carrier.name == "mo" && !text.is_empty() && text.chars().all(big_operator)).then_some(text)
 }
 
 fn token(el: &El, next: Option<&El>) -> Token {

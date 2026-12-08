@@ -1,5 +1,5 @@
 {
- "what": "Formulas of the picture corpus the Rust engine reads or lays out differently from the TypeScript kernel, so their editor geometry is not compared (core/typeset/tests/geometry.rs). They follow the command table and the decisions since the engine moved to Rust (docs/COMMANDS.md, docs/MATHML.md, docs/DECISIONS.md): LaTeX's own \\bf, \\it, \\rm and their kin; \\dots and \\cdots as LaTeX spaces them; a typed superscript digit read as a superscript; \\def and register settings refused; physics matrices and \\prescript as their package defines them; \\text spaces as LaTeX sets them; the extensible arrows of mathtools; smallmatrix*.",
+ "what": "Formulas of the picture corpus the Rust engine reads or lays out differently from the TypeScript kernel, so their editor geometry is not compared (core/typeset/tests/geometry.rs). They follow the command table and the decisions since the engine moved to Rust (docs/COMMANDS.md, docs/MATHML.md, docs/DECISIONS.md): LaTeX's own \\bf, \\it, \\rm and their kin; \\dots and \\cdots as LaTeX spaces them; a typed superscript digit read as a superscript; \\def and register settings refused; physics matrices and \\prescript as their package defines them; \\text spaces as LaTeX sets them; the extensible arrows of mathtools; smallmatrix*; \\sqcup, \\sqcap, \\uplus, \\wr, \\amalg, \\Cap and \\Cup as the binary operators LaTeX and amssymb define them (the kernel made them operators).",
  "formulas": [
   "\\Bbb R\\frak g",
   "\\Pmqty{a}",
@@ -23,6 +23,7 @@
   "\\sbmqty{a}",
   "\\smdet{a}",
   "\\spmqty{a}",
+  "\\sqcup\\sqcap\\uplus\\wr\\amalg\\Cap\\Cup\\doublecap\\doublecup",
   "\\svmqty{a}",
   "\\textcolor[rgb]{1,0,0}{x}",
   "\\text{Mr.~X}",

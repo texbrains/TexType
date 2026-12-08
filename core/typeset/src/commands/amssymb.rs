@@ -4,7 +4,7 @@ use super::Class::{Bin, Close, Open, Ord, Rel};
 use super::{symbol, Command, Mode::Both, Package};
 
 use super::catalogue::{arrow, greek, matrix, physics, relation, set};
-use super::kinds::{integral, Structure};
+use super::kinds::Structure;
 use super::structure;
 
 const fn f(names: &'static [&'static str], args: &'static str, s: Structure) -> Command {
@@ -38,6 +38,9 @@ pub const COMMANDS: &[Command] = &[
     // symbol marked so (the order the editor has always read them in)
     a(&["nexists"], Ord, '\u{2204}'),
     a(&["boxdot"], Bin, '\u{22a1}'),
+    // binary operators as amssymb defines them, not operators
+    a(&["Cap"], Bin, '\u{22d2}'),
+    a(&["Cup"], Bin, '\u{22d3}'),
     a(&["ulcorner"], Open, '\u{250c}'),
     a(&["urcorner"], Close, '\u{2510}'),
     a(&["llcorner"], Open, '\u{2514}'),
@@ -290,8 +293,6 @@ pub const COMMANDS: &[Command] = &[
     )
     .mode(Both)
     .editor(matrix::MATH_FRAKTUR),
-    f(&["Cap"], "", integral('\u{22d2}', true)),
-    f(&["Cup"], "", integral('\u{22d3}', true)),
     d(&["doublecap"], "", "\\Cap").expand().capture(),
     d(&["doublecup"], "", "\\Cup").expand().capture(),
 ];

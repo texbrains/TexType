@@ -171,11 +171,11 @@ fn symbol_spelling_facts() {
              <mo>⇐</mo><mo>↗</mo><mo>↘</mo><mo>↙</mo><mo>↖</mo>\
              <mo>♠</mo><mo>♣</mo><mo>♡</mo><mo>♢</mo>",
         ),
-        r"\star \triangleleft \triangleright \sqsubset \sqsubseteq \sqsupset \sqsupseteq \Leftarrow \nearrow \searrow \swarrow \nwarrow \spadesuit \clubsuit \heartsuit \diamondsuit",
+        r"\star \vartriangleleft \vartriangleright \sqsubset \sqsubseteq \sqsupset \sqsupseteq \Leftarrow \nearrow \searrow \swarrow \nwarrow \spadesuit \clubsuit \heartsuit \diamondsuit",
     );
     c.eq(
         &math_ns("<mi>ℵ</mi><mi mathvariant=\"normal\">℘</mi><mi>ℜ</mi><mi>ℑ</mi><mi>ℓ</mi>"),
-        r"\aleph \mathrm{\wp}\Re \Im \ell",
+        r"\aleph \wp \Re \Im \ell",
     );
     c.eq(
         &math_ns("<mo>⪯</mo><mo>⪰</mo><mo>≼</mo><mo>≽</mo>"),
@@ -191,7 +191,7 @@ fn symbol_spelling_facts() {
              <mo>≪</mo><mo>≫</mo><mo>∋</mo><mo>∠</mo><mo>∴</mo><mo>∖</mo>\
              <mo>…</mo><mo>⋯</mo><mo>⋮</mo><mo>⋱</mo>",
         ),
-        r"\oplus \otimes \circ \bullet \diamond \ll \gg \ni \angle \therefore \setminus \dots \cdots \vdots \ddots",
+        r"\oplus \otimes \degree \bullet \diamond \ll \gg \ni \angle \therefore \setminus \dots \cdots \vdots \ddots",
     );
     c.finish();
 }
@@ -600,10 +600,7 @@ fn angle_token_recovery() {
             &format!("\\mathrm{{{command}}}"),
         );
     }
-    c.eq(
-        "<math><mi mathvariant='normal'>∠</mi></math>",
-        r"\mathrm{\angle}",
-    );
+    c.eq("<math><mi mathvariant='normal'>∠</mi></math>", r"\angle");
     c.eq("<math><mo>∠</mo></math>", r"\angle");
     c.eq("<math><mi>∠</mi></math>", r"\mathit{\angle}");
     c.finish();
@@ -790,7 +787,7 @@ fn delimiter_source_recovery() {
     for (body, expected) in [
         ("<mo>↑</mo>", r"\uparrow"),
         ("<mo>∥</mo>", r"\parallel"),
-        ("<mo>⟮</mo><mo>⏐</mo>", "⟮⏐"),
+        ("<mo>⟮</mo><mo>⏐</mo>", r"\lgroup \arrowvert"),
         ("<mtext>⟮|⏐</mtext>", r"\text{⟮|⏐}"),
     ] {
         c.eq(&math(body), expected);
@@ -917,7 +914,7 @@ fn symbol_style_recovery() {
     for (symbol, attributes, expected) in [
         ("ℏ", "", r"\mathrm{\hbar}"),
         ("ℏ", " data-mjx-alternate='1'", r"\mathrm{\hbar}"),
-        ("∠", "", r"\mathrm{\angle}"),
+        ("∠", "", r"\angle"),
     ] {
         c.eq(
             &format!("<math><mi mathvariant='normal'{attributes}>{symbol}</mi></math>"),

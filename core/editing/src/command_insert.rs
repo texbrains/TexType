@@ -6,185 +6,16 @@
 use crate::editor::{After, Editor, Insertion, Styled};
 use crate::history::EditKind;
 use crate::model::Mode;
-use typeset::commands::CatalogueRow;
-use typeset::parse::types::{SVal, Style};
+use typeset::commands::{CatalogueRow, Structure, What};
+use typeset::parse::atom::{AtomId, Tree};
+use typeset::parse::types::{AtomType, Branch, BranchName, SVal, Style};
+use typeset::render::parse_for_editor;
 
-// The rows whose template takes the expression before a collapsed caret, by id, and the commands that do.
-const PREVIOUS_TARGET_IDS: &[&str] = &[
-    "scripts",
-    "lower-script",
-    "upper-script",
-    "power",
-    "subscript",
-    "degree",
-    "overline",
-    "underline",
-    "hat",
-    "widehat",
-    "tilde",
-    "widetilde",
-    "dotaccent",
-    "ddotaccent",
-    "checkaccent",
-    "breveaccent",
-    "acuteaccent",
-    "graveaccent",
-    "ringaccent",
-    "overrightarrow",
-    "overleftarrow",
-    "overleftrightarrow",
-    "overleftharpoon",
-    "overrightharpoon",
-    "overarc",
-    "overgroup",
-    "overparen",
-    "overlinesegment",
-    "underarc",
-    "undergroup",
-    "underparen",
-    "underleftarrow",
-    "underrightarrow",
-    "underleftrightarrow",
-    "underlinesegment",
-    "overbrace",
-    "underbrace",
-    "overset",
-    "underset",
-    "overunderset",
-    "stackrel",
-    "stackbin",
-    "vector",
-    "unitvector",
-    "timederivative",
-    "timesecond",
-    "boxed",
-    "evalbar",
-    "boldsymbol",
-    "blackboard-bold",
-    "math-italic",
-    "math-roman",
-    "math-sans",
-    "math-typewriter",
-    "math-calligraphic",
-    "math-script",
-    "math-fraktur",
-    "bold-symbol",
-    "math-normal",
-];
+// Characters before the caret that are no expression to take (an operator, a relation, punctuation typed as itself).
+const NOT_TARGET_CHARS: &str = "+-*/=<>:,;.!?";
 
-const PREVIOUS_TARGET_COMMANDS: &[&str] = &[
-    "acute",
-    "grave",
-    "dot",
-    "ddot",
-    "dddot",
-    "ddddot",
-    "tilde",
-    "widetilde",
-    "bar",
-    "breve",
-    "check",
-    "hat",
-    "widehat",
-    "vec",
-    "overline",
-    "underline",
-    "overrightarrow",
-    "overleftarrow",
-    "overleftrightarrow",
-    "overleftharpoon",
-    "overrightharpoon",
-    "overarc",
-    "overgroup",
-    "overparen",
-    "overlinesegment",
-    "underarc",
-    "undergroup",
-    "underparen",
-    "underleftarrow",
-    "underrightarrow",
-    "underleftrightarrow",
-    "underlinesegment",
-    "mathring",
-    "boxed",
-    "mathbf",
-    "boldsymbol",
-    "mathbb",
-    "mathit",
-    "mathrm",
-    "mathsf",
-    "mathtt",
-    "mathcal",
-    "mathscr",
-    "mathfrak",
-    "mathnormal",
-];
-
-// Before the caret, these are no expression to take: operators, relations and arrows (today's pattern, spelled out).
-const NOT_TARGETS: &[&str] = &[
-    "pm",
-    "mp",
-    "times",
-    "div",
-    "cdot",
-    "ast",
-    "star",
-    "circ",
-    "bullet",
-    "cap",
-    "cup",
-    "land",
-    "lor",
-    "le",
-    "leq",
-    "ge",
-    "geq",
-    "ne",
-    "neq",
-    "approx",
-    "equiv",
-    "sim",
-    "simeq",
-    "cong",
-    "propto",
-    "in",
-    "notin",
-    "subsete",
-    "subseteq",
-    "supsete",
-    "supseteq",
-    "parallel",
-    "perp",
-    "mid",
-    "nmid",
-    "to",
-    "leftarrow",
-    "rightarrow",
-    "leftrightarrow",
-    "Rightarrow",
-    "Leftarrow",
-    "Leftrightarrow",
-];
-
-fn targets_previous(row: &CatalogueRow) -> bool {
-    PREVIOUS_TARGET_IDS.contains(&row.id.as_str())
-        || row
-            .command
-            .trim()
-            .strip_prefix('\\')
-            .is_some_and(|n| PREVIOUS_TARGET_COMMANDS.contains(&n))
-}
-
-fn not_a_target(latex: &str) -> bool {
-    if !latex.is_empty() && latex.chars().all(|c| "+-*/=<>:,;.!?".contains(c)) {
-        return true;
-    }
-    latex
-        .strip_prefix('\\')
-        .is_some_and(|n| NOT_TARGETS.contains(&n))
-}
-
-/// The template with the `index`-th placeholder replaced.
+/// The template with the `index`-th placeholder replaced; a space after a command name the replacement's letters
+/// would otherwise lengthen (`\langle` before `q`).
 fn replace_placeholder(template: &str, index: usize, replacement: &str) -> Option<String> {
     let parts: Vec<&str> = template.split("\\placeholder{}").collect();
     if index + 1 >= parts.len() {
@@ -194,48 +25,160 @@ fn replace_placeholder(template: &str, index: usize, replacement: &str) -> Optio
     for (i, part) in parts.iter().enumerate() {
         out.push_str(part);
         if i + 1 < parts.len() {
-            out.push_str(if i == index {
-                replacement
+            if i == index {
+                if ends_with_command_name(part)
+                    && replacement.starts_with(|c: char| c.is_ascii_alphabetic())
+                {
+                    out.push(' ');
+                }
+                out.push_str(replacement);
             } else {
-                "\\placeholder{}"
-            });
+                out.push_str("\\placeholder{}");
+            }
         }
     }
     Some(out)
 }
 
-/// What a command inserts around a selection's LaTeX (templateForSelection).
+// Whether `latex` ends with a control word (a backslash and letters).
+fn ends_with_command_name(latex: &str) -> bool {
+    let letters = latex.len()
+        - latex
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .len();
+    letters > 0 && latex[..latex.len() - letters].ends_with('\\')
+}
+
+/// How a command's template wraps a selection, read from the template and the command table.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Wrapping {
+    /// the placeholder (by its order in the template) a selection fills: the first reached through bodies only (the
+    /// summand, the integrand, the radicand, a base under its annotation), else the first; none when there is none
+    /// (a template of scripts only takes the selection as their base)
+    pub slot: Option<usize>,
+    /// it decorates its main slot (an accent, a line, an arrow, an annotation, a box, a font style, scripts): it also
+    /// takes the expression before a collapsed caret
+    pub decorates: bool,
+}
+
+/// How `row`'s template wraps a selection.
+pub(crate) fn wrapping(row: &CatalogueRow) -> Wrapping {
+    // scripts alone attach to what is before them
+    if row.template.starts_with(['^', '_']) {
+        return Wrapping {
+            slot: None,
+            decorates: true,
+        };
+    }
+    let tree =
+        parse_for_editor(&row.template).expect("a catalogue template is LaTeX the editor reads");
+    let placeholders: Vec<AtomId> = (0..tree.atoms.len() as u32)
+        .map(AtomId)
+        .filter(|&id| tree.is(id, AtomType::Placeholder))
+        .collect();
+    // a slot the editor's tree holds no atom for (a text accent's argument read in math): the template's first
+    let written = row.template.matches("\\placeholder{}").count();
+    if placeholders.len() != written {
+        return Wrapping {
+            slot: (written > 0).then_some(0),
+            decorates: decoration(&row.command),
+        };
+    }
+    let slot = placeholders
+        .iter()
+        .position(|&p| through_bodies(&tree, p))
+        .or((!placeholders.is_empty()).then_some(0));
+    let decorates = slot.is_some_and(|i| {
+        carries_scripts(&tree, outermost(&tree, placeholders[i])) || decoration(&row.command)
+    });
+    Wrapping { slot, decorates }
+}
+
+// Whether `atom` is reached from the formula's top through bodies only.
+fn through_bodies(tree: &Tree, mut atom: AtomId) -> bool {
+    while let Some(parent) = tree.atom(atom).parent {
+        if tree.atom(atom).parent_branch != Some(Branch::Named(BranchName::Body)) {
+            return false;
+        }
+        atom = parent;
+    }
+    true
+}
+
+// Whether scripts sit on the atom at the formula's top: its own, or the scripts atom right after it (`x^{2}`,
+// `\left.x\right|_{a}^{b}`).
+fn carries_scripts(tree: &Tree, outer: AtomId) -> bool {
+    let has = |id: AtomId| {
+        let b = &tree.atom(id).branches;
+        b.superscript.is_some() || b.subscript.is_some()
+    };
+    if has(outer) {
+        return true;
+    }
+    let top = tree
+        .atom(tree.root)
+        .branches
+        .body
+        .as_deref()
+        .unwrap_or_default();
+    top.iter()
+        .position(|&a| a == outer)
+        .and_then(|i| top.get(i + 1))
+        .is_some_and(|&next| tree.is(next, AtomType::Subsup) && has(next))
+}
+
+// The atom at the formula's top that holds `atom` (itself when it is at the top).
+fn outermost(tree: &Tree, mut atom: AtomId) -> AtomId {
+    while let Some(parent) = tree.atom(atom).parent {
+        if tree.atom(parent).parent.is_none() {
+            break;
+        }
+        atom = parent;
+    }
+    atom
+}
+
+// Whether the command decorates its argument, by its kind in the command table.
+fn decoration(command: &str) -> bool {
+    let Some(found) = command
+        .trim()
+        .strip_prefix('\\')
+        .and_then(typeset::commands::command)
+    else {
+        return false;
+    };
+    matches!(
+        found.what,
+        What::Structure(
+            Structure::Accent { .. }
+                | Structure::WideAccent
+                | Structure::Arc { .. }
+                | Structure::UnderTilde
+                | Structure::OverArrow { .. }
+                | Structure::Line { .. }
+                | Structure::Stack(_)
+                | Structure::Boxed
+                | Structure::Bracket { .. }
+                | Structure::Style { .. }
+                | Structure::UnicodeAlphabet(_)
+                | Structure::Bold { .. }
+        )
+    )
+}
+
+/// What a command inserts around a selection's LaTeX (templateForSelection): the selection in the template's main slot
+/// (`wrapping`); a template of scripts alone takes it as their base; a template with no slot replaces it.
 fn template_for(row: &CatalogueRow, selected: &str) -> String {
     if selected.is_empty() {
         return row.template.clone();
     }
-    let s = selected;
-    let template = &row.template;
-    match row.id.as_str() {
-        "scripts" => format!("{s}_{{\\placeholder{{}}}}^{{\\placeholder{{}}}}"),
-        "lower-script" | "subscript" => format!("{s}_{{\\placeholder{{}}}}"),
-        "upper-script" | "power" => format!("{s}^{{\\placeholder{{}}}}"),
-        "degree" => format!("{s}^{{\\circ}}"),
-        "overset" | "underset" | "stackrel" | "stackbin" => {
-            replace_placeholder(template, 1, s).unwrap_or_else(|| template.clone())
-        }
-        "overunderset" => replace_placeholder(template, 2, s).unwrap_or_else(|| template.clone()),
-        "sum" | "series" => format!("\\sum_{{\\placeholder{{}}}}^{{\\placeholder{{}}}} {s}"),
-        "prod" | "productseries" => format!("\\prod_{{\\placeholder{{}}}}^{{\\placeholder{{}}}} {s}"),
-        "int" => format!("\\int_{{\\placeholder{{}}}}^{{\\placeholder{{}}}} {s}\\,\\mathrm{{d}}\\placeholder{{}}"),
-        "intplain" => format!("\\int {s}\\,\\mathrm{{d}}\\placeholder{{}}"),
-        "lineintegral" => format!("\\int_{{C}} {s}\\,\\mathrm{{d}}s"),
-        "surfaceintegral" => format!("\\iint_{{S}} {s}\\,\\mathrm{{d}}S"),
-        "volumeintegral" => format!("\\iiint_{{V}} {s}\\,\\mathrm{{d}}V"),
-        "closed-surface-integral" => format!("\\oiint_{{S}} {s}\\,\\mathrm{{d}}S"),
-        "closed-volume-integral" => format!("\\oiiint_{{V}} {s}\\,\\mathrm{{d}}V"),
-        "frac" | "smallfrac" | "displayfrac" => format!("{}{{{s}}}{{\\placeholder{{}}}}", row.command),
-        "sqrt" => format!("\\sqrt{{{s}}}"),
-        "parentheses" => format!("\\left({s}\\right)"),
-        "brackets" => format!("\\left[{s}\\right]"),
-        "braces" => format!("\\left\\{{{s}\\right\\}}"),
-        "absolute" => format!("\\left|{s}\\right|"),
-        _ => template.replacen("\\placeholder{}", s, 1),
+    if row.template.starts_with(['^', '_']) {
+        return format!("{selected}{}", row.template);
+    }
+    match wrapping(row).slot {
+        Some(slot) => replace_placeholder(&row.template, slot, selected)
+            .expect("the slot is one of the template's"),
+        None => row.template.clone(),
     }
 }
 
@@ -299,9 +242,18 @@ impl Editor {
                 .trim()
                 .to_string()
         };
+        // one atom that is an operator, a relation (arrows are) or punctuation, by its class in the command table
+        let (lo, hi) = m.range();
+        let operator = hi == lo + 1
+            && m.at(hi).is_some_and(|a| {
+                [AtomType::Mbin, AtomType::Mrel, AtomType::Mpunct]
+                    .iter()
+                    .any(|&t| m.tree.is(a, t))
+            });
         let range = (m.anchor(), m.position());
         self.model.set_selection(anchor, position);
-        if latex.is_empty() || latex == "\\placeholder{}" || not_a_target(&latex) {
+        let typed_operator = latex.chars().all(|c| NOT_TARGET_CHARS.contains(c));
+        if latex.is_empty() || latex == "\\placeholder{}" || operator || typed_operator {
             return None;
         }
         Some((range.0, range.1, latex))
@@ -312,7 +264,7 @@ impl Editor {
     pub fn insert_command(&mut self, row: &CatalogueRow) -> bool {
         let before = self.snapshot();
         let (anchor, position) = (self.model.anchor(), self.model.position());
-        let previous = if self.model.selection_is_collapsed() && targets_previous(row) {
+        let previous = if self.model.selection_is_collapsed() && wrapping(row).decorates {
             self.previous_expression()
         } else {
             None
