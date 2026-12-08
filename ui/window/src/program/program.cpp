@@ -190,7 +190,7 @@ Program::Program()
 {
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/icon.ico")));
     recognizer_ = new recognition::Recognizer(this);
-    panel_ = new editor::EditorWindow(layoutStore("panel"));
+    panel_ = new editor::EditorWindow(layoutStore("panel"), editor::EditorWindow::Purpose::Panel, recognizer_);
     panel_->setWindowTitle(Texts::formulaPanel());
     panel_->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
     main_ = new editor::EditorWindow(layoutStore("main"), editor::EditorWindow::Purpose::Copy, recognizer_);
@@ -198,6 +198,7 @@ Program::Program()
     main_->open(QString());
     settings_ = new settings::SettingsWindow(settingsStore(), addinsAccess(), recognizer_);
     connect(main_, &editor::EditorWindow::settingsWanted, this, &Program::showSettings);
+    connect(panel_, &editor::EditorWindow::settingsWanted, this, &Program::showSettings);
 
     connect(panel_, &editor::EditorWindow::inserted, this, [](const QString &latex, editor::EditorWindow::Mark mark) {
         const QByteArray utf8 = latex.toUtf8();

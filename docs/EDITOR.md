@@ -135,11 +135,11 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   getScreentip, getTitle), so a change shows as soon as the add-in has the settings. The setting is changed in the
   settings window's general section; it applies when the program starts again.
 - **Main window.** The editor with Copy, without the size (an add-in's: the size the formula goes into the document
-  at), and two modules more: recognition (`ui/window/src/recognition`: a screen
+  at), and two modules more: recognition (`ui/window/src/recognition`, in the formula panel too since 2026-12-07: a screen
   region picked over every screen's picture, an image file, the clipboard's image or an image pasted into the
   formula; the rows recognised go in at the caret as a paste of rows; while it runs the button is off, with no message) and
   the settings button. Recognition runs in the app (`app/src/recognition.rs`, `core/mathcraft`) on its threads; the answer comes back queued. Without the
-  models it says so and opens the settings at recognition. The settings window (`ui/window/src/settings`) writes
+  models it says so and opens the settings at recognition. The program has one recognizer, one recognition at a time; its answer goes to the window that asked. The settings window (`ui/window/src/settings`) writes
   each choice to the settings file at once, reading the file again first; its add-ins page (Windows) shows the
   registration of each host's add-in (Word, PowerPoint, WPS Writer, WPS Presentation) and repairs one host at a time
   with the code the installer runs (`app/src/install.rs`). The main window
@@ -186,7 +186,14 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   while the user types (about two per burst) and none for scrolling; Word tells none for typing, so its add-in reads
   where the caret is in the text every 150 ms while the panel is open (`PanelSession`'s caret watch); Word's system
   caret is not used, as it moves when the document scrolls. Both give the caret's line (Window.GetPoint, WPS 12.1
-  too). Each add-in keeps one `panelWait` open on its own connection; Ctrl+Enter, Esc and the
+  too). A move after 150 ms without one (a click) is followed at once, moves closer together (typing, a drag) once the
+  caret rests 150 ms; the panel's requests (in order) and the inserts' `writeFormula` take turns on one connection the add-in keeps open. Measured 2026-12-07 in
+  Word: from the selection change to the panel painted 26-37 ms (before: about 320 ms, the rest and the watch telling
+  the same click again); Word's export of the equation (WordOpenXML) is 13-21 ms of it. An insert, from Insert pressed to the panel told it is written: Word equation
+  59-76 ms, numbered 135 ms, MathType object 53-91 ms (before: 78-230 ms; a connection opened per insert and the
+  target released in a call of its own behind Word's redrawing). The rest is Word's: InsertXML 28-36 ms, the caret
+  moved out of an inline equation about 25 ms, a numbered one's break check and number update 75 ms, the page setup
+  a MathType display equation reads 21 ms. Each add-in keeps one `panelWait` open on its own connection; Ctrl+Enter, Esc and the
   close button answer the wait of the host the panel works for, and the add-in writes the insert and says how it
   went with its next wait. Esc, a written insert and the shortcut in the panel give the host window the foreground
   back (TexType hands it on; the add-in cannot take it while TexType is in front). The shortcut is registered with Windows only while a host window or the panel is in front

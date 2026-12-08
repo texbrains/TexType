@@ -29,14 +29,19 @@ RecognitionModule::RecognitionModule(QWidget *window, formula::FormulaRows *rows
                                      std::function<void(const QString &)> message)
     : QObject(window), window_(window), rows_(rows), recognizer_(recognizer), message_(std::move(message))
 {
+    // the recognizer is the program's, one recognition at a time: its answer goes to the window that asked
     connect(recognizer_, &Recognizer::recognized, this, [this](const QStringList &found) {
         if (button_) button_->setEnabled(true);
+        if (!asked_) return;
+        asked_ = false;
         if (found.isEmpty()) return message_(Texts::nothingRecognized());
         rows_->insertRows(found);
         rows_->setFocus();
     });
     connect(recognizer_, &Recognizer::failed, this, [this](const QString &why) {
         if (button_) button_->setEnabled(true);
+        if (!asked_) return;
+        asked_ = false;
         message_(why);
     });
 }
@@ -138,6 +143,7 @@ void RecognitionModule::fromImage(const QImage &image)
     if (!ready()) return;
     // no message while it runs: the button is off until the rows (or why not) come
     if (button_) button_->setEnabled(false);
+    asked_ = true;
     recognizer_->recognize(image);
 }
 

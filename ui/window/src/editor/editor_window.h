@@ -13,8 +13,8 @@
 // formula comes back when the caret leaves it. Ctrl+Enter inserts (a written new formula empties the panel), Esc goes
 // back to the document, the close button closes the panel, a press on its empty places moves it; a refused insert
 // shows the add-in's reason at the panel's foot.
-// The main window has Copy (Ctrl+S) instead: every row on the clipboard; and two modules more: recognition
-// (recognition/recognition_module.h, also an image pasted into the formula) and the settings button.
+// The main window has Copy (Ctrl+S) instead: every row on the clipboard, and the settings button. Both have recognition
+// (recognition/recognition_module.h, also an image pasted into the formula; the panel's since 2026-12-07).
 #pragma once
 
 #include "format_controls.h"
@@ -55,13 +55,13 @@ public:
     };
 
     // What the window is for: the add-ins' formula panel (the mark, Insert, close), or the program's main window (Copy
-    // puts the formula on the clipboard; closing it only hides it; recognition and the settings button).
+    // puts the formula on the clipboard; closing it only hides it; the settings button).
     enum class Purpose { Panel, Copy };
     // The shape a new formula is inserted in.
     enum class Mark { Inline, Display, Numbered };
     Q_ENUM(Mark)
 
-    // `recognizer`: the main window's (Purpose::Copy) recognition.
+    // `recognizer`: the program's recognition (the main window always has it; a panel without it has no recognition).
     explicit EditorWindow(LayoutStore store, Purpose purpose = Purpose::Panel, recognition::Recognizer *recognizer = nullptr,
                           QWidget *parent = nullptr);
     ~EditorWindow() override;

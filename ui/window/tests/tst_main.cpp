@@ -76,6 +76,38 @@ private slots:
         QVERIFY(start.contains(QStringLiteral("settings")));
     }
 
+    void thePanelRecognisesToo()
+    {
+        recognition::Recognizer recognizer;
+        EditorWindow panel({}, EditorWindow::Purpose::Panel, &recognizer);
+        panel.showNew(EditorWindow::Mark::Inline);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const QStringList start = panel.modules()->windowLayout().bottom.start;
+        QVERIFY(start.contains(QStringLiteral("recognize")));
+        QVERIFY(!start.contains(QStringLiteral("settings")));
+        // without the models a pasted image asks for the settings' recognition section, as in the main window
+        QSignalSpy wanted(&panel, &EditorWindow::settingsWanted);
+        QImage image(40, 20, QImage::Format_RGB32);
+        image.fill(theme::roles().surface);
+        emit panel.rows()->imagePasted(image);
+        QCOMPARE(wanted.count(), 1);
+        QCOMPARE(panel.message(), Texts::modelsMissing());
+    }
+
+    void recognisedRowsGoOnlyToTheWindowThatAsked()
+    {
+        recognition::Recognizer recognizer;
+        EditorWindow main({}, EditorWindow::Purpose::Copy, &recognizer);
+        EditorWindow panel({}, EditorWindow::Purpose::Panel, &recognizer);
+        main.open(QString());
+        panel.showNew(EditorWindow::Mark::Inline);
+        // an answer neither asked for (the program's recognizer is shared)
+        emit recognizer.recognized({QStringLiteral("x^2")});
+        QCOMPARE(main.rows()->latex(), QString());
+        QCOMPARE(panel.rows()->latex(), QString());
+    }
+
     void aPastedImageWithoutModelsAsksForTheModels()
     {
         recognition::Recognizer recognizer;

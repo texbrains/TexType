@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -32,9 +33,10 @@ public interface IPanelHost
 
 /// <summary>
 /// The add-in's side of the formula panel (decided 2026-12-07; the panel itself is the app's). Opened by the user
-/// (<see cref="Open"/>: the ribbon, a double-click, the panel's shortcut), the panel shows what the caret is at: each
-/// caret move is sent a moment after the caret rests (<see cref="CaretMoved"/>) until the user closes the panel. One connection
-/// stays open meanwhile, waiting for what the user does in the panel: an insert is written through the host's
+/// (<see cref="Open"/>: the ribbon, a double-click, the panel's shortcut), the panel shows what the caret is at: a
+/// caret move after a rest at once, moves close together once the caret rests (<see cref="CaretMoved"/>), until the user
+/// closes the panel; what it shows goes to the app in order on one connection kept open. Another connection stays open
+/// meanwhile, waiting for what the user does in the panel: an insert is written through the host's
 /// <see cref="IEquationEdit"/> (the app makes the formula) and its outcome goes back with the next wait (the reason
 /// shows in the panel when it is not written; the panel gives the document the focus back itself); the shortcut opens
 /// the panel.
@@ -44,13 +46,25 @@ public interface IPanelHost
 /// </summary>
 public sealed class PanelSession : IDisposable
 {
-    // how long the caret rests before the panel follows it
+    // a caret move after this long without one is followed at once; moves closer together (typing, a drag) are followed
+    // once the caret rests this long
     private const int RestMs = 150;
     private readonly Hello hello;
     private readonly OfficeDispatcher ui;
     private readonly IPanelHost host;
     private readonly Action<Exception> report;
     private readonly Timer rest;
+    // since the panel last followed the caret (not running before the first time)
+    private readonly Stopwatch sinceFollowed = new();
+    // what the panel shows goes to the app in order (requests on separate connections may be answered out of order);
+    // one not sent yet is replaced by a newer one
+    private readonly object sending = new();
+    private Panel? unsent;
+    private bool sendingNow;
+    // the session's requests (what the panel shows, the formulas inserts write) take turns on one connection kept open:
+    // a connection is about 14 ms to open (Word 16, measured 2026-12-07)
+    private readonly System.Threading.SemaphoreSlim lane = new(1, 1);
+    private AppClient.AppConnection? kept;
     // a host that does not tell typing as a selection change: where its caret is in the text, read while the panel is
     // open, and the last place read
     private readonly Func<(int Start, int End)?>? caretPlace;
@@ -78,9 +92,7 @@ public sealed class PanelSession : IDisposable
         rest.Tick += (_, _) =>
         {
             rest.Stop();
-            // a timer of the host's thread: a failure is told instead of reaching the host
-            try { Show(focus: false, chosen: false); }
-            catch (Exception error) { report(error); }
+            Follow();
         };
         if (caretPlace is null) return;
         watch = new Timer { Interval = RestMs };
@@ -132,12 +144,37 @@ public sealed class PanelSession : IDisposable
         watch.Start();
     }
 
-    /// <summary>The caret moved: the open panel follows once it rests.</summary>
+    /// <summary>
+    /// The caret moved: the open panel follows at once when the caret had rested (a click), else once it rests (typing,
+    /// a drag, the arrow keys held).
+    /// </summary>
     public void CaretMoved()
     {
         if (!open) return;
+        if (!rest.Enabled && (!sinceFollowed.IsRunning || sinceFollowed.ElapsedMilliseconds >= RestMs))
+        {
+            sinceFollowed.Restart();
+            // once the host has finished what raised the move
+            ui.Post(Follow);
+            return;
+        }
         rest.Stop();
         rest.Start();
+    }
+
+    // The panel follows the caret; on the host's thread, outside any call of the host's (a failure is told instead of
+    // reaching it).
+    private void Follow()
+    {
+        try
+        {
+            if (!open) return;
+            sinceFollowed.Restart();
+            // the watch takes the place followed as known: a move the host told is not followed twice
+            if (caretPlace is not null) lastPlace = caretPlace();
+            Show(focus: false, chosen: false);
+        }
+        catch (Exception error) { report(error); }
     }
 
     private void Show(bool focus, bool chosen)
@@ -154,18 +191,90 @@ public sealed class PanelSession : IDisposable
             return;
         }
         if (request is null) return;
-        _ = ShowAsync(request);
+        lock (sending)
+        {
+            unsent = request;
+            if (sendingNow) return;
+            sendingNow = true;
+        }
+        _ = SendAsync();
     }
 
-    private async Task ShowAsync(Panel request)
+    // Sends the panel's requests until none is left unsent.
+    private async Task SendAsync()
     {
+        while (true)
+        {
+            Panel request;
+            lock (sending)
+            {
+                if (unsent is null)
+                {
+                    sendingNow = false;
+                    return;
+                }
+                request = unsent;
+                unsent = null;
+            }
+            try
+            {
+                await RequestAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                // the panel is not shown: the session goes on (its wait ends it when the app has gone, and a wait
+                // started again beside it would be cancelled)
+                await ui.InvokeAsync(() =>
+                {
+                    if (request.Focus || !AppGone(error)) report(error);
+                }).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // The answer to one request on the kept connection, when its turn comes; a kept connection the app has closed (it
+    // was started again) is opened again once.
+    private async Task<ResponseBody> RequestAsync(RequestBody request)
+    {
+        await lane.WaitAsync().ConfigureAwait(false);
         try
         {
-            await AppClient.SendAsync(hello, request).ConfigureAwait(false);
+            if (kept is { } connection)
+            {
+                // the requests are the same when sent again (what the panel shows, a formula made)
+                try
+                {
+                    return await connection.SendAsync(request).ConfigureAwait(false);
+                }
+                catch (IOException)
+                {
+                    connection.Dispose();
+                    kept = null;
+                }
+                // an answer that breaks the protocol leaves the connection in an unknown state; an error answer does not
+                catch (Exception error) when (error is not AppErrorException)
+                {
+                    connection.Dispose();
+                    kept = null;
+                    throw;
+                }
+            }
+            var fresh = await AppClient.AppConnection.OpenAsync(hello).ConfigureAwait(false);
+            kept = fresh;
+            try
+            {
+                return await fresh.SendAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not AppErrorException)
+            {
+                fresh.Dispose();
+                kept = null;
+                throw;
+            }
         }
-        catch (Exception error)
+        finally
         {
-            await ui.InvokeAsync(() => Ended(error, tell: request.Focus || !AppGone(error))).ConfigureAwait(false);
+            lane.Release();
         }
     }
 
@@ -232,12 +341,23 @@ public sealed class PanelSession : IDisposable
         try
         {
             edit = await ui.InvokeAsync(() => host.Target(insert.Mark)).ConfigureAwait(false);
-            var answer = await AppClient.SendAsync(hello, new WriteFormula(insert.Latex, edit.Request)).ConfigureAwait(false);
+            var answer = await RequestAsync(new WriteFormula(insert.Latex, edit.Request)).ConfigureAwait(false);
             var formula = (answer as FormulaEdited ?? throw new ProtocolException($"the app answered writeFormula with {answer.GetType().Name}")).Formula;
+            // the place is let go in the same call as the write: a call of its own waits behind the host's redrawing
+            // (up to 47 ms in Word 16, measured 2026-12-07), and the panel learns the insert is written only after it
+            var target = edit;
+            edit = null;
             await ui.InvokeAsync(() =>
             {
-                edit.Apply(formula);
-                numbered = false;
+                try
+                {
+                    target.Apply(formula);
+                    numbered = false;
+                }
+                finally
+                {
+                    target.Dispose();
+                }
             }).ConfigureAwait(false);
             return new PanelWritten();
         }
@@ -257,5 +377,7 @@ public sealed class PanelSession : IDisposable
     {
         rest.Dispose();
         watch?.Dispose();
+        kept?.Dispose();
+        lane.Dispose();
     }
 }
