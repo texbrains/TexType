@@ -35,6 +35,79 @@ fn a_template_wraps_the_selection_and_an_accent_takes_what_precedes_the_caret() 
     assert_eq!(e.model.latex(), "x");
 }
 
+// The formula after `id` goes in with all of `latex` selected.
+fn wrapped(latex: &str, id: &str) -> String {
+    let mut e = editor(latex);
+    let end = e.model.last_offset();
+    e.model.set_selection(0, end);
+    assert!(e.insert_command(&row(id)), "{id} goes in");
+    e.model.latex()
+}
+
+#[test]
+fn a_selection_goes_into_the_template_s_main_slot_and_the_template_stays_whole() {
+    // the summand: the series keeps its =0 and its infinity, the finite sum its index
+    assert_eq!(
+        wrapped("a", "series"),
+        "\\sum_{\\placeholder{}=0}^{\\infty}a"
+    );
+    assert_eq!(
+        wrapped("a", "sum-finite"),
+        "\\sum_{\\placeholder{}=\\placeholder{}}^{\\placeholder{}}a"
+    );
+    // the integrand: the line integral keeps its empty lower limit
+    assert_eq!(
+        wrapped("a", "lineintegral"),
+        "\\int_{\\placeholder{}}a\\,\\mathrm{d}s"
+    );
+    // the radicand, the base under its annotation
+    assert_eq!(wrapped("a", "nthroot"), "\\sqrt[\\placeholder{}]{a}");
+    assert_eq!(wrapped("a", "overset"), "\\overset{\\placeholder{}}{a}");
+    // no body slot: the first (the numerator); scripts alone: the selection is their base
+    assert_eq!(wrapped("a", "frac"), "\\frac{a}{\\placeholder{}}");
+    assert_eq!(wrapped("A", "transpose"), "A^{\\mathsf{T}}");
+    // a slot right after a command name: a letter does not lengthen the name
+    assert_eq!(
+        wrapped("q", "anglebrackets"),
+        "\\left\\langle q\\right\\rangle"
+    );
+}
+
+#[test]
+fn every_template_keeps_the_selection_it_wraps() {
+    for row in catalogue() {
+        if !(row.template.contains("\\placeholder{}") || row.template.starts_with(['^', '_'])) {
+            continue;
+        }
+        let mut e = editor("q");
+        e.model.set_selection(0, e.model.last_offset());
+        if e.insert_command(&row) {
+            assert!(
+                e.model.latex().contains('q'),
+                "{} lost the selection: {}",
+                row.id,
+                e.model.latex()
+            );
+        }
+    }
+}
+
+#[test]
+fn an_operator_relation_or_arrow_before_the_caret_is_no_expression_to_take() {
+    // by its class in the command table: \subset, \ll, \mapsto, \oplus as \le and \times are
+    for before in ["\\subset", "\\ll", "\\mapsto", "\\oplus", "\\le", "\\times"] {
+        let mut e = editor(&format!("a{before}"));
+        let end = e.model.last_offset();
+        e.model.set_selection(end, end);
+        assert!(e.insert_command(&row("hat")));
+        assert_eq!(
+            e.model.latex(),
+            format!("a{before}\\hat{{}}"),
+            "after {before}"
+        );
+    }
+}
+
 #[test]
 fn ctrl_g_and_a_letter_type_a_greek_letter() {
     let mut e = editor("");

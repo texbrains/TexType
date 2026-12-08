@@ -337,6 +337,12 @@ pub const COMMANDS: &[Command] = &[
     s(&["cdot"], Bin, '\u{22c5}').editor(matrix::DOTPRODUCT),
     s(&["cap"], Bin, '\u{2229}').editor(set::CAP),
     s(&["cup"], Bin, '\u{222a}').editor(set::CUP),
+    // binary operators as LaTeX defines them (\mathchar"2274 ...), not operators
+    s(&["sqcup"], Bin, '\u{2294}'),
+    s(&["sqcap"], Bin, '\u{2293}'),
+    s(&["uplus"], Bin, '\u{228e}'),
+    s(&["wr"], Bin, '\u{2240}'),
+    s(&["amalg"], Bin, '\u{2a3f}'),
     s(&["setminus"], Bin, '\u{2216}').editor(set::SETMINUS),
     s(&["land", "wedge"], Bin, '\u{2227}').editor(set::LAND),
     s(&["lor", "vee"], Bin, '\u{2228}').editor(set::LOR),

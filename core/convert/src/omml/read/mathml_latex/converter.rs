@@ -1032,11 +1032,10 @@ impl Converter<'_> {
             {
                 return plain;
             }
-            // A symbol TeX always sets upright needs no \mathrm: an upright \infty is \infty (owner 2026-12-01,
-            // docs/SOURCES.md).
-            if (explicitly_upright
-                && name == "mi"
-                && !matches!(token.as_str(), "\u{221E}" | "\u{2205}" | "\u{2207}"))
+            // A symbol TeX sets upright anyway needs no \mathrm (an upright \infty is \infty, owner 2026-12-01,
+            // docs/SOURCES.md), and \mathrm would make a relation such as \perp an ordinary symbol.
+            let symbol = !token.is_empty() && !token.chars().any(char::is_alphanumeric);
+            if (explicitly_upright && name == "mi" && !symbol)
                 || ((explicitly_upright || variant.is_empty())
                     && TOKEN_DEFAULT_MATH_VARIANTS.get(token.as_str()) == Some(&"italic"))
             {
@@ -1178,6 +1177,7 @@ fn escape_math_identifier(value: &str) -> String {
         .replace('%', "\\%")
         .replace('&', "\\&")
         .replace('_', "\\_")
+        .replace('$', "\\$")
 }
 
 pub(super) fn convert_token(value: &str) -> String {
@@ -1187,6 +1187,15 @@ pub(super) fn convert_token(value: &str) -> String {
     }
     if token.is_empty() {
         return String::new();
+    }
+    // a delimiter on its own, not stretched round a body, is spelled as in a fence: \ulcorner, not ⌜
+    if let Some(command) = DELIMITER_MAP.get(token).filter(|c| c.starts_with('\\')) {
+        let space = if command.ends_with(|c: char| c.is_ascii_alphabetic()) {
+            " "
+        } else {
+            ""
+        };
+        return format!("{command}{space}");
     }
     escape_math_identifier(token)
 }
@@ -1213,6 +1222,7 @@ fn escape_text(value: &str) -> String {
         .replace('%', "\\%")
         .replace('&', "\\&")
         .replace('_', "\\_")
+        .replace('$', "\\$")
 }
 
 fn normalize(value: &str) -> String {

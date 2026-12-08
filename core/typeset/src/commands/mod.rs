@@ -458,6 +458,44 @@ pub fn typed_command(ch: char) -> Option<&'static str> {
         .map(String::as_str)
 }
 
+/// A character's class in math, as a typed character is read: its preferred symbol entry's, else its first's.
+pub fn class_of_char(ch: char) -> Option<Class> {
+    static INDEX: OnceLock<HashMap<char, Class>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            let mut index = HashMap::new();
+            for preferred in [true, false] {
+                for c in all() {
+                    if let What::Symbol(s) | What::Character(s) = &c.what {
+                        if c.mode != Mode::Text && (s.preferred || !preferred) {
+                            if let Some(x) = s.char {
+                                index.entry(x).or_insert(s.class);
+                            }
+                        }
+                    }
+                }
+            }
+            index
+        })
+        .get(&ch)
+        .copied()
+}
+
+/// Whether a character is a big operator's (`\sum`, `\int`, `\bigoplus`).
+pub fn big_operator(ch: char) -> bool {
+    static CHARS: OnceLock<std::collections::HashSet<char>> = OnceLock::new();
+    CHARS
+        .get_or_init(|| {
+            all()
+                .filter_map(|c| match c.what {
+                    What::Structure(Structure::BigOperator { char, .. }) => Some(char),
+                    _ => None,
+                })
+                .collect()
+        })
+        .contains(&ch)
+}
+
 /// The environment entry of a name.
 pub fn environment_of(name: &str) -> Option<&'static Environment> {
     static INDEX: OnceLock<HashMap<&'static str, &'static Environment>> = OnceLock::new();
