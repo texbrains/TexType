@@ -1,4 +1,4 @@
-// The main window's recognition: its module (the recognize button takes a screen region; the pointer beside it
+// Recognition in the main window and in the panel: its module (the recognize button takes a screen region; the pointer beside it
 // offers a screen region, an image file and the clipboard's image) and an image pasted into the formula. The rows
 // recognised go in at the caret. Without the models it says so and asks for the settings' recognition section.
 #pragma once
@@ -49,6 +49,8 @@ private:
     Recognizer *recognizer_;
     std::function<void(const QString &)> message_;
     QPointer<controls::Button> button_;
+    // this window asked for the recognition under way
+    bool asked_ = false;
 };
 
 } // namespace recognition

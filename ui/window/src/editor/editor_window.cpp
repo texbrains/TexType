@@ -43,7 +43,7 @@ const ModuleSpec NumberingSpec{QStringLiteral("numbering"), false, true, Edge::B
 const ModuleSpec HistorySpec{QStringLiteral("history"), false, true, Edge::Bottom, Half::End, 10};
 const ModuleSpec ActionsSpec{QStringLiteral("actions"), false, false, Edge::Bottom, Half::End, 20};
 const ModuleSpec SymbolsSpec{QStringLiteral("symbols"), true, true, Edge::Right, Half::Start, 0};
-// the main window's: recognition and the settings after the source toggle
+// recognition (both windows) and the main window's settings, after the source toggle
 const ModuleSpec RecognizeSpec{QStringLiteral("recognize"), false, true, Edge::Bottom, Half::Start, 50};
 const ModuleSpec SettingsSpec{QStringLiteral("settings"), false, true, Edge::Bottom, Half::Start, 60};
 
@@ -258,12 +258,14 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                         });
                         return panel;
                     }});
-    if (purpose_ == Purpose::Copy) {
-        Q_ASSERT_X(recognizer, "EditorWindow", "the main window recognises through the program's recognizer");
+    Q_ASSERT_X(recognizer || purpose_ == Purpose::Panel, "EditorWindow", "the main window recognises through the program's recognizer");
+    if (recognizer) {
         recognition_ = new recognition::RecognitionModule(this, rows_, recognizer, [this](const QString &text) { showMessage(text); });
         connect(recognition_, &recognition::RecognitionModule::modelsWanted, this, [this] { emit settingsWanted(true); });
         connect(rows_, &formula::FormulaRows::imagePasted, recognition_, &recognition::RecognitionModule::fromImage);
         modules.append({RecognizeSpec, Texts::recognition(), [this](Qt::Orientation orientation) { return recognition_->make(orientation); }});
+    }
+    if (purpose_ == Purpose::Copy) {
         modules.append({SettingsSpec, Texts::settings(), [this](Qt::Orientation) {
                             auto *button = controls::Button::forIcon(controls::Icon::Settings);
                             button->setFocusPolicy(Qt::NoFocus);
