@@ -11,6 +11,8 @@
 //! starts with `hello`. If the add-in goes away while it waits (its host closes, the pipe drops), the panel hides when
 //! it worked for it. Every formula an answer carries is made in `formulas` (`produce`), whichever request asked for it.
 
+// the add-ins' requests, which arrive on the Windows pipe only
+#[cfg(windows)]
 mod conversions;
 mod formulas;
 #[cfg(windows)]

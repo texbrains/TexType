@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # Visual Studio 2022, which the Qt build and tools/msvc.mjs use (windows-latest has only 2026)
+        os: [windows-2022, macos-latest]
     runs-on: ${{ matrix.os }}
     # a first Qt build (tools/qt/build-qt.ps1) takes about an hour; later runs take it from the cache
     timeout-minutes: 150
