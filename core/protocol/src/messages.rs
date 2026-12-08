@@ -407,8 +407,6 @@ pub enum ErrorCode {
     ProtocolMismatch,
     /// The request is not a message of this protocol.
     BadRequest,
-    /// The equation could not be read into the panel; the message says why.
-    UnreadableEquation,
     /// The panel could not be shown (the app runs without windows), or the test door's window did not answer.
     EditorFailed,
     /// The settings file cannot be read (damaged, or written by a newer release).

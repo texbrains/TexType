@@ -3,16 +3,14 @@
 
 use protocol::{
     decode_request, encode_response, welcome, ErrorCode, Hello, Host, RequestBody, Response,
-    ResponseBody, PROTOCOL_VERSION,
+    ResponseBody, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 
 fn messages(kind: &str) -> Vec<(String, Vec<u8>)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testing/corpus/protocol")
-        .join(kind);
+    let dir = corpus().join(kind);
     let mut files: Vec<_> = fs::read_dir(&dir)
         .expect("corpus folder")
         .map(|entry| entry.expect("entry").path())
@@ -34,6 +32,53 @@ fn messages(kind: &str) -> Vec<(String, Vec<u8>)> {
 
 fn json(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).expect("JSON")
+}
+
+fn corpus() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testing/corpus/protocol")
+}
+
+#[test]
+fn the_stored_constants_are_the_protocol_s() {
+    // the add-ins keep their own copy (Shared/Protocol.cs); tests/ProtocolCorpus compares it with the same file
+    let stored = json(&fs::read(corpus().join("constants.json")).expect("constants.json"));
+    assert_eq!(stored["protocol"], PROTOCOL_VERSION);
+    assert_eq!(stored["maxMessageBytes"], MAX_MESSAGE_BYTES);
+}
+
+#[test]
+fn every_error_code_has_a_stored_response() {
+    let stored: Vec<ErrorCode> = messages("responses")
+        .into_iter()
+        .filter_map(|(name, bytes)| {
+            let response: Response =
+                serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+            match response.body {
+                ResponseBody::Error { code, .. } => Some(code),
+                _ => None,
+            }
+        })
+        .collect();
+    // a new code does not compile here until it is listed
+    let listed = |code: ErrorCode| match code {
+        ErrorCode::ProtocolMismatch
+        | ErrorCode::BadRequest
+        | ErrorCode::EditorFailed
+        | ErrorCode::SettingsUnreadable
+        | ErrorCode::ConversionFailed => code,
+    };
+    for code in [
+        ErrorCode::ProtocolMismatch,
+        ErrorCode::BadRequest,
+        ErrorCode::EditorFailed,
+        ErrorCode::SettingsUnreadable,
+        ErrorCode::ConversionFailed,
+    ] {
+        assert!(
+            stored.contains(&listed(code)),
+            "no stored response with {code:?}"
+        );
+    }
 }
 
 #[test]

@@ -1,0 +1,1 @@
+{"id":4,"body":{"type":"error","code":"bad-request","message":"hello is sent once per connection"}}

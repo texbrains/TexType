@@ -54,5 +54,5 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo install cbindgen --locked --version 0.29.4
 
-      - name: Structure, Qt windows, Rust tests, build without legacy-import
+      - name: Structure, Qt windows, add-ins and protocol corpus, Rust tests, build without legacy-import
         run: npm run check

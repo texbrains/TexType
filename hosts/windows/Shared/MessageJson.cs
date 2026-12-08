@@ -55,7 +55,6 @@ internal static class MessageJson
     [
         (ErrorCode.ProtocolMismatch, "protocol-mismatch"),
         (ErrorCode.BadRequest, "bad-request"),
-        (ErrorCode.UnreadableEquation, "unreadable-equation"),
         (ErrorCode.EditorFailed, "editor-failed"),
         (ErrorCode.SettingsUnreadable, "settings-unreadable"),
         (ErrorCode.ConversionFailed, "conversion-failed"),

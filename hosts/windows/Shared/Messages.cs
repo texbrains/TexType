@@ -215,7 +215,6 @@ public enum ErrorCode
 {
     ProtocolMismatch,
     BadRequest,
-    UnreadableEquation,
     EditorFailed,
     SettingsUnreadable,
     ConversionFailed,

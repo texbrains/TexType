@@ -14,7 +14,7 @@ function pipePath(root) {
 }
 
 export class Page {
-  constructor(root) { this.path = pipePath(root); this.seq = 0; this.queue = []; this.buffer = Buffer.alloc(0); this.errors = []; }
+  constructor(root) { this.root = root; this.path = pipePath(root); this.seq = 0; this.queue = []; this.buffer = Buffer.alloc(0); this.errors = []; }
   async open() {
     this.socket = net.connect(this.path);
     await new Promise((res, rej) => { this.socket.once("connect", res); this.socket.once("error", rej); });
@@ -27,7 +27,8 @@ export class Page {
         this.queue.shift()?.(message);
       }
     });
-    const welcome = await this.request({ type: "hello", protocol: 3, host: "app", hostVersion: "", addinVersion: "test" });
+    const protocol = JSON.parse(readFileSync(path.join(this.root, "testing/corpus/protocol/constants.json"), "utf8")).protocol;
+    const welcome = await this.request({ type: "hello", protocol, host: "app", hostVersion: "", addinVersion: "test" });
     if (welcome.type !== "welcome") throw new Error(`the app refused the test client: ${JSON.stringify(welcome)}`);
   }
   request(body) {
