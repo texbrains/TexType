@@ -52,6 +52,20 @@ struct Shown {
     }
 };
 
+// The windows other than the given one that show while it lives.
+struct OtherWindowsShown : QObject {
+    QWidget *own;
+    QStringList shown;
+    explicit OtherWindowsShown(QWidget *window) : own(window) { qApp->installEventFilter(this); }
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        auto *widget = qobject_cast<QWidget *>(object);
+        if (event->type() == QEvent::Show && widget && widget->isWindow() && widget != own)
+            shown.append(QString::fromLatin1(widget->metaObject()->className()) + QLatin1Char(' ') + widget->accessibleName());
+        return false;
+    }
+};
+
 // The presses that reach a widget (also those its children pass on to it).
 struct PressesReaching : QObject {
     int count = 0;
@@ -379,6 +393,26 @@ private slots:
         s.window.showNew(EditorWindow::Mark::Numbered);
         QVERIFY(button(Texts::numbering()));
         QCOMPARE(s.window.mark(), EditorWindow::Mark::Numbered);
+    }
+
+    void theCaretMovingOnShowsNoOtherWindow()
+    {
+        // from an equation of the document to a new formula of each shape, and back: the modules made again, none of
+        // their parts a window of its own (the number toggle flashed up as one, 2026-12-08)
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        OtherWindowsShown others(&s.window);
+        for (const EditorWindow::Mark mark : {EditorWindow::Mark::Display, EditorWindow::Mark::Numbered, EditorWindow::Mark::Inline}) {
+            s.window.showEquation(QStringLiteral("x^{2}"));
+            QApplication::processEvents();
+            s.window.showNew(mark);
+            QApplication::processEvents();
+        }
+        s.window.showUnreadable(QStringLiteral("not readable"));
+        QApplication::processEvents();
+        s.window.showNew(EditorWindow::Mark::Display);
+        QApplication::processEvents();
+        QVERIFY2(others.shown.isEmpty(), qPrintable(others.shown.join(QStringLiteral(", "))));
     }
 
     void anEquationOfTheDocumentIsEditedAndTheUsersFormulaComesBack()
