@@ -1,6 +1,9 @@
 {
   "what": "Recorded row sessions (testing/corpus/editing/rows.jsonl) where the Rust rows do differently from today's editor page, with the reason, so the session is not compared (core/editing/tests/rows_replay.rs). The test fails if a listed session no longer differs.",
   "sessions": {
+    "random 10": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before a selection was made (Ctrl+A), with no command being typed; here it is math",
+    "random 67": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before a selection was made (Ctrl+A), with no command being typed; here it is math",
+    "random 87": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before a selection was made (Shift+Left), with no command being typed; here it is math",
     "select all and delete": "Select All across rows, then a key: today's editor stops taking keys (typing, undo) until another row is clicked; here the rows are deleted or replaced and editing goes on",
     "select all and enter": "an edit over a selection across rows: today's editor does the key in the active row's part (a fence wraps it, Enter splits only that row) and drops the other rows' parts; here the selection is deleted first and the key done where the rows meet, as typed text replaces it",
     "select all then undo": "Select All across rows, then a key: today's editor stops taking keys (typing, undo) until another row is clicked; here the rows are deleted or replaced and editing goes on",

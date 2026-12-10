@@ -3,6 +3,7 @@
 
 use super::Rows;
 use crate::navigation::Direction;
+use crate::source::scan::escaped;
 
 /// Whether LaTeX is one complete environment and nothing else (isSingleCompleteLatexEnvironment; comments ignored).
 pub(crate) fn single_environment(source: &str) -> bool {
@@ -65,17 +66,6 @@ pub(crate) fn single_environment(source: &str) -> bool {
         i = end;
     }
     false
-}
-
-/// Whether the character at `index` follows an odd number of backslashes.
-pub(crate) fn escaped(s: &str, index: usize) -> bool {
-    s.as_bytes()[..index]
-        .iter()
-        .rev()
-        .take_while(|&&b| b == b'\\')
-        .count()
-        % 2
-        == 1
 }
 
 /// Two pieces of a row's LaTeX side by side: a command's name never runs into a letter after it (joinLatex).

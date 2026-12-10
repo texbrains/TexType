@@ -6,6 +6,7 @@
 use super::normalize::{canonical_upright, stored_to_exam_zh};
 use super::scan::{
     atom_end, command_end, environment_token, escaped, group_end, skip_whitespace, split_rows,
+    trim_latex,
 };
 use super::scan::{update_environments, wrap_environment};
 use crate::rows::ALIGNMENT_MARKER;
@@ -87,7 +88,7 @@ fn without_top_level_tabs(latex: &str) -> String {
         }
         i += c.len_utf8();
     }
-    squeeze_spaces(&out).trim().to_string()
+    trim_latex(&squeeze_spaces(&out)).to_string()
 }
 
 /// Runs of two or more whitespace characters as one space.
@@ -251,7 +252,7 @@ fn wrap_inline(latex: &str, p: &Profile) -> String {
 
 /// A row that breaks into lines by itself (a whole `aligned` or `gathered`): its environment's lines.
 fn internal_lines(latex: &str) -> Option<Vec<String>> {
-    let t = latex.trim();
+    let t = trim_latex(latex);
     for env in ["aligned", "gathered"] {
         let open = format!("\\begin{{{env}}}");
         let close = format!("\\end{{{env}}}");
@@ -298,7 +299,7 @@ pub fn format_rows(rows: &[SourceRow], p: &Profile) -> String {
         .filter_map(|row| {
             let normalized =
                 canonical_upright(&row.latex.replace("\r\n", "\n").replace('\r', "\n"));
-            let normalized = normalized.trim();
+            let normalized = trim_latex(&normalized);
             if normalized.is_empty() {
                 return None;
             }
@@ -316,7 +317,7 @@ pub fn format_rows(rows: &[SourceRow], p: &Profile) -> String {
                         .map(|s| match s {
                             Segment::Text(t) => t,
                             Segment::Math(m) if m.trim().is_empty() => String::new(),
-                            Segment::Math(m) => wrap_inline(m.trim(), p),
+                            Segment::Math(m) => wrap_inline(trim_latex(&m), p),
                         })
                         .collect()
                 }
@@ -335,12 +336,12 @@ pub fn format_selection(row: &SourceRow, selected: &str, whole: bool, p: &Profil
         return format_rows(std::slice::from_ref(row), p);
     }
     let selected = canonical_upright(&selected.replace("\r\n", "\n").replace('\r', "\n"));
-    let selected = selected.trim();
+    let selected = trim_latex(&selected);
     if selected.is_empty() {
         return String::new();
     }
     let original = canonical_upright(&row.latex.replace("\r\n", "\n").replace('\r', "\n"));
-    if internal_lines(original.trim()).is_some() {
+    if internal_lines(&original).is_some() {
         let lines = split_rows(selected);
         let lines = if lines.is_empty() {
             vec![selected.to_string()]

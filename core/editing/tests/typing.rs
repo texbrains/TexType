@@ -18,7 +18,7 @@ fn state(e: &Editor) -> (String, usize, usize, usize, &'static str) {
         m.anchor(),
         m.position(),
         m.caret_level(),
-        mode_name(m.mode),
+        mode_name(m.mode()),
     )
 }
 

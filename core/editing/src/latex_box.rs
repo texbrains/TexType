@@ -166,7 +166,6 @@ impl Editor {
                 m.set_selection(first, last);
             }
         }
-        m.mode = Mode::Latex;
         self.relayout();
     }
 
@@ -349,7 +348,6 @@ impl Editor {
         m.refresh_offsets();
         let o = m.offset_of(before).expect("an atom");
         m.set_selection(o, o);
-        m.mode = Mode::Math;
         if how == Completion::Reject {
             self.pending_command_slot = None;
             self.relayout();
@@ -374,7 +372,6 @@ impl Editor {
             After::Placeholder,
             Styled::Typed(style),
         );
-        self.model.mode = Mode::Math;
         true
     }
 
@@ -384,7 +381,7 @@ impl Editor {
         let (_, list) = self
             .completion
             .as_ref()
-            .filter(|(_, l)| !l.is_empty() && self.model.mode == Mode::Latex)?;
+            .filter(|(_, l)| !l.is_empty() && self.model.mode() == Mode::Latex)?;
         let current = self.suggestion_index;
         Some((list, current, current - current % 9))
     }

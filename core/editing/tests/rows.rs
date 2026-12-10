@@ -411,3 +411,82 @@ fn a_script_is_left_by_itself_only_when_the_settings_say_so() {
     type_text(&mut r, "x^2+y_12");
     assert_eq!(latex(&r), ["x^2+y_{12}"]);
 }
+
+#[test]
+fn a_backslash_an_input_method_commits_starts_a_command_as_the_key_does() {
+    // Windows' input methods hand `\` and letters over as committed text: they are the keys, not literal symbols
+    let mut r = rows("g");
+    r.commit_text("\\");
+    assert_eq!(
+        r.active_editor().model.mode(),
+        editing::model::Mode::Latex,
+        "a command is being typed"
+    );
+    r.commit_text("infty");
+    r.key(Key::Char(' '), plain());
+    assert_eq!(latex(&r), ["g\\infty"]);
+    // text no key types (an input method's Chinese) is typed as it is
+    let mut r = rows("");
+    r.commit_text("\u{4e2d}");
+    assert_ne!(latex(&r), [""]);
+    assert_ne!(r.active_editor().model.mode(), editing::model::Mode::Latex);
+}
+
+#[test]
+fn a_backslash_after_a_finished_command_starts_the_next_command() {
+    // the owner's video (12-09): \int picked from the candidates, then \sum; the first backslash and the second made the
+    // symbol sequence `\\`, which put the formula back to before \int and wrote \backslash
+    let picked = |r: &mut Rows| {
+        let plain = r
+            .active_editor()
+            .candidates()
+            .and_then(|(list, _, _)| list.iter().position(|c| c.latex == "\\int"))
+            .expect("\\int among the candidates");
+        r.edit(|e| e.pick_candidate(plain));
+    };
+    let mut r = rows("\\alpha+\\beta+");
+    let last = r.active_editor().model.last_offset();
+    r.rows[0].editor.model.set_selection(last, last);
+    type_text(&mut r, "\\int");
+    picked(&mut r);
+    assert_eq!(latex(&r), ["\\alpha+\\beta+\\int"]);
+    type_text(&mut r, "\\sum");
+    assert_eq!(
+        r.active_editor().model.mode(),
+        editing::model::Mode::Latex,
+        "\\sum is a command being typed"
+    );
+    r.key(Key::Char(' '), plain());
+    let written = r.latex();
+    assert!(
+        written.starts_with("\\alpha+\\beta+\\int\\sum"),
+        "{written}"
+    );
+    // a command finished with Space, then another
+    let mut r = rows("");
+    type_text(&mut r, "\\alpha \\beta ");
+    assert_eq!(latex(&r), ["\\alpha\\beta"]);
+}
+
+#[test]
+fn typing_judges_only_the_row_typed_in() {
+    // an opened formula keeps its letters where nothing is typed (plan A, 2026-12-09): the word typed on the main row
+    // becomes \cos, the sin inside the root stays as it was written
+    let mut r = rows("\\sqrt{sin}+");
+    let last = r.active_editor().model.last_offset();
+    r.rows[0].editor.model.set_selection(last, last);
+    type_text(&mut r, "cos+");
+    let written = &latex(&r)[0];
+    assert!(written.starts_with("\\sqrt{sin}+"), "{written}");
+    assert!(written.contains("\\cos"), "{written}");
+}
+
+#[test]
+fn a_space_typed_last_stays_a_space_in_the_formula() {
+    // the space is `\ `: trimmed off, the formula ended in a lone `\` that Word drew as ∖ (the owner's report 12-09)
+    let mut r = rows("a");
+    r.key(Key::Char(' '), plain());
+    assert_eq!(r.latex(), "a\\ ");
+    // a line break `\\` with spaces after it loses the spaces
+    assert_eq!(rows("a\\\\  ").latex(), "a\\\\");
+}

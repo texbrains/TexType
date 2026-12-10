@@ -15,6 +15,23 @@ pub fn escaped(s: &str, index: usize) -> bool {
         == 1
 }
 
+/// LaTeX without the white space round it. A control space (`\ `, what the space key types; `\` before a line break)
+/// ends in white space of its own, which stays: cut there, the formula would end in a lone `\` (Word drew it as ∖).
+pub fn trim_latex(latex: &str) -> &str {
+    trim_latex_end(latex.trim_start())
+}
+
+/// LaTeX without the white space after it; a control space at the end keeps its space (`trim_latex`).
+pub fn trim_latex_end(latex: &str) -> &str {
+    let trimmed = latex.trim_end();
+    match latex[trimmed.len()..].chars().next() {
+        Some(space) if trimmed.ends_with('\\') && !escaped(trimmed, trimmed.len() - 1) => {
+            &latex[..trimmed.len() + space.len_utf8()]
+        }
+        _ => trimmed,
+    }
+}
+
 pub fn wrap_environment(name: &str, body: &str) -> String {
     format!("\\begin{{{name}}}\n{body}\n\\end{{{name}}}")
 }
@@ -126,7 +143,7 @@ pub fn split_rows(body: &str) -> Vec<String> {
             braces = braces.saturating_sub(1);
         }
         if c == b'\\' && b.get(i + 1) == Some(&b'\\') && braces == 0 && environments.is_empty() {
-            rows.push(current.trim().to_string());
+            rows.push(trim_latex(&current).to_string());
             current.clear();
             let mut cursor = i + 2;
             while b.get(cursor).is_some_and(u8::is_ascii_whitespace) {
@@ -148,7 +165,7 @@ pub fn split_rows(body: &str) -> Vec<String> {
         i += ch.len_utf8();
     }
     if !current.trim().is_empty() || rows.is_empty() {
-        rows.push(current.trim().to_string());
+        rows.push(trim_latex(&current).to_string());
     }
     rows.retain(|r| !r.is_empty());
     rows
@@ -258,6 +275,16 @@ mod tests {
         assert_eq!(atom_end("\\sqrt[3]{x}y", 0, 0), Some(11));
         assert_eq!(atom_end("\\alpha b", 0, 0), Some(6));
         assert_eq!(atom_end("\\over b", 0, 0), Some(5));
+    }
+
+    #[test]
+    fn a_trim_keeps_a_control_space_whole() {
+        assert_eq!(trim_latex("  a\\ \n "), "a\\ ");
+        assert_eq!(trim_latex("a\\\\  "), "a\\\\");
+        assert_eq!(trim_latex("a \\, "), "a \\,");
+        assert_eq!(trim_latex("\\\u{3000}"), "\\\u{3000}");
+        assert_eq!(trim_latex("  "), "");
+        assert_eq!(split_rows("a\\ \\\\b\\ "), ["a\\ ", "b\\ "]);
     }
 
     #[test]

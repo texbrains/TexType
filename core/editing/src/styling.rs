@@ -150,7 +150,7 @@ impl Editor {
 
     /// The style of a glyph typed at the caret (computeInsertStyle).
     pub(crate) fn insert_style(&self) -> Style {
-        match self.model.mode {
+        match self.model.mode() {
             Mode::Latex => Style::new(),
             _ if self.style_bias == StyleBias::None => self.default_style.clone(),
             Mode::Text => self.style_source().map_or_else(
