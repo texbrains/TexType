@@ -10,7 +10,7 @@
 #   state                           JSON: equations, MathType objects, paragraphs, hyperlinks, content controls,
 #                                   revisions (Word, COM)
 #   xstate                          the same read from the saved file (out-of-process COM sees no equations in WPS)
-#   caret -Where end|after-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
+#   caret -Where end|after-omath|past-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
 #   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
 #   object-size -Index n            JSON: object n's width and height (pt), proportions locked
@@ -288,6 +288,8 @@ switch ($Action) {
     switch ($Where) {
       'end' { $r = $d.Paragraphs.Item(1).Range; $r.MoveEnd(1, -1) | Out-Null; $r.Collapse(0); $r.Select() }
       'after-omath' { $r = $d.OMaths.Item($Index).Range; $r.Collapse(0); $r.Select() }
+      # out of the equation into the text after it: Word's caret at an equation's end is in it; one move right leaves it
+      'past-omath' { $r = $d.OMaths.Item($Index).Range; $r.Collapse(0); $r.Select(); $d.Application.Selection.MoveRight(1, 1) | Out-Null }
       default { throw "unknown caret place $Where" }
     }
     'caret ' + $Where
@@ -375,14 +377,18 @@ switch ($Action) {
     (Get-Process -Id $id).ProcessName
   }
   'type-here' {
-    # types the text where the caret is, as a user does, and says which equation texts the document has then; the
-    # typing is taken back
+    # types the text where the caret is, as a user does, and says which equation texts the document has then and the
+    # typed text's look ("a|b#bold=0 italic=0"); the typing is taken back
     $d = Get-Doc
     $d.Activate()
-    $d.Application.Selection.TypeText($Name)
+    $s = $d.Application.Selection
+    $start = $s.Start
+    $s.TypeText($Name)
+    $typed = $d.Range($start, $start + $Name.Length).Font
+    $look = "bold=$([int][bool]$typed.Bold) italic=$([int][bool]$typed.Italic)"
     $texts = @(); foreach ($m in $d.OMaths) { $texts += $m.Range.Text }
     $d.Undo(1) | Out-Null
-    $texts -join '|'
+    ($texts -join '|') + '#' + $look
   }
   'type-after-object' {
     # types the text after object n as a user does (Word's typing format, from the character before) and says how far

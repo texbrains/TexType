@@ -106,27 +106,21 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
             mathType.Dispose();
             return null;
         }
-        // a caret right before or after an equation is in the text: Word types text there, and a new formula goes there
-        if (!touching && CaretInText(selection)) return null;
-        return ExistingEquation.At(word, selection, settings().NumberFormat);
+        // a caret at an equation's edge is in it where Word says so (Word types math there), in the text otherwise
+        // (Word types text there, and a new formula goes there)
+        return ExistingEquation.At(word, selection, settings().NumberFormat, () => touching || CaretInEquation());
     }
 
-    // A collapsed caret not inside an equation (also right before or after one).
-    private static bool CaretInText(Selection selection)
+    // Word's own answer for a caret at an equation's edge: in an equation its Insert Equation command is off (measured
+    // 2026-12-09, Word 365: off at an equation's start, and at its end coming from inside; on at its end coming from the
+    // text; a letter typed went into the equation exactly where it was off). WPS gives no answer: the text.
+    private bool CaretInEquation()
     {
-        var caret = selection.Range;
-        OMath? inside = null;
-        try
-        {
-            if (caret.Start != caret.End) return false;
-            inside = EquationLocator.Around(caret);
-            return inside is null;
-        }
-        finally
-        {
-            ComObjects.Release(inside);
-            ComObjects.Release(caret);
-        }
+        if (OfficeHost.IsWps) return false;
+        var bars = word.CommandBars;
+        try { return !bars.GetEnabledMso("EquationInsertNew"); }
+        catch (COMException) { return false; }
+        finally { ComObjects.Release(bars); }
     }
 
     // a paragraph with nothing but white space: a new formula there is a display one

@@ -10,7 +10,7 @@ import {
 import { types, places, paste } from "./level2.mjs";
 import { budgets } from "./budgets.mjs";
 
-const MODES = ["full", "inserts", "edge", "source", "file-undo", "mathtype", "convert", "numbering", "types", "places", "paste", "budgets"];
+const MODES = ["full", "inserts", "issues", "edge", "source", "file-undo", "mathtype", "convert", "numbering", "types", "places", "paste", "budgets"];
 if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
@@ -28,8 +28,8 @@ async function full() {
   log("equations", JSON.stringify(e));
   check(e.length === 1 && e[0].text === "a+b" && !e[0].display, "inline a+b inserted");
 
-  // the add-in left the caret after the inline equation (WPS: no equation positions out of process)
-  if (!WPS) log(await word("caret", { Where: "after-omath", Index: 1 }));
+  // the caret the insert left, after the inline equation in the text (a caret placed at its end is in it, as Word types
+  // into it there)
   check((await openEditor("行间公式")) === "", "new display formula opens empty");
   await page.type("c=d");
   await finish(INSERT);
@@ -127,7 +127,8 @@ async function inserts() {
   await insert("inline at a paragraph's end", "行内公式", "a+b", () => word("caret", { Where: "end" }),
     (s, b) => s.e.length === 1 && s.e[0][0] === "a+b" && !s.e[0][1] && s.p[0].replace(/\r$/, "") === "TexType test: a+b" && s.p.length === b.p.length);
 
-  await insert("display right after an inline equation", "行间公式", "c=d", null,
+  // (after Redo Word's caret is at the equation's end inside it: moved out into the text)
+  await insert("display right after an inline equation", "行间公式", "c=d", () => word("caret", { Where: "past-omath", Index: 1 }),
     (s, b) => s.e.length === 2 && s.e[1][0] === "c=d" && s.e[1][1] && s.p[1].replace(/\r$/, "") === "c=d" && s.p.length === b.p.length + 1);
   await insert("inline inside text", "行内公式", "y", () => word("caret-at", { Index: 3, Offset: 6 }),
     (s, b) => s.e.length === 3 && s.p[2].replace(/\r$/, "") === "Secondy paragraph." && s.p.length === b.p.length);
@@ -137,11 +138,19 @@ async function inserts() {
   await insert("inline in a table cell", "行内公式", "t", () => word("caret-cell"),
     (s, b) => s.e.length === 5 && s.p.some((p) => /^cellt(\r\u0007)?$/.test(p)) && s.p.length === b.p.length);
   // the caret inside an equation (between a and +: the math italic a counts as two characters): the panel edits it
+  // (the panel may already show an equation, the one the last redo left the caret at: the add-in's answer is awaited)
   log(await word("caret-at", { Index: 1, Offset: 16 }));
-  await press("公式");
-  await waitFor("the panel edits the equation", async () => { const p = await page.state(); return p.visible && p.mark === null; });
-  check((await page.value()) === "a+b", "the caret inside a+b: the panel shows it to edit");
+  check((await openEditor("公式")) === "a+b", "the caret inside a+b: the panel shows it to edit");
   await finish(CANCEL);
+  // a caret at either edge of a one-letter equation, where Word types into it: the panel edits it too (the math italic
+  // z counts as two characters)
+  if (!WPS) {
+    for (const offset of [0, 2]) {
+      log(await word("caret-at", { Index: 3, Offset: offset }));
+      check((await openEditor("公式")) === "z", `the caret at an edge of z (${offset}): the panel shows it to edit`);
+      await finish(CANCEL);
+    }
+  }
   // an empty paragraph: the panel's mark says display; set to inline, the equation stays inline there
   log(await word("caret-last"));
   await press("公式");
@@ -153,15 +162,55 @@ async function inserts() {
     (s, b) => s.e.length === 6 && s.e[5][0] === "w" && s.e[5][1] === WPS && s.p.length === b.p.length);
   if (!WPS) {
     // the caret an insert leaves is outside the equation: text typed there goes after it (Word also keeps a caret
-    // inside the math zone at the same place; WPS's equations are not readable out of process)
+    // inside the math zone at the same place; WPS's equations are not readable out of process), in the look of the
+    // text before it, not of the equation's bold last run
     log(await word("append", { Name: "Typed after: ", Where: "caret" }));
     await openEditor("行内公式");
-    await page.type("c");
+    await page.set("c\\boldsymbol{\\theta}");
     await finish(INSERT);
     check((await word("front")) === "WINWORD", "a written insert gives Word the focus back");
-    const typed = (await word("type-here", { Name: "x" })).normalize("NFKC");
-    check(!typed.split("|").some((text) => text.includes("x")), `text typed right after an inserted equation is not in it (${typed})`);
+    const [maths, look] = (await word("type-here", { Name: "x" })).normalize("NFKC").split("#");
+    check(!maths.split("|").some((text) => text.includes("x")), `text typed right after an inserted equation is not in it (${maths})`);
+    check(look === "bold=0 italic=0", `text typed right after a bold θ is not bold (${look})`);
   }
+}
+
+// The owner's reports of 12-09: a space typed in a formula, and the caret an edit leaves when text follows the equation.
+async function issues() {
+  // a space typed in a formula reaches Word as a space, nothing more
+  log(await word("caret", { Where: "end" }));
+  const ways = [
+    ["real keys m n with a space last", () => ps("real-type.ps1", ["-Keys", "m n "])],
+  ];
+  for (const [how, type] of ways) {
+    await openEditor("行内公式");
+    await sleep(500);
+    log(how, await type());
+    await sleep(500);
+    await page.picture(path.join(work, `panel-${how.replace(/ /g, "-")}.png`));
+    log(how, "panel latex", JSON.stringify(await page.value()));
+    await finish(INSERT);
+    const now = (await eqs()).map((x) => x.text);
+    log(how, "Word's equations", JSON.stringify(now));
+    log(await word("append", { Name: " ; ", Where: "caret" }));
+  }
+  const spaced = (await eqs()).map((x) => x.text);
+  check(!spaced.some((t) => /[\\∖]/.test(t)), `no backslash or ∖ in Word after typed spaces (${spaced.join("|")})`);
+
+  // an edit of an equation that text follows leaves the caret after it in the text, as an insert does
+  log(await word("caret-at", { Index: 2, Offset: 0 }));
+  await openEditor("行内公式");
+  await page.type("z");
+  await finish(INSERT);
+  log(await word("caret-at", { Index: 2, Offset: 0 }));
+  check((await openEditor("公式")) === "z", "the caret at z: the panel shows it to edit");
+  await page.end();
+  await page.type("+1");
+  await finish(INSERT);
+  const [edited, after] = (await word("type-here", { Name: "x" })).normalize("NFKC").split("#");
+  log("equations after typing x", edited);
+  check(edited.split("|").includes("z+1"), `z edited to z+1 (${edited})`);
+  check(!edited.split("|").some((text) => text.includes("x")), `text typed right after an edited equation is not in it (${edited}, ${after})`);
 }
 
 // Writing next to a hyperlink, a content control and tracked changes, and a fraction.
@@ -779,7 +828,7 @@ try {
   // every mode starts inserting Word equations: the app keeps the format chosen last, also by a run cut short
   if (WPS || !(await menu("插入为")).endsWith("Word 公式")) await insertFormat("Word 公式");
 
-  await { full, inserts, edge, source, "file-undo": fileUndo, mathtype, convert, numbering, types, places, paste, budgets }[MODE]();
+  await { full, inserts, issues, edge, source, "file-undo": fileUndo, mathtype, convert, numbering, types, places, paste, budgets }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);

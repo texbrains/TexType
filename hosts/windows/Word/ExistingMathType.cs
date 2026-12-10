@@ -53,7 +53,7 @@ internal sealed class ExistingMathType : IEquationEdit
             throw new ProtocolException($"the app answered a MathType edit with a {formula.GetType().Name}");
         EnsureStillThere();
         FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
-            new Placement(Shape.Keep, caret: CaretPlace.OnFormula));
+            new Placement(Shape.Keep, caret: CaretPlace.AfterFormula));
     }
 
     public void Dispose() => ComObjects.Release(range);
