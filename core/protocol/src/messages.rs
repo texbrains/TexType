@@ -380,7 +380,7 @@ pub enum ResponseBody {
     Cancelled,
     /// The answer to `showMainWindow` and to `panel`.
     Shown,
-    /// The user inserted from the panel (Ctrl+Enter, or the insert button): the LaTeX and the shape chosen in the
+    /// The user inserted from the panel (Enter, or the insert button): the LaTeX and the shape chosen in the
     /// panel (for a new formula; an edited equation keeps its own).
     PanelInsert {
         latex: String,

@@ -312,15 +312,18 @@ impl Editor {
     }
 
     /// After the first character typed into a superscript or subscript, the caret leaves the script (once per
-    /// script; the still empty other script of the pair is filled first).
+    /// script; the still empty other script of the pair is filled first), when the settings say so for that script.
     pub(crate) fn auto_exit_script(&mut self, atom: Option<AtomId>) -> bool {
         let Some(atom) = atom else { return false };
-        let m = &mut self.model;
         let Some(Branch::Named(branch @ (BranchName::Superscript | BranchName::Subscript))) =
-            m.tree.atom(atom).parent_branch
+            self.model.tree.atom(atom).parent_branch
         else {
             return false;
         };
+        if !self.script_exits(branch) {
+            return false;
+        }
+        let m = &mut self.model;
         let Some(parent) = m.tree.atom(atom).parent else {
             return false;
         };
@@ -356,6 +359,15 @@ impl Editor {
         }
         m.set_selection(target, target);
         true
+    }
+
+    /// Whether a superscript (or subscript) is left by itself once typed in (the settings).
+    pub(crate) fn script_exits(&self, branch: BranchName) -> bool {
+        if branch == BranchName::Subscript {
+            self.auto_exit_subscript
+        } else {
+            self.auto_exit_superscript
+        }
     }
 
     /// Insert LaTeX at the caret (MathModeEditor.insert).

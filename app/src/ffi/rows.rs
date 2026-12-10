@@ -23,6 +23,21 @@ pub struct TtRowsOptions {
     pub device_pixel_ratio: f64,
 }
 
+/// How typing behaves (the user's input settings).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TtInputSwitches {
+    /// a word confirmed with Space becomes its command (alpha -> \alpha)
+    pub escapes: bool,
+    /// units, function names and the like are set upright as typed
+    pub upright: bool,
+    /// a superscript, a subscript, an accent, a font command is left once typed in
+    pub exit_superscript: bool,
+    pub exit_subscript: bool,
+    pub exit_accent: bool,
+    pub exit_font_command: bool,
+}
+
 /// A key that is not a character.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -546,6 +561,25 @@ pub unsafe extern "C" fn tt_rows_undo(rows: *mut TtRows, redo: bool) -> bool {
 pub unsafe extern "C" fn tt_rows_latex(rows: *mut TtRows) -> *mut c_char {
     // SAFETY: live (above)
     c_string(&unsafe { live(rows) }.rows.latex()).into_raw()
+}
+
+/// Typing as `input` says, in every row.
+///
+/// # Safety
+/// `rows` is live.
+#[no_mangle]
+pub unsafe extern "C" fn tt_rows_set_input(rows: *mut TtRows, input: TtInputSwitches) {
+    // SAFETY: live (above)
+    let r = unsafe { live(rows) };
+    let s = &mut r.rows.settings;
+    s.judgment.escapes = input.escapes;
+    s.judgment.upright = input.upright;
+    s.auto_exit_superscript = input.exit_superscript;
+    s.auto_exit_subscript = input.exit_subscript;
+    s.auto_exit_accent = input.exit_accent;
+    s.auto_exit_wrapper = input.exit_font_command;
+    r.rows.apply_settings();
+    r.sync();
 }
 
 /// Whether the caret types a command (the LaTeX box is open).

@@ -73,6 +73,8 @@ pub struct RowSettings {
     pub options: EngineSvgOptions,
     pub judgment: crate::judge::JudgmentSettings,
     pub align_rows: bool,
+    pub auto_exit_superscript: bool,
+    pub auto_exit_subscript: bool,
     pub auto_exit_accent: bool,
     pub auto_exit_wrapper: bool,
     pub letter_shape: crate::styling::LetterShape,
@@ -159,6 +161,8 @@ impl Rows {
             options,
             judgment: Default::default(),
             align_rows: false,
+            auto_exit_superscript: true,
+            auto_exit_subscript: true,
             auto_exit_accent: true,
             auto_exit_wrapper: true,
             letter_shape: Default::default(),
@@ -430,6 +434,8 @@ fn configure(s: &RowSettings, e: &mut Editor) {
     e.options = s.options.clone();
     e.judgment = s.judgment;
     e.align_rows = s.align_rows;
+    e.auto_exit_superscript = s.auto_exit_superscript;
+    e.auto_exit_subscript = s.auto_exit_subscript;
     e.auto_exit_accent = s.auto_exit_accent;
     e.auto_exit_wrapper = s.auto_exit_wrapper;
     e.letter_shape = s.letter_shape;

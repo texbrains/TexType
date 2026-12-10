@@ -23,5 +23,6 @@ pub use file::{read, write, Error, SCHEMA_VERSION};
 pub use language::{Language, TextLanguage};
 pub use layout::{EdgeModules, WindowLayout};
 pub use user::{
-    EquationFormat, NumberFormat, OcrSettings, StyleDefaults, UserSettings, DEFAULT_PANEL_SHORTCUT,
+    EquationFormat, InputSettings, NumberFormat, OcrSettings, StyleDefaults, UserSettings,
+    DEFAULT_PANEL_SHORTCUT,
 };

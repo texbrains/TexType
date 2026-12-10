@@ -149,6 +149,16 @@ QString Texts::settings() { return tr("Settings"); }
 QString Texts::general() { return tr("General", "settings section"); }
 QString Texts::formulas() { return tr("Formulas", "settings section"); }
 QString Texts::addins() { return tr("Add-ins", "settings section"); }
+QString Texts::back() { return tr("Back"); }
+QString Texts::input() { return tr("Input", "settings section"); }
+QString Texts::convertAsTyped() { return tr("Convert as typed"); }
+QString Texts::escapes() { return tr("Commands", "alpha typed becomes \\alpha"); }
+QString Texts::upright() { return tr("Upright", "units and function names set upright"); }
+QString Texts::leaveOnceTyped() { return tr("Leave once typed"); }
+QString Texts::superscript() { return tr("Superscript"); }
+QString Texts::subscript() { return tr("Subscript"); }
+QString Texts::accent() { return tr("Accent"); }
+QString Texts::fontCommand() { return tr("Font command"); }
 QString Texts::settingsUnreadable() { return tr("The settings file cannot be read"); }
 QString Texts::settingNotSaved() { return tr("The setting was not saved"); }
 QString Texts::language() { return tr("Language"); }

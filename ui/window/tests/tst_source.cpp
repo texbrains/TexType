@@ -66,7 +66,7 @@ struct Shown {
             if (b->text() == Texts::reset() && b->isVisible()) return b;
         return nullptr;
     }
-    bool draftShown() const { return window.findChild<QStackedWidget *>()->currentIndex() == 1; }
+    bool draftShown() const { return window.findChild<QStackedWidget *>(QStringLiteral("centre"))->currentIndex() == 1; }
 };
 
 } // namespace

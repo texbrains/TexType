@@ -1,6 +1,7 @@
 // The formula rows being edited (docs/EDITOR.md step 5): each row's drawing over a hairline, the empty slots' markers,
 // the selection (across rows too) and the caret (AxMath's L-shaped caret), all from core/editing's rows through the
-// app's C interface, which also places the rows. Keys move and type (Enter splits a row, Backspace at a row's start
+// app's C interface, which also places the rows. Keys move and type (Enter splits a row, or inserts where the window
+// says so and then Shift+Enter does; Backspace at a row's start
 // joins it, Up/Down go to the next row, Ctrl+A selects every row, Ctrl+Z/Ctrl+Y undo across rows); an input method's
 // text is typed when it is committed, its preedit shown at the caret until then; a command being typed shows its
 // candidates at the caret. The mouse places the caret, double and triple clicks select the item and the slot, a drag
@@ -33,6 +34,17 @@ class CandidatesBox;
 enum class RowsAlignment { Left, Center, Right };
 // A style button on the selection.
 enum class SelectionStyle { Bold, Italic, Color, Background };
+// How typing behaves (the user's input settings; these are their defaults): a word confirmed with Space becomes its
+// command, units and function names go upright, and which structures the caret leaves by itself once typed in.
+struct InputSwitches {
+    bool escapes = true;
+    bool upright = true;
+    bool exitSuperscript = false;
+    bool exitSubscript = false;
+    bool exitAccent = true;
+    bool exitFontCommand = true;
+    bool operator==(const InputSwitches &) const = default;
+};
 
 class FormulaRows : public QWidget {
     Q_OBJECT
@@ -48,6 +60,11 @@ public:
     void setZoom(double zoom);
 
     void setAlignment(RowsAlignment alignment);
+    void setInput(const InputSwitches &input);
+    InputSwitches input() const { return input_; }
+    // Enter inserts (the panel): it asks for the insert, Shift+Enter starts a new line (Enter's own work elsewhere),
+    // and while a command is typed Enter still puts its candidate in.
+    void setEnterInserts(bool inserts) { enterInserts_ = inserts; }
 
     // A catalogue template inserted at the selection (a symbol panel button); a matrix of that size and border (the
     // right-click menu's picker). False when nothing changed.
@@ -97,6 +114,8 @@ signals:
     void menuRequested(QPoint at);
     // A press on the rows while they are shown only.
     void previewActivated();
+    // Enter, where it inserts.
+    void insertWanted();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -113,6 +132,7 @@ protected:
 
 private:
     void rebuild();
+    void applyInput();
     // The rows' frames again (after an edit or a resize); the widget as tall as the rows.
     void relayout();
     void caretMoved();
@@ -158,6 +178,8 @@ private:
     // on the rows' window, made when first needed
     CandidatesBox *candidates_ = nullptr;
     bool previewOnly_ = false;
+    InputSwitches input_;
+    bool enterInserts_ = false;
 };
 
 } // namespace formula

@@ -464,6 +464,49 @@
         <translation>插件</translation>
     </message>
     <message>
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>Input</source>
+        <comment>settings section</comment>
+        <translation>输入</translation>
+    </message>
+    <message>
+        <source>Convert as typed</source>
+        <translation>自动转换</translation>
+    </message>
+    <message>
+        <source>Commands</source>
+        <comment>alpha typed becomes \alpha</comment>
+        <translation>转义</translation>
+    </message>
+    <message>
+        <source>Upright</source>
+        <comment>units and function names set upright</comment>
+        <translation>正体</translation>
+    </message>
+    <message>
+        <source>Leave once typed</source>
+        <translation>输入后跳出</translation>
+    </message>
+    <message>
+        <source>Superscript</source>
+        <translation>上标</translation>
+    </message>
+    <message>
+        <source>Subscript</source>
+        <translation>下标</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>重音</translation>
+    </message>
+    <message>
+        <source>Font command</source>
+        <translation>字体命令</translation>
+    </message>
+    <message>
         <source>The settings file cannot be read</source>
         <translation>无法读取设置文件</translation>
     </message>

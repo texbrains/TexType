@@ -1,20 +1,23 @@
 // The main window's own parts: its recognition and settings modules, an image pasted without the recognition models
-// asking for the settings' recognition section, recognised rows going in at the caret; the settings window writing
-// each choice at once (read again first) and its add-ins section repairing one host. Runs without a screen and without
-// models (LOCALAPPDATA is a test folder).
+// asking for the settings' recognition section, recognised rows going in at the caret; the settings shown in the main
+// window's formula place (no window of their own), writing each choice at once (read again first), the input switches
+// and their defaults, and the add-ins section repairing one host. Runs without a screen and without models
+// (LOCALAPPDATA is a test folder).
 
 #include "../src/controls/button.h"
 #include "../src/editor/editor_window.h"
 #include "../src/formula/formula_rows.h"
+#include "../src/language.h"
 #include "../src/layout/module_layout.h"
 #include "../src/recognition/recognition_module.h"
 #include "../src/recognition/recognizer.h"
 #include "../src/settings/addins_page.h"
-#include "../src/settings/settings_window.h"
+#include "../src/settings/settings_view.h"
 #include "../src/texts.h"
 #include "../src/theme/roles.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QImage>
 #include <QLabel>
 #include <QSet>
@@ -48,6 +51,13 @@ controls::Button *buttonNamed(QWidget &within, const QString &text)
     return nullptr;
 }
 
+// With WINDOW_TEST_PICTURES set to a folder, the pictures the tests look at are saved there.
+void picture(QWidget &w, const char *name)
+{
+    const QString dir = qEnvironmentVariable("WINDOW_TEST_PICTURES");
+    if (!dir.isEmpty()) w.grab().save(QDir(dir).filePath(QStringLiteral("%1.png").arg(QLatin1StringView(name))));
+}
+
 // The choice `text` in the row named `row`.
 controls::Button *choice(QWidget &within, const QString &row, const QString &text)
 {
@@ -64,6 +74,12 @@ class Main : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        if (qEnvironmentVariable("WINDOW_TEST_LANGUAGE") == QStringLiteral("zh"))
+            language::install(*qApp, language::Shown::Chinese);
+    }
+
     void recognitionAndSettingsAreModulesOfTheMainWindow()
     {
         recognition::Recognizer recognizer;
@@ -157,7 +173,7 @@ private slots:
         FakeFile file;
         file.settings = {{QStringLiteral("insertFormat"), QStringLiteral("wordEquation")}};
         recognition::Recognizer recognizer;
-        settings::SettingsWindow window(file.store(), {}, &recognizer);
+        settings::SettingsView window(file.store(), {}, &recognizer);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         window.openAt(settings::Section::Formulas);
@@ -185,6 +201,66 @@ private slots:
         QCOMPARE(window.message(), Texts::languageAfterRestart());
     }
 
+    void theSettingsShowInTheMainWindowsFormulaPlace()
+    {
+        FakeFile file;
+        recognition::Recognizer recognizer;
+        EditorWindow window({}, EditorWindow::Purpose::Copy, &recognizer);
+        auto *view = new settings::SettingsView(file.store(), {}, &recognizer);
+        window.setSettingsView(view);
+        window.open(QString());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(!view->isVisible());
+        window.showSettings(true);
+        QVERIFY(window.settingsShown());
+        QVERIFY(view->isVisible());
+        QVERIFY(!window.rows()->isVisible());
+        // no window of their own: the main window is the only one shown
+        int shown = 0;
+        for (QWidget *top : QApplication::topLevelWidgets()) shown += top->isVisible() ? 1 : 0;
+        QCOMPARE(shown, 1);
+        view->openAt(settings::Section::Input);
+        picture(window, "settings-in-main-window");
+        // Back asks for the formula again
+        QSignalSpy back(view, &settings::SettingsView::backWanted);
+        buttonNamed(*view, Texts::back())->click();
+        QCOMPARE(back.count(), 1);
+        window.showSettings(false);
+        QVERIFY(!window.settingsShown());
+        QVERIFY(window.rows()->isVisible());
+    }
+
+    void theInputSwitchesAreWrittenAtOnceAndAnnounced()
+    {
+        // the defaults (decided 2026-12-08): scripts are not left by themselves, conversions on
+        const formula::InputSwitches defaults = settings::inputSwitches({});
+        QVERIFY(defaults == formula::InputSwitches{});
+        QVERIFY(defaults.escapes && defaults.upright && defaults.exitAccent && defaults.exitFontCommand);
+        QVERIFY(!defaults.exitSuperscript && !defaults.exitSubscript);
+        FakeFile file;
+        recognition::Recognizer recognizer;
+        settings::SettingsView window(file.store(), {}, &recognizer);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.openAt(settings::Section::Input);
+        QSignalSpy changed(&window, &settings::SettingsView::changed);
+        controls::Button *superscript = choice(window, Texts::leaveOnceTyped(), Texts::superscript());
+        QVERIFY(superscript && !superscript->isChecked());
+        superscript->click();
+        QCOMPARE(file.writes, 1);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings::inputSwitches(file.settings).exitSuperscript);
+        choice(window, Texts::convertAsTyped(), Texts::escapes())->click();
+        const formula::InputSwitches now = settings::inputSwitches(file.settings);
+        QVERIFY(!now.escapes && now.exitSuperscript && !now.exitSubscript && now.upright);
+        // the page opens again with what the file holds
+        window.reload();
+        window.openAt(settings::Section::Input);
+        QVERIFY(choice(window, Texts::leaveOnceTyped(), Texts::superscript())->isChecked());
+        QVERIFY(!choice(window, Texts::convertAsTyped(), Texts::escapes())->isChecked());
+    }
+
     void theAddinsSectionShowsTheStateAndRepairsOneHost()
     {
         FakeFile file;
@@ -207,7 +283,7 @@ private slots:
                                     broken.remove(host);
                                     return QString();
                                 }};
-        settings::SettingsWindow window(file.store(), addins, &recognizer);
+        settings::SettingsView window(file.store(), addins, &recognizer);
         window.show();
         window.openAt(settings::Section::Addins);
         auto stateOf = [&](const QString &host) {

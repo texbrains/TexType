@@ -219,3 +219,23 @@ fn recognition_settings_are_written_only_when_changed() {
     let back = read(&path).expect("reads");
     assert!(!back.ocr.keep_equation_numbers);
 }
+
+#[test]
+fn input_settings_default_to_scripts_kept_and_are_written_only_when_changed() {
+    let input = UserSettings::default().input;
+    assert!(input.escapes && input.upright && input.exit_accent && input.exit_font_command);
+    assert!(!input.exit_superscript && !input.exit_subscript);
+    let dir = folder("input");
+    let path = dir.join("settings.json");
+    write(&path, &UserSettings::default()).expect("writes");
+    assert!(!fs::read_to_string(&path).expect("reads").contains("input"));
+    let mut settings = UserSettings::default();
+    settings.input.exit_superscript = true;
+    settings.input.escapes = false;
+    write(&path, &settings).expect("writes");
+    assert!(fs::read_to_string(&path)
+        .expect("reads")
+        .contains("exitSuperscript"));
+    let back = read(&path).expect("reads");
+    assert!(back.input.exit_superscript && !back.input.escapes && !back.input.exit_subscript);
+}

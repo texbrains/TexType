@@ -39,7 +39,7 @@ table; 2026-12-05: Qt Widgets, free LGPL Qt pinned to 6.12.1); the editing rules
 | Symbol panel: 12 groups (常用 结构 微积分 矩阵 关系 运算 集合与逻辑 几何 希腊字母 箭头 物理 字体, regrouped 2026-12-07: font commands out of 矩阵, operators and geometry out of 关系), each tab drawn as two symbols of its group with its name as the tooltip, the tabs across the whole width in even rows (12, 6 or 4), symbols and templates at one size at every width; templates drawn by the engine, every card one cell (物理's long expressions two), packed with no gap; rows that scroll sideways on top/bottom | `toolbar/`, `resources/symbols/command-catalogue.json` | D |
 | LaTeX source: live apply, preview of an incomplete draft, "LaTeX 环境未闭合", ink-shade colouring, line numbers, bracket pair, completion; Ctrl+\ moves focus; opens where its button is | `source-editor/` (CodeMirror), `EditorWorkspace` | D |
 | Right-click menu: Insert matrix, borders then a 5 × 5 grid | `FormulaContextMenu`, `MatrixBuilder` | D |
-| Undo/redo module; Cancel and Insert (Ctrl+S; "更新公式" for an edited formula); a message box with the app's reason when an insert fails | `office/EditorWindow` | D (2026-12-07: the panel's inline/display switch, Insert (Ctrl+Enter; Update for an equation of the document) and close, the numbering toggle right of the LaTeX button for a display formula; Esc back to the document; the reason at the panel's foot) |
+| Undo/redo module; Cancel and Insert (Ctrl+S; "更新公式" for an edited formula); a message box with the app's reason when an insert fails | `office/EditorWindow` | D (2026-12-07: the panel's inline/display switch, Insert (Enter, Shift+Enter a new line since 2026-12-08; Update for an equation of the document) and close, the numbering toggle right of the LaTeX button for a display formula; Esc back to the document; the reason at the panel's foot) |
 | Clipboard: copy/cut as LaTeX (plain text, `application/x-latex`, the multi-row type), paste LaTeX (`$..$`, `\[..\]`, environments, Chinese normalised), copy as MathML | `clipboard/`, `useRowsPointer`, `FormulaField` | M |
 | Office round trip: formula in (LaTeX, display, size), inserted rows (several rows joined into `aligned`) or cancel; the window stays open while the app converts; closing with the title bar inserts a changed formula | `editor_window.rs`, `bridge.ts` | D (2026-12-07: the panel follows the caret and shows what it is at; an insert is written by the add-in, which answers how it went; DECISIONS 2026-12-07) |
 | Layout kept in the settings file (`layouts["editor"]`: edges, start/end, removed) | `app/src/layouts.rs`, `core/settings` | M, same JSON (the panel's under `layouts["panel"]`) |
@@ -55,7 +55,7 @@ table; 2026-12-05: Qt Widgets, free LGPL Qt pinned to 6.12.1); the editing rules
 | States: hover dot screen, on/pressed hatch, the chosen one between brackets; one Box (paper, ink frame, 2 px top rule, square, hard grey offset shadow) | D |
 | The source in shades of ink, ruled like the formula rows | D |
 
-Since step 8 the main window is the editor with Copy; after it came recognition and the settings window (§3).
+Since step 8 the main window is the editor with Copy; after it came recognition and the settings (§3), shown inside the main window since 2026-12-08.
 
 ## 2. Size of the work
 
@@ -133,14 +133,16 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   `.ts` file. `app/src/sessions/reasons.rs` takes the resolved language. The add-ins (`hosts/windows/Shared/Texts.cs`)
   read it from the settings the app sends them (`GetSettings`); their ribbon asks for its texts (getLabel,
   getScreentip, getTitle), so a change shows as soon as the add-in has the settings. The setting is changed in the
-  settings window's general section; it applies when the program starts again.
+  settings' general section; it applies when the program starts again.
 - **Main window.** The editor with Copy, without the size (an add-in's: the size the formula goes into the document
   at), and two modules more: recognition (`ui/window/src/recognition`, in the formula panel too since 2026-12-07: a screen
   region picked over every screen's picture, an image file, the clipboard's image or an image pasted into the
   formula; the rows recognised go in at the caret as a paste of rows; while it runs the button is off, with no message) and
   the settings button. Recognition runs in the app (`app/src/recognition.rs`, `core/mathcraft`) on its threads; the answer comes back queued. Without the
-  models it says so and opens the settings at recognition. The program has one recognizer, one recognition at a time; its answer goes to the window that asked. The settings window (`ui/window/src/settings`) writes
-  each choice to the settings file at once, reading the file again first; its add-ins page (Windows) shows the
+  models it says so and opens the settings at recognition. The program has one recognizer, one recognition at a time; its answer goes to the window that asked. The settings (`ui/window/src/settings`) show in the main window in the formula's place (Back brings the formula
+  again) and write each choice to the settings file at once, reading the file again first; the program hands the input
+  switches (the Input section's two rows: what is converted as typed, what the caret leaves by itself) to both windows
+  at once; its add-ins page (Windows) shows the
   registration of each host's add-in (Word, PowerPoint, WPS Writer, WPS Presentation) and repairs one host at a time
   with the code the installer runs (`app/src/install.rs`). The main window
   keeps its own layout (`main`), the add-ins' window its own (`editor`).
@@ -193,7 +195,7 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
   59-76 ms, numbered 135 ms, MathType object 53-91 ms (before: 78-230 ms; a connection opened per insert and the
   target released in a call of its own behind Word's redrawing). The rest is Word's: InsertXML 28-36 ms, the caret
   moved out of an inline equation about 25 ms, a numbered one's break check and number update 75 ms, the page setup
-  a MathType display equation reads 21 ms. Each add-in keeps one `panelWait` open on its own connection; Ctrl+Enter, Esc and the
+  a MathType display equation reads 21 ms. Each add-in keeps one `panelWait` open on its own connection; Insert, Esc and the
   close button answer the wait of the host the panel works for, and the add-in writes the insert and says how it
   went with its next wait. Esc, a written insert and the shortcut in the panel give the host window the foreground
   back (TexType hands it on; the add-in cannot take it while TexType is in front). The shortcut is registered with Windows only while a host window or the panel is in front
