@@ -29,7 +29,7 @@ fn state(r: &Rows) -> State {
         rows,
         r.active,
         m.caret_level(),
-        mode_name(m.mode).to_string(),
+        mode_name(m.mode()).to_string(),
     )
 }
 

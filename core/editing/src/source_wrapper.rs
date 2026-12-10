@@ -5,7 +5,6 @@
 
 use crate::delete::StructuralSlot;
 use crate::editor::{wrapper_command, wrapper_kind, Editor};
-use crate::model::Mode;
 use crate::structures::{left_sibling, right_sibling};
 use typeset::parse::parser::{parse_latex, ParseLatexOptions};
 use typeset::parse::{AtomId, AtomKind, AtomType, BranchName, Context, ParseMode};
@@ -174,7 +173,6 @@ impl Editor {
             self.slots.insert(group, s);
         }
         let m = &mut self.model;
-        m.mode = Mode::Latex;
         let o = m.offset_of(before_close).expect("an atom");
         m.set_selection(o, o);
         true
@@ -199,7 +197,6 @@ impl Editor {
         let branch = tree.atom(w.group).parent_branch;
         let left = left_sibling(tree, w.group);
         self.model.tree.remove_child(parent, w.group);
-        self.model.mode = Mode::Math;
         self.model.refresh_offsets();
         let o = left.and_then(|l| self.model.offset_of(l)).unwrap_or(0);
         self.model.set_selection(o, o);
@@ -300,7 +297,6 @@ impl Editor {
             }
         }
         let m = &mut self.model;
-        m.mode = Mode::Math;
         m.refresh_offsets();
         let o = m.offset_of(last).expect("an atom");
         m.set_selection(o, o);
@@ -507,7 +503,6 @@ impl Editor {
         if let Some(s) = slot {
             self.slots.insert(group, s);
         }
-        self.model.mode = Mode::Latex;
         let o = self.model.offset_of(before_close).expect("an atom");
         self.model.set_selection(o, o);
         true
@@ -540,6 +535,9 @@ impl Editor {
         else {
             return false;
         };
+        if !self.script_exits(branch) {
+            return false;
+        }
         if self.model.tree.atom(parent).parent.is_none() {
             return false;
         }

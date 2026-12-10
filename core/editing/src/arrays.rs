@@ -80,7 +80,7 @@ pub fn enter_action(model: &Model, shift: bool, plain: bool, raw_latex: bool) ->
     if shift && plain && !raw_latex {
         return EnterAction::RowBreak;
     }
-    if raw_latex || model.mode == crate::model::Mode::Latex {
+    if raw_latex || model.mode() == crate::model::Mode::Latex {
         return EnterAction::Complete;
     }
     if environment_at(model).as_deref() == Some("cases") {

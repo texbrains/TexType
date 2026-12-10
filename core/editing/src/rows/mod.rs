@@ -29,7 +29,7 @@ pub use clipboard::{Copied, Pasted, ROWS_TYPE};
 pub use keys::ALIGNMENT_MARKER;
 pub use layout::{Metrics, RowFrame};
 pub use source::SourceDraft;
-pub(crate) use structure::single_environment;
+pub(crate) use structure::{join_latex, single_environment};
 
 /// A row's own id: kept through edits, so the history and the window know a row again.
 pub type RowId = u64;
@@ -244,7 +244,7 @@ impl Rows {
         let rows: Vec<String> = self
             .rows
             .iter()
-            .map(|r| r.editor.model.latex().trim().to_string())
+            .map(|r| crate::source::scan::trim_latex(&r.editor.model.latex()).to_string())
             .filter(|l| !l.is_empty())
             .collect();
         let joined = rows.join("\n");
@@ -390,7 +390,6 @@ impl Rows {
             let m = &mut row.editor.model;
             let last = m.last_offset();
             m.set_selection(s.anchor.min(last), s.position.min(last));
-            m.mode = crate::text::caret_mode(m, m.position());
         }
         self.active = state.active.min(self.rows.len() - 1);
         self.across = state.across;
@@ -406,7 +405,7 @@ impl Rows {
         }
         self.in_active(true, |e| {
             e.greek_prefix = false;
-            if e.model.mode == crate::model::Mode::Latex {
+            if e.model.mode() == crate::model::Mode::Latex {
                 e.complete(crate::editor::Completion::Accept);
                 e.relayout();
             }

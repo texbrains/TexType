@@ -200,7 +200,6 @@ impl Rows {
                 );
             }
             e.model.set_selection(caret, caret);
-            e.model.mode = crate::text::caret_mode(&e.model, caret);
             e.relayout();
         });
     }

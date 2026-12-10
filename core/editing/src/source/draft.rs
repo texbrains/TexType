@@ -2,7 +2,9 @@
 //! the preview while it is not. Complete: its groups, environments and \left/\right pairs closed, no script and no
 //! command left without its arguments, and the engine draws it (an unknown command is the engine's error).
 
-use super::scan::{command_end, environment_token, escaped, group_end, skip_whitespace};
+use super::scan::{
+    command_end, environment_token, escaped, group_end, skip_whitespace, trim_latex_end,
+};
 use typeset::render::{layout_view, EngineSvgOptions};
 
 /// Why a draft is not complete (today's error codes).
@@ -87,7 +89,7 @@ fn open_lefts(s: &str) -> Option<usize> {
 
 /// A script sign at the end with nothing after it.
 fn trailing_script(s: &str) -> Option<usize> {
-    let t = s.trim_end();
+    let t = trim_latex_end(s);
     let last = t.len().checked_sub(1)?;
     let b = t.as_bytes()[last];
     ((b == b'_' || b == b'^') && !escaped(t, last)).then_some(last)
@@ -143,7 +145,7 @@ pub fn validate(latex: &str) -> Option<DraftError> {
     if latex.trim().is_empty() {
         return None;
     }
-    let t = latex.trim_end();
+    let t = trim_latex_end(latex);
     let begin = regex::Regex::new(r"\\begin\s*(\{\s*\})?$").expect("a pattern");
     if (t.ends_with('\\') && !escaped(t, t.len() - 1)) || begin.is_match(t) {
         return Some("incomplete-environment-command");
@@ -322,7 +324,7 @@ pub fn preview(latex: &str) -> Option<String> {
         s.insert_str(at + 1, "{\\placeholder{}}");
     }
     // \left or \right at the very end takes a null delimiter; open \left get their \right.
-    let t = s.trim_end();
+    let t = trim_latex_end(&s);
     if t.ends_with("\\left") || t.ends_with("\\right") {
         s.push('.');
     }

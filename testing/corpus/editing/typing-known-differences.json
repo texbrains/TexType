@@ -1,6 +1,10 @@
 {
   "what": "Recorded typing sessions (target/editing-record/typing.jsonl) where the Rust core does differently from today's editor page, with the reason, so the session is not compared (core/editing/tests/typing.rs). The test fails if a listed session no longer differs.",
   "sessions": {
+    "random 4": "the mode is read from the caret and the selection (2026-12-09): with a text character selected, the mode is text (typing replaces it with text); today's page kept the math mode of the caret the selection started from",
+    "random 55": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before, with no command being typed; here it is math",
+    "random 79": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before, with no command being typed; here it is math",
+    "random 137": "the mode is read from the caret and the selection (2026-12-09): today's page kept the command mode of a command accepted before, with no command being typed; here it is math",
     "random 0": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
     "random 6": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",
     "random 42": "\\dv, \\pdv, \\fdv read their parenthesised argument as physics.sty does; today's page reads the parentheses apart, so its offsets differ",

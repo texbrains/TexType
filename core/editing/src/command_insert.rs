@@ -225,7 +225,7 @@ impl Editor {
     /// back, unless it is nothing, a placeholder, an operator, a relation or an arrow.
     fn previous_expression(&mut self) -> Option<(usize, usize, String)> {
         let m = &self.model;
-        if m.mode != Mode::Math
+        if m.mode() != Mode::Math
             || !m.selection_is_collapsed()
             || m.position() == 0
             || self.latex_group().is_some()

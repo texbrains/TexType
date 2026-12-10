@@ -153,6 +153,8 @@ pub struct Editor {
     pub(crate) vertical_exit: Option<Direction>,
     /// the printable keys typed in a row, each with the state before it (inlineShortcutBuffer)
     pub(crate) shortcut_buffer: Vec<(crate::model::State, Vec<char>)>,
+    /// the formula as the run's last key left it: the run goes on only from there (`note_shortcut_run`)
+    pub(crate) shortcut_end: Option<crate::history::Snapshot>,
 }
 
 /// The kinds of the commands typed as persistent wrappers (variants, accents), by command.
@@ -259,6 +261,7 @@ impl Editor {
             applied: HashMap::new(),
             letter_shape: Default::default(),
             shortcut_buffer: Vec::new(),
+            shortcut_end: None,
             greek_prefix: false,
             personal: Default::default(),
             candidate_count: 6,
@@ -307,7 +310,6 @@ impl Editor {
         self.relayout();
         let last = self.model.last_offset();
         self.model.set_selection(last, last);
-        self.model.mode = Mode::Math;
         self.unjudged = Some(self.model.latex());
         Ok(())
     }
@@ -364,7 +366,7 @@ impl Editor {
     pub fn commit_text(&mut self, text: &str) {
         let before = self.snapshot();
         self.text(text);
-        if self.model.mode != Mode::Latex {
+        if self.model.mode() != Mode::Latex {
             self.selection_changed();
         }
         if self.model.selection_is_collapsed() {
@@ -427,10 +429,12 @@ impl Editor {
         let last = self.model.last_offset();
         self.model
             .set_selection(state.anchor.min(last), state.position.min(last));
-        self.model.mode = crate::text::caret_mode(&self.model, self.model.position());
     }
 
     pub(crate) fn apply_key(&mut self, key: Key, m: Modifiers) -> Option<HostAction> {
+        // the atom at the caret before the key: its row is judged after it if the key took the caret elsewhere
+        let left = self.model.at(self.model.position());
+        let generation = self.model.generation;
         // Enter and & are decided first (the editor's row keys): rows, columns and alignment points
         if let Some(outcome) = self.row_key(key, m) {
             if self.model.selection_is_collapsed() {
@@ -443,18 +447,18 @@ impl Editor {
         } else {
             match key {
                 Key::Char(_) => {}
-                Key::Backspace if self.model.mode == Mode::Math => {
+                Key::Backspace if self.model.mode() == Mode::Math => {
                     self.shortcut_buffer.pop();
                 }
                 Key::Backspace => {}
                 _ => self.shortcut_buffer.clear(),
             }
-            let mode_before = self.model.mode;
+            let mode_before = self.model.mode();
             self.handle_key(key, m);
             // what was typed moved the caret: the mode follows it (a space typed into a text run is text)
             if matches!(key, Key::Char(_))
                 && mode_before != Mode::Latex
-                && self.model.mode != Mode::Latex
+                && self.model.mode() != Mode::Latex
             {
                 self.selection_changed();
             }
@@ -468,10 +472,35 @@ impl Editor {
             }
         }
         // a caret move finishes the word it leaves (the field's selection-change hook)
-        if self.model.selection_is_collapsed() {
+        // (a letter only goes on with the word being typed, which is judged once finished)
+        let letter = matches!(key, Key::Char(c) if c.is_alphabetic());
+        if self.model.selection_is_collapsed() && !letter {
             self.judge_input(false);
         }
+        if let Some(atom) = left.filter(|_| self.model.generation == generation) {
+            self.judge_left_row(atom);
+        }
+        self.note_shortcut_run();
         None
+    }
+
+    /// The keys typed in math one after another make a run, whose end can be a symbol sequence (`->`, `\\`) that
+    /// `inline_shortcut` puts back to the state before its first key. The run ends when the formula leaves math (a
+    /// backslash starts a command), and it holds only while the formula is as its last key left it: a candidate picked,
+    /// a button, a paste or a click in between end it too. (Kept across a command, the `\` that started `\int` and the
+    /// next `\` made `\\`, and `\int` went back to the state before it as `\backslash`: the owner's video, 12-09.)
+    fn note_shortcut_run(&mut self) {
+        if self.model.mode() == Mode::Math && !self.shortcut_buffer.is_empty() {
+            self.shortcut_end = Some(self.snapshot());
+        } else {
+            self.shortcut_buffer.clear();
+            self.shortcut_end = None;
+        }
+    }
+
+    /// Whether the formula is still as the run's last key left it (`note_shortcut_run`).
+    pub(crate) fn shortcut_run_holds(&self) -> bool {
+        self.shortcut_end.as_ref() == Some(&self.snapshot())
     }
 
     /// Enter and & where they edit rows or columns (rowKeys.ts with keys.ts): Some when the key was used, with what
@@ -503,7 +532,7 @@ impl Editor {
                 self.relayout();
                 Some(outcome)
             }
-            Key::Char('&') if self.model.mode != Mode::Latex => {
+            Key::Char('&') if self.model.mode() != Mode::Latex => {
                 use crate::arrays::AmpersandAction;
                 let done = match crate::arrays::ampersand_action(
                     &self.model,
@@ -552,7 +581,7 @@ impl Editor {
                 Direction::Back
             }
         };
-        if self.model.mode == Mode::Latex {
+        if self.model.mode() == Mode::Latex {
             let plain = !m.shift && !m.ctrl && !m.alt;
             // Tab commits an open wrapper (when no candidates show), else it accepts as Space does
             let key = match key {
@@ -618,7 +647,7 @@ impl Editor {
             Key::Home | Key::End => {
                 move_to_slot_edge(&mut self.model, dir(key == Key::End), true);
             }
-            Key::Tab if self.model.mode == Mode::Latex => {
+            Key::Tab if self.model.mode() == Mode::Latex => {
                 // Tab while a command is typed accepts it, as Space does
                 self.complete(Completion::AcceptAll);
                 return;
@@ -632,7 +661,7 @@ impl Editor {
                 self.relayout();
             }
             Key::Char(c) => {
-                if self.model.mode == Mode::Latex {
+                if self.model.mode() == Mode::Latex {
                     // while candidates show, 1-9 pick one on the page of nine holding the current one (as an input
                     // method does); a digit with no candidate is used up
                     if let Some(d) = c
@@ -658,27 +687,28 @@ impl Editor {
                     }
                     return;
                 }
-                if self.model.mode == Mode::Math && self.inline_shortcut(c) {
-                    return;
-                }
-                // after Space, what is typed takes the field's own style, not its neighbour's
-                if self.model.mode == Mode::Math && c == ' ' {
-                    self.style_bias = crate::styling::StyleBias::None;
-                }
-                // a backslash starts a command
-                if self.model.mode != Mode::Latex && c == '\\' {
+                // a backslash starts a command, before any convenience sees it (the word before it was finished by
+                // the judgment, `judge_key`); it is never a key of a symbol sequence
+                if c == '\\' {
                     self.switch_to_latex("\\");
                     return;
                 }
+                if self.model.mode() == Mode::Math && self.inline_shortcut(c) {
+                    return;
+                }
+                // after Space, what is typed takes the field's own style, not its neighbour's
+                if self.model.mode() == Mode::Math && c == ' ' {
+                    self.style_bias = crate::styling::StyleBias::None;
+                }
                 // a fence key makes or closes a pair (smart fences)
-                if self.model.mode == Mode::Math && self.smart_fence(c) {
+                if self.model.mode() == Mode::Math && self.smart_fence(c) {
                     return;
                 }
                 self.text(&c.to_string());
                 return;
             }
             Key::Backspace | Key::Delete => {
-                let latex = self.model.mode == Mode::Latex;
+                let latex = self.model.mode() == Mode::Latex;
                 if latex {
                     self.remove_suggestions();
                 }
@@ -706,7 +736,6 @@ impl Editor {
         }
         let pos = self.model.position();
         let Some(group) = self.latex_group() else {
-            self.model.mode = crate::text::caret_mode(&self.model, pos);
             return;
         };
         let body = self.model.tree.branch_atoms(group, BranchName::Body);
@@ -722,8 +751,6 @@ impl Editor {
             if let Some(o) = self.model.offset_of(cursor) {
                 self.model.set_selection(o, o);
             }
-            // the group is gone: the mode of the caret's new place
-            self.model.mode = crate::text::caret_mode(&self.model, self.model.position());
             return;
         }
         // at the edge of the group: inside it

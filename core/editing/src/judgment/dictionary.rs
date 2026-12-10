@@ -459,7 +459,6 @@ pub const SYMBOL_SEQUENCES: &[(&str, &str)] = &[
     ("**", "\\star"),
     ("***", "\\ast"),
     ("//", "\\slash"),
-    ("\\\\", "\\backslash"),
     ("|><", "\\ltimes"),
     ("><|", "\\rtimes"),
     ("|><|", "\\bowtie"),

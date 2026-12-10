@@ -589,7 +589,7 @@ pub unsafe extern "C" fn tt_rows_set_input(rows: *mut TtRows, input: TtInputSwit
 #[no_mangle]
 pub unsafe extern "C" fn tt_rows_typing_command(rows: *mut TtRows) -> bool {
     // SAFETY: live (above)
-    unsafe { live(rows) }.rows.active_editor().model.mode == editing::model::Mode::Latex
+    unsafe { live(rows) }.rows.active_editor().model.mode() == editing::model::Mode::Latex
 }
 
 /// A mouse press at (x, y): one click places the caret (Shift: the selection grows to the point, across rows too), two

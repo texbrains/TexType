@@ -5,7 +5,9 @@
 
 use super::draft::{self, DraftError};
 use super::format::{DisplayWrapper, InlineText, InlineWrapper, Profile};
-use super::scan::{environment_token, escaped, split_rows, update_environments, wrap_environment};
+use super::scan::{
+    environment_token, escaped, split_rows, trim_latex, update_environments, wrap_environment,
+};
 use crate::rows::{DisplayStyle, RowMode, ALIGNMENT_MARKER};
 
 /// A row read from the source.
@@ -62,7 +64,7 @@ fn dollar_line(line: &str) -> Option<String> {
             out.push_str(&text_group(&line[cursor..open]));
         }
         let close = unescaped_dollar(line, open + 1)?;
-        out.push_str(line[open + 1..close].trim());
+        out.push_str(trim_latex(&line[open + 1..close]));
         cursor = close + 1;
     }
     Some(out)
@@ -81,7 +83,7 @@ fn paren_line(line: &str) -> Option<String> {
             out.push_str(&text_group(&line[cursor..open]));
         }
         let close = line[open + 2..].find("\\)").map(|n| open + 2 + n)?;
-        out.push_str(line[open + 2..close].trim());
+        out.push_str(trim_latex(&line[open + 2..close]));
         cursor = close + 2;
     }
     Some(out)
@@ -100,11 +102,11 @@ fn inline_line(line: &str, p: &Profile) -> Option<String> {
         InlineWrapper::Paren => t
             .strip_prefix("\\(")
             .and_then(|r| r.strip_suffix("\\)"))
-            .map(|m| m.trim().to_string()),
+            .map(|m| trim_latex(m).to_string()),
         InlineWrapper::Dollar => (t.len() >= 2 && !t.starts_with("$$") && !t.ends_with("$$"))
             .then(|| t.strip_prefix('$').and_then(|r| r.strip_suffix('$')))
             .flatten()
-            .map(|m| m.trim().to_string()),
+            .map(|m| trim_latex(m).to_string()),
     }
 }
 
@@ -207,7 +209,7 @@ fn source_rows(source: &str, p: &Profile) -> Option<Vec<ParsedRow>> {
         }
         let wrapped = |open: &str, close: &str| {
             (t.len() > open.len() + close.len() && t.starts_with(open) && t.ends_with(close))
-                .then(|| t[open.len()..t.len() - close.len()].trim().to_string())
+                .then(|| trim_latex(&t[open.len()..t.len() - close.len()]).to_string())
         };
         if let Some(body) = wrapped("$$", "$$") {
             rows.push(display(body, DisplayStyle::DoubleDollar));
@@ -221,7 +223,7 @@ fn source_rows(source: &str, p: &Profile) -> Option<Vec<ParsedRow>> {
             };
             let end = until(i + 1, &|l| l == close)?;
             rows.push(display(
-                lines[i + 1..end].join("\n").trim().to_string(),
+                trim_latex(&lines[i + 1..end].join("\n")).to_string(),
                 style,
             ));
             i = end;
@@ -237,7 +239,7 @@ fn source_rows(source: &str, p: &Profile) -> Option<Vec<ParsedRow>> {
             if body.contains(&open) || body.contains(&close) {
                 return None;
             }
-            let body = body.trim().to_string();
+            let body = trim_latex(body).to_string();
             rows.push(match name {
                 "equation" => display(body, DisplayStyle::Equation),
                 "equation*" => display(body, DisplayStyle::EquationStar),
@@ -279,12 +281,12 @@ fn previews(values: &[String]) -> Option<Vec<String>> {
 
 /// Unwrapped source: one whole environment, or a formula a line.
 fn raw_values(source: &str) -> Vec<String> {
-    let t = source.trim();
+    let t = trim_latex(source);
     if crate::rows::single_environment(t) {
         return vec![t.to_string()];
     }
     t.split('\n')
-        .map(str::trim)
+        .map(trim_latex)
         .filter(|l| !l.is_empty())
         .map(String::from)
         .collect()
@@ -365,5 +367,22 @@ mod tests {
         assert_eq!(open.error, Some("incomplete-format-wrapper"));
         let unclosed = parse("\\begin{equation}\n\\begin{matrix}", &p);
         assert_eq!(unclosed.error, Some("incomplete-format-wrapper"));
+    }
+
+    #[test]
+    fn a_space_last_in_a_formula_is_kept_whole() {
+        // `\ ` at the end is a complete formula, read back with its space, in every wrapper
+        let p = Profile::default();
+        for source in [
+            "$a\\ $",
+            "$$a\\ $$",
+            "\\[ a\\ \\]",
+            "$$\na\\ \n$$",
+            "\\begin{equation}\na\\ \n\\end{equation}",
+        ] {
+            let d = parse(source, &p);
+            assert_eq!(d.error, None, "{source}");
+            assert_eq!(latex(&d), ["a\\ "], "{source}");
+        }
     }
 }

@@ -16,7 +16,7 @@ impl Editor {
     /// A printable key in math joins the keys typed before it; a symbol sequence they end with (`+-`, `->`) is
     /// replaced by its command, from the state before its first key.
     pub(crate) fn inline_shortcut(&mut self, c: char) -> bool {
-        if self.model.selection_is_placeholder() {
+        if self.model.selection_is_placeholder() || !self.shortcut_run_holds() {
             self.shortcut_buffer.clear();
         }
         let mut keys = self
@@ -86,7 +86,7 @@ impl Editor {
 
     /// Text typed (onInput): in math each character as its own key.
     pub fn text(&mut self, text: &str) {
-        match self.model.mode {
+        match self.model.mode() {
             Mode::Math => {
                 for c in text.chars() {
                     self.insert_math_char(c);

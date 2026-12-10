@@ -124,9 +124,25 @@ impl Rows {
         }
     }
 
-    /// Text an input method committed: typed in the active row (over a selection across rows, replacing it).
+    /// Text an input method committed: typed in the active row (over a selection across rows, replacing it). Windows'
+    /// input methods hand some keys over as committed text (`\`, punctuation, letters in their English mode): a
+    /// character a key types is that key, so `\` starts a command whichever way it came; the rest is typed as it is.
     pub fn commit_text(&mut self, text: &str) {
-        self.edit(|e| e.commit_text(text));
+        let mut rest = String::new();
+        for c in text.chars() {
+            if c.is_ascii_graphic() || c == ' ' {
+                if !rest.is_empty() {
+                    let typed = std::mem::take(&mut rest);
+                    self.edit(|e| e.commit_text(&typed));
+                }
+                self.key(Key::Char(c), Modifiers::default());
+            } else {
+                rest.push(c);
+            }
+        }
+        if !rest.is_empty() {
+            self.edit(|e| e.commit_text(&rest));
+        }
     }
 
     /// An edit of the active row's formula from outside the keys (a toolbar button, a candidate picked, a style):

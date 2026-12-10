@@ -259,7 +259,7 @@ pub fn tab(
     direction: Direction,
     add_row: &mut dyn FnMut(&mut Model) -> bool,
 ) -> Outcome {
-    if model.mode == Mode::Latex {
+    if model.mode() == Mode::Latex {
         return Outcome::Plonk;
     }
     let from = origin_stop(model, direction);
@@ -289,10 +289,8 @@ pub fn tab(
         if edge != atom || !model.selection_is_collapsed() {
             let target = model.offset_of(edge).expect("a sibling has an offset");
             go_to(model, target, 0);
-            model.mode = Mode::Math;
             return Outcome::Moved;
         }
-        model.mode = Mode::Math;
     }
     let Some(slot) = slot_of(&model.tree, atom) else {
         return Outcome::Plonk;

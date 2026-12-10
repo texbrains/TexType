@@ -27,14 +27,13 @@ pub(crate) struct Started {
     pub hi: usize,
 }
 
-/// The content, selection and mode to come back to (getState): an inline shortcut's start, an undo step.
+/// The content and selection to come back to (getState): an inline shortcut's start, an undo step.
 #[derive(Clone)]
 pub struct State {
     tree: Tree,
     root: AtomId,
     anchor: usize,
     position: usize,
-    mode: Mode,
 }
 
 pub struct Model {
@@ -46,7 +45,6 @@ pub struct Model {
     position: usize,
     /// the selection's range, lowest offset first
     range: (usize, usize),
-    pub mode: Mode,
     pub fraction_order: FractionOrder,
     /// the way of standing at the caret's stop (CaretGeometry::levels), for the offset it was set at
     pub(crate) caret_level: Option<(usize, usize)>,
@@ -57,6 +55,15 @@ pub struct Model {
     pub view: Option<View>,
     /// the x (sp) of the explicit alignment markers on the formula's main row, in the last layout
     pub align_markers: Vec<f64>,
+    /// which tree this is: a new one whenever the tree is replaced (a new model, a state come back to), so an atom
+    /// kept from before is only looked up in the tree it came from
+    pub(crate) generation: u64,
+}
+
+/// A generation no other tree has had.
+fn next_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl GeometryModel for Model {
@@ -96,13 +103,13 @@ impl Model {
             anchor: 0,
             position: 0,
             range: (0, 0),
-            mode: Mode::Math,
             fraction_order,
             caret_level: None,
             started: None,
             geometry: None,
             view: None,
             align_markers: Vec::new(),
+            generation: next_generation(),
         }
     }
 
@@ -135,7 +142,6 @@ impl Model {
             root: self.root,
             anchor: self.anchor,
             position: self.position,
-            mode: self.mode,
         }
     }
 
@@ -143,9 +149,29 @@ impl Model {
     pub fn set_state(&mut self, state: &State) {
         self.tree = state.tree.clone();
         self.root = state.root;
-        self.mode = state.mode;
+        self.generation = next_generation();
         self.refresh_offsets();
         self.set_selection(state.anchor, state.position);
+    }
+
+    /// The input mode, read from where the caret is (never stored, so it cannot disagree with the caret): a command
+    /// while the caret is in one being typed, text between two characters of a text run, math elsewhere. Over a
+    /// selection, the mode of what is selected (typing replaces it): text or a command when all of it is, else math.
+    pub fn mode(&self) -> Mode {
+        if self.selection_is_collapsed() {
+            return crate::text::caret_mode(self, self.position);
+        }
+        let (lo, hi) = self.range;
+        let all = |mode: typeset::parse::ParseMode| {
+            (lo + 1..=hi).all(|o| self.at(o).is_some_and(|a| self.tree.atom(a).mode == mode))
+        };
+        if all(typeset::parse::ParseMode::Text) {
+            Mode::Text
+        } else if all(typeset::parse::ParseMode::Latex) {
+            Mode::Latex
+        } else {
+            Mode::Math
+        }
     }
 
     pub fn refresh_offsets(&mut self) {
