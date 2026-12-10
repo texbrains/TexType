@@ -590,8 +590,12 @@ impl Writer {
         self.char(glyph, false, Vec::new(), size, content);
     }
 
-    /// An expanding fence pair (\left ... \right, mfenced): a fence template with the inner row and its two
-    /// characters (an empty side is a missing fence).
+    /// An expanding fence pair (\left ... \right, mfenced; an empty side is a missing fence) as MathType's template
+    /// for the pair. MathType draws a template's own brackets whatever characters it carries, so both brackets choose
+    /// it: one kind on both sides (or one side), the interval template for two of ( ) [ ], the Dirac template for a
+    /// bra <x| or a ket |x> (as MathType writes them); any other two brackets nest, the closing one's template (right
+    /// side only) around the opening one's (left side only), both as high as the content. (The left bracket alone
+    /// chose the template before: |x> came out |x|, the owner's ket, 2026-12-09.)
     fn fence(
         &mut self,
         open: String,
@@ -600,35 +604,112 @@ impl Writer {
         size: u8,
         content: &mut Vec<Record>,
     ) {
-        let kind = fence_template;
-        let (left, right) = (kind(&open), kind(&close));
+        let (left, right) = (fence_template(&open), fence_template(&close));
         // an interval: two of ( ) [ ] that are not a pair, their codes 0-3 in the low and high nibble
         let interval = |c: &str| ["(", ")", "[", "]"].iter().position(|fence| *fence == c);
-        let (selector, variation) = match (interval(&open), interval(&close)) {
-            (Some(l), Some(r)) if left != right || l == r || l > r => {
-                (TEMPLATE_INTERVAL, (l | r << 4) as u16)
+        if let (Some(l), Some(r)) = (interval(&open), interval(&close)) {
+            if left != right || l == r || l > r {
+                let variation = (l | r << 4) as u16;
+                return self.fence_template(
+                    TEMPLATE_INTERVAL,
+                    variation,
+                    &open,
+                    &close,
+                    inner,
+                    size,
+                    content,
+                );
             }
-            _ => (
-                left.or(right).unwrap_or(TEMPLATE_PAREN),
-                u16::from(left.is_some()) | u16::from(right.is_some()) << 1,
-            ),
-        };
+        }
+        match (left, right) {
+            (Some(TEMPLATE_ANGLE), Some(TEMPLATE_BAR)) => {
+                self.dirac(true, &open, inner, size, content)
+            }
+            (Some(TEMPLATE_BAR), Some(TEMPLATE_ANGLE)) => {
+                self.dirac(false, &close, inner, size, content)
+            }
+            (Some(l), Some(r)) if l != r => {
+                self.template(r, 0x02, content, size, |writer, slots| {
+                    let mut line = Vec::new();
+                    writer.fence_template(l, 0x01, &open, "", inner, size, &mut line);
+                    writer.sized(size, slots);
+                    slots.push(Record::Line(Line {
+                        options: 0,
+                        nudge: None,
+                        spacing: None,
+                        ruler: None,
+                        content: line,
+                    }));
+                    writer.fence_char(&close, false, size, slots);
+                });
+            }
+            _ => {
+                let variation = u16::from(left.is_some()) | u16::from(right.is_some()) << 1;
+                let selector = left.or(right).unwrap_or(TEMPLATE_PAREN);
+                self.fence_template(selector, variation, &open, &close, inner, size, content);
+            }
+        }
+    }
+
+    /// A fence template: the inner row, then the bracket characters of its sides.
+    #[allow(clippy::too_many_arguments)]
+    fn fence_template(
+        &mut self,
+        selector: u8,
+        variation: u16,
+        open: &str,
+        close: &str,
+        inner: &[&Element],
+        size: u8,
+        content: &mut Vec<Record>,
+    ) {
         self.template(selector, variation, content, size, |writer, slots| {
             writer.line(inner, size, slots);
-            for (text, first) in [(&open, true), (&close, false)] {
-                if kind(text).is_some() {
-                    let c = text.chars().next().unwrap();
-                    let code = fence_code(c, first);
-                    let glyph = Glyph {
-                        typeface: 22,
-                        font: None,
-                        mt_code: code,
-                        encoded8: None,
-                    };
-                    writer.char(glyph, false, Vec::new(), size, slots);
-                }
+            writer.fence_char(open, true, size, slots);
+            writer.fence_char(close, false, size, slots);
+        });
+    }
+
+    /// A bra <x| (`bra`, `angle` the opening bracket) or a ket |x> (`angle` the closing one): MathType's Dirac
+    /// template as MathType itself writes it (genuine/fences): two slots, the unused one null, then the angle and the
+    /// bar (the bar always MathType's left bar code).
+    fn dirac(
+        &mut self,
+        bra: bool,
+        angle: &str,
+        inner: &[&Element],
+        size: u8,
+        content: &mut Vec<Record>,
+    ) {
+        let variation = if bra { 0x01 } else { 0x02 };
+        self.template(TEMPLATE_DIRAC, variation, content, size, |writer, slots| {
+            let (first, second): (&[&Element], &[&Element]) =
+                if bra { (inner, &[]) } else { (&[], inner) };
+            writer.line(first, size, slots);
+            writer.line(second, size, slots);
+            if bra {
+                writer.fence_char(angle, true, size, slots);
+                writer.fence_char("|", true, size, slots);
+            } else {
+                writer.fence_char("|", true, size, slots);
+                writer.fence_char(angle, false, size, slots);
             }
         });
+    }
+
+    /// A template's bracket character (none for an empty side).
+    fn fence_char(&mut self, text: &str, left: bool, size: u8, slots: &mut Vec<Record>) {
+        if fence_template(text).is_none() {
+            return;
+        }
+        let c = text.chars().next().expect("a bracket");
+        let glyph = Glyph {
+            typeface: 22,
+            font: None,
+            mt_code: fence_code(c, left),
+            encoded8: None,
+        };
+        self.char(glyph, false, Vec::new(), size, slots);
     }
 
     /// Scripts before their base (mmultiscripts with mprescripts): a script template marked as preceding (variation
