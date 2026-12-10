@@ -29,15 +29,18 @@ internal sealed class ExistingEquation : IEquationEdit
 
     public EditEquation Request { get; }
 
-    /// <summary>The equation <paramref name="selection"/> is in, or null when it is in none.</summary>
-    public static ExistingEquation? At(WordApplication word, Selection selection, NumberFormat numberFormat)
+    /// <summary>
+    /// The equation <paramref name="selection"/> is in, or null when it is in none; a caret at an equation's start or
+    /// end is in it where <paramref name="atEdge"/> says so (<see cref="EquationLocator.AtCaret"/>).
+    /// </summary>
+    public static ExistingEquation? At(WordApplication word, Selection selection, NumberFormat numberFormat, Func<bool> atEdge)
     {
         var selected = selection.Range;
         OMath? math = null;
         Range? range = null;
         try
         {
-            math = EquationLocator.Containing(selected);
+            math = selected.Start == selected.End ? EquationLocator.AtCaret(selected, atEdge) : EquationLocator.Containing(selected);
             if (math is null) return null;
             range = math.Range;
             var display = math.Type == WdOMathType.wdOMathDisplay;
@@ -80,7 +83,8 @@ internal sealed class ExistingEquation : IEquationEdit
             }
         };
         FormulaWriter.WriteOne(word, Texts.UndoEditEquation, range, WriteItem.Of(formula),
-            new Placement(display ? Shape.Display : Shape.Inline, caret: CaretPlace.OnFormula), after: updateNumber);
+            new Placement(display ? Shape.Display : Shape.Inline, caret: display ? CaretPlace.AfterDisplay : CaretPlace.AfterFormula),
+            after: updateNumber);
     }
 
     // A numbered equation's series and the document's number format (the user's when the document has none); none for

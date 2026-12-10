@@ -172,8 +172,9 @@ CMakeLists.txt   NEW, top level. Builds ui/window and links the Rust app library
 - **The panel for the add-ins** (2026-12-07, replacing the window opened per formula). What it does beyond the
   decision: the switch is preset from the caret (display in an empty paragraph, inline elsewhere; the
   numbered-equation button presets display and numbered), display chosen again keeps the number and inline has none;
-  on an equation of the document it shows that equation to edit, with neither control, and the user's own formula
-  comes back when the caret leaves it; a written new formula empties it; an inline Word equation stays inline also
+  on an equation of the document it shows that equation to edit, with neither control (a caret at a Word equation's
+  start or end is on it where Word types into the equation there, which Word tells by its own Insert Equation command
+  being off; WPS tells nothing, so there it is in the text), and the user's own formula comes back when the caret leaves it; a written new formula empties it; an inline Word equation stays inline also
   alone in its paragraph (WPS makes it display, its rule kept); Esc, a written insert and the shortcut in the panel
   give the document the focus back; a press on its empty places moves it, its edges resize it (it has no frame of the
   system's: they answer Windows' hit test, `src/controls/window_edges.cpp`). Hidden at start; an add-in's

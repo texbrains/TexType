@@ -62,7 +62,6 @@ internal enum CaretPlace
     Unchanged,
     AfterFormula,
     AfterDisplay,
-    OnFormula,
 }
 
 /// <summary>
@@ -106,6 +105,8 @@ internal static class FormulaWriter
         Action? before = null, Action<Range>? after = null)
     {
         var plan = Prepare(target, item, placement);
+        var leavesZone = placement.Caret == CaretPlace.AfterFormula && item is EquationItem && !OfficeHost.IsWps;
+        var typing = leavesZone ? TypingFormat.Read(target) : null;
         using var write = new DocumentWrite(word, undoName, target);
         before?.Invoke();
         var written = Write(target, item, placement, plan);
@@ -118,10 +119,13 @@ internal static class FormulaWriter
             {
                 case CaretPlace.AfterFormula:
                     selection.SetRange(written.End, written.End);
-                    if (item is EquationItem && !OfficeHost.IsWps) LeaveMathZone(selection);
+                    if (leavesZone)
+                    {
+                        LeaveMathZone(selection);
+                        typing!.GiveTo(selection);
+                    }
                     break;
                 case CaretPlace.AfterDisplay: EquationLayout.CaretAfterDisplay(selection, written); break;
-                case CaretPlace.OnFormula: written.Select(); break;
             }
         }
         finally
@@ -137,6 +141,49 @@ internal static class FormulaWriter
     // after SetRange and MoveRight it went after it). WPS has one caret there, outside (Q typed after SetRange went
     // after the equation; a move right went past the paragraph mark), so it is not moved.
     private static void LeaveMathZone(Selection selection) => selection.MoveRight(WdUnits.wdCharacter, 1);
+
+    /// <summary>
+    /// What text typed at a caret looks like: bold, italic, colour. Out of an equation, Word types in its last run's look
+    /// (a bold theta at the end made the text typed after it bold, a red one red; Word 16, measured 12-08), so a caret left
+    /// after a new equation gets back the look typing had there before, and one after an edited equation the look of what
+    /// follows it (the text, or the paragraph mark). Only setting the properties one by one does it: Font.Reset, and the
+    /// font of the text before or a copy of the caret's font given back, all left the bold.
+    /// </summary>
+    private sealed class TypingFormat
+    {
+        private int bold;
+        private int italic;
+        private WdColor color;
+
+        public static TypingFormat Read(Range target)
+        {
+            var caret = target.Start == target.End
+                ? RangeQueries.At(target, target.Start, target.Start)
+                : RangeQueries.At(target, target.End, target.End + 1);
+            var font = caret.Font;
+            try { return new TypingFormat { bold = font.Bold, italic = font.Italic, color = font.Color }; }
+            finally
+            {
+                ComObjects.Release(font);
+                ComObjects.Release(caret);
+            }
+        }
+
+        public void GiveTo(Selection selection)
+        {
+            var font = selection.Font;
+            try
+            {
+                if (font.Bold != bold) font.Bold = bold;
+                if (font.Italic != italic) font.Italic = italic;
+                if (font.Color != color) font.Color = color;
+            }
+            finally
+            {
+                ComObjects.Release(font);
+            }
+        }
+    }
 
     /// <summary>
     /// The core step: <paramref name="item"/> over <paramref name="target"/> (a range, or a collapsed caret), inside an

@@ -27,20 +27,29 @@ internal static class EquationLocator
     }
 
     /// <summary>
-    /// The equation the collapsed <paramref name="caret"/> is inside (not at its start or end), or null. Word counts a
-    /// caret right after an equation as touching it; typing there writes text, not math.
+    /// The equation the collapsed <paramref name="caret"/> is in, or null: the one it is inside, or one it is at the start
+    /// or end of where <paramref name="atEdge"/> says the caret is in it there (asked at most once). Word has two carets
+    /// at an equation's edge, one in the equation and one in the text, at the same position.
     /// </summary>
-    public static OMath? Around(Range caret)
+    public static OMath? AtCaret(Range caret, Func<bool> atEdge)
     {
-        var maths = caret.OMaths;
+        var position = caret.Start;
+        // the caret's paragraph: Word lists no equation for a caret at an equation's end, and for a range holding part
+        // of one it gives that part only (measured 2026-12-09); a paragraph holds its equations whole
+        var probe = RangeQueries.ParagraphOf(caret);
+        var maths = probe.OMaths;
+        bool? edge = null;
         try
         {
-            var position = caret.Start;
-            return maths.Count == 0 ? null : Best(maths, range => range.Start < position && position < range.End ? 0 : -1);
+            return maths.Count == 0 ? null : Best(maths, range =>
+                range.Start < position && position < range.End ? 0
+                : (range.Start == position || range.End == position) && (edge ??= atEdge()) ? 0
+                : -1);
         }
         finally
         {
             ComObjects.Release(maths);
+            ComObjects.Release(probe);
         }
     }
 
