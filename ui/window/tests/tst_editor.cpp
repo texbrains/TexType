@@ -161,6 +161,12 @@ private slots:
         QTest::mouseClick(box, Qt::LeftButton, {}, QPoint(30, 40));
         QCOMPARE(field->latex(), QStringLiteral("\\alpha"));
         QVERIFY(!box->isVisible());
+        // tall drawings (the fractions) drawn whole; the third one current
+        QTest::keyClicks(field, QStringLiteral("\\fr"));
+        QVERIFY(box->isVisible());
+        QTest::keyClick(field, Qt::Key_Right);
+        QTest::keyClick(field, Qt::Key_Right);
+        picture(window, "candidates-fractions");
     }
 
     void anInputMethodTypesWhatItCommits()
