@@ -1,6 +1,9 @@
-// The candidates of a command being typed (docs/DECISIONS.md, 2026-12-02): side by side in cells of one size, the number
-// in the corner, the drawing in a fixed area, the command under it on up to two lines; the current one between
-// brackets, its number and command in ink. More cells than fit scroll so the current one shows. A click picks one.
+// The candidates of a command being typed (docs/DECISIONS.md, 2026-12-09): side by side in a strip, each cell a label
+// ("1.\frac": the number, when the number keys pick it, faint; the command muted) on the window's grey over its
+// drawing on paper, as wide as the wider of the two, a hairline between cells. A drawing is drawn whole: smaller where
+// it is taller than its band, a single character larger. The current one's label is ink, hanging from the box's top
+// rule, with ink sides down to the box's foot; the cell under the pointer shows the dot screen over its drawing. More
+// cells than fit scroll so the current one shows. A click picks one.
 #pragma once
 
 #include "../controls/floating_box.h"
@@ -46,13 +49,22 @@ protected:
 private:
     // The cell under a point of the box (-1: none).
     int cellAt(const QPoint &point) const;
+    // The number a cell's label starts with ("1."; none: empty).
+    static QString numberText(const Cell &cell);
+    // A cell's drawing (null: the engine draws nothing).
+    static TtView *drawingOf(const QString &preview, Letter letter);
+    // The cells shown from first_ on: as many as fit.
     int visibleCount() const;
+    // The width of the cells shown, their gaps included.
+    int shownWidth() const;
 
     QList<Cell> cells_;
     struct ViewDeleter {
         void operator()(TtView *view) const;
     };
     std::vector<std::unique_ptr<TtView, ViewDeleter>> views_;
+    // each cell's width
+    std::vector<int> widths_;
     // the first cell shown
     int first_ = 0;
     int hovered_ = -1;

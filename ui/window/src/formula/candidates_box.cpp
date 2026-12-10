@@ -5,10 +5,12 @@
 #include "../theme/roles.h"
 #include "paint.h"
 
+#include <QFontMetrics>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QTextOption>
+#include <algorithm>
 #include <app_ffi.h>
+#include <cmath>
 
 namespace formula {
 
@@ -16,19 +18,29 @@ using namespace theme;
 
 namespace {
 
-// a cell (today's metrics): its width, the room above the drawing, the drawing's and the command's heights, the room
-// below and at the sides
-constexpr int CellWidth = 92;
-constexpr int CellTop = 12;
-constexpr int DrawingHeight = 50;
-constexpr int CommandHeight = 28;
-constexpr int CellBottom = 6;
-constexpr int CellSide = 6;
-constexpr int CellHeight = CellTop + DrawingHeight + CommandHeight + CellBottom;
-// the widest the box gets
-constexpr int MaxWidth = 780;
-// the drawing's size: 1.15 of the 16 px page font
-constexpr double DrawingPx = 18.4;
+// a cell: the label band's height and its words' room at the sides, the drawing band's height and the drawing's room
+// around it, the narrowest and widest a cell gets, the hairline between cells
+constexpr int LabelHeight = 22;
+constexpr int LabelSide = 8;
+constexpr int DrawingHeight = 58;
+constexpr int DrawingSide = 12;
+constexpr int DrawingRoom = 9;
+constexpr int MinCellWidth = 64;
+constexpr int MaxCellWidth = 240;
+constexpr int Gap = 1;
+constexpr int CellHeight = LabelHeight + DrawingHeight;
+// the widest the strip gets
+constexpr int MaxWidth = 840;
+// the drawing's size in px; a single character larger; never smaller than the least (a drawing taller than its band
+// is drawn smaller to fit it, not cut off)
+constexpr double DrawingPx = 20;
+constexpr double SinglePx = 30;
+constexpr double LeastPx = 10;
+
+QFont labelFont(bool current)
+{
+    return codeFont(current ? QFont::DemiBold : QFont::Normal, TextSizeMedium);
+}
 
 } // namespace
 
@@ -45,29 +57,64 @@ CandidatesBox::CandidatesBox(QWidget *parent) : controls::FloatingBox(parent)
 
 CandidatesBox::~CandidatesBox() = default;
 
+QString CandidatesBox::numberText(const Cell &cell)
+{
+    return cell.number > 0 ? QStringLiteral("%1.").arg(cell.number) : QString();
+}
+
+// A cell's drawing: at the drawing size, a single character at the larger size, and smaller where it would not fit
+// the band's height.
+TtView *CandidatesBox::drawingOf(const QString &preview, Letter letter)
+{
+    const QByteArray utf8 = preview.toUtf8();
+    const auto make = [&](double px) {
+        const TtViewOptions options{true, px, letter == Letter::Times ? TtLetter_Times : TtLetter_Cm};
+        char *message = nullptr;
+        TtView *view = tt_view_new(utf8.constData(), options, &message);
+        tt_string_free(message);
+        return view;
+    };
+    TtView *view = make(DrawingPx);
+    if (!view) return nullptr;
+    size_t count = 0;
+    tt_view_items(view, &count);
+    const TtExtent e = tt_view_extent(view);
+    const double height = e.ascent + e.descent;
+    const double room = DrawingHeight - 2 * DrawingRoom;
+    double px = DrawingPx;
+    if (count == 1) px = SinglePx;
+    if (height * px / DrawingPx > room) px = std::max(LeastPx, DrawingPx * room / height);
+    if (px == DrawingPx) return view;
+    tt_view_free(view);
+    return make(px);
+}
+
 void CandidatesBox::setCells(const QList<Cell> &cells, Letter letter)
 {
     cells_ = cells;
     views_.clear();
-    for (const Cell &cell : cells_) {
-        TtView *view = nullptr;
-        if (!cell.preview.isEmpty()) {
-            const QByteArray utf8 = cell.preview.toUtf8();
-            const TtViewOptions options{true, DrawingPx, letter == Letter::Times ? TtLetter_Times : TtLetter_Cm};
-            char *message = nullptr;
-            view = tt_view_new(utf8.constData(), options, &message);
-            tt_string_free(message);
-        }
-        views_.emplace_back(view);
-    }
-    // the current cell shows: the row scrolls by whole cells
+    widths_.clear();
+    // the bold label's width, so that the current one's fits too
+    const QFontMetrics labels(labelFont(true));
+    const QFontMetrics words(uiFont(QFont::Normal, TextSizeSmall));
     int current = 0;
-    for (int i = 0; i < cells_.size(); ++i)
-        if (cells_[i].current) current = i;
-    const int shown = visibleCount();
+    for (int i = 0; i < cells_.size(); ++i) {
+        const Cell &cell = cells_[i];
+        if (cell.current) current = i;
+        TtView *view = cell.preview.isEmpty() ? nullptr : drawingOf(cell.preview, letter);
+        views_.emplace_back(view);
+        int drawing = words.horizontalAdvance(Texts::noPreview());
+        if (view) {
+            const TtExtent e = tt_view_extent(view);
+            drawing = int(std::ceil(e.left + e.right));
+        }
+        const int label = labels.horizontalAdvance(numberText(cell) + cell.command);
+        widths_.push_back(std::clamp(std::max(label + 2 * LabelSide, drawing + 2 * DrawingSide), MinCellWidth, MaxCellWidth));
+    }
+    // the current cell shows: the strip scrolls by whole cells
+    first_ = std::clamp(first_, 0, std::max(0, int(cells_.size()) - 1));
     if (current < first_) first_ = current;
-    if (current >= first_ + shown) first_ = current - shown + 1;
-    first_ = qBound(0, first_, qMax(0, int(cells_.size()) - shown));
+    while (current >= first_ + visibleCount()) ++first_;
     hovered_ = -1;
     resize(sizeHint());
     update();
@@ -75,21 +122,39 @@ void CandidatesBox::setCells(const QList<Cell> &cells, Letter letter)
 
 int CandidatesBox::visibleCount() const
 {
-    return qMin(int(cells_.size()), MaxWidth / CellWidth);
+    int count = 0;
+    int width = 0;
+    for (int i = first_; i < int(widths_.size()); ++i) {
+        width += (count > 0 ? Gap : 0) + widths_[i];
+        if (count > 0 && width > MaxWidth) break;
+        ++count;
+    }
+    return count;
+}
+
+int CandidatesBox::shownWidth() const
+{
+    const int count = visibleCount();
+    int width = 0;
+    for (int i = first_; i < first_ + count; ++i) width += widths_[i];
+    return width + std::max(0, count - 1) * Gap;
 }
 
 QSize CandidatesBox::sizeHint() const
 {
-    return {visibleCount() * CellWidth + 2 * BoxFrame + BoxShadowOffset,
-            CellHeight + BoxRule + BoxFrame + BoxShadowOffset};
+    return {shownWidth() + 2 * BoxFrame + BoxShadowOffset, CellHeight + BoxRule + BoxFrame + BoxShadowOffset};
 }
 
 int CandidatesBox::cellAt(const QPoint &point) const
 {
     if (point.y() < BoxRule || point.y() >= BoxRule + CellHeight) return -1;
-    const int column = (point.x() - BoxFrame) / CellWidth;
-    if (point.x() < BoxFrame || column >= visibleCount()) return -1;
-    return first_ + column;
+    int x = BoxFrame;
+    const int count = visibleCount();
+    for (int i = first_; i < first_ + count; ++i) {
+        if (point.x() >= x && point.x() < x + widths_[i]) return i;
+        x += widths_[i] + Gap;
+    }
+    return -1;
 }
 
 void CandidatesBox::paintEvent(QPaintEvent *event)
@@ -98,52 +163,60 @@ void CandidatesBox::paintEvent(QPaintEvent *event)
     const Roles &r = roles();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const int shown = visibleCount();
-    for (int column = 0; column < shown; ++column) {
-        const int i = first_ + column;
+    const int count = visibleCount();
+    const int last = first_ + count - 1;
+    int x = BoxFrame;
+    for (int i = first_; i <= last; ++i) {
         const Cell &cell = cells_[i];
-        const QRectF box(BoxFrame + column * CellWidth, BoxRule, CellWidth, CellHeight);
-        if (i == hovered_) controls::paintShade(painter, box, controls::Shade::Dots);
-        // hairlines between the cells
-        if (column + 1 < shown) painter.fillRect(QRectF(box.right() - 1, box.top(), 1, box.height()), r.line);
-        // the current one between brackets
-        if (cell.current) controls::paintBrackets(painter, box.adjusted(3, 3, -3, -3));
-        const QColor ink = cell.current ? r.text : r.textMuted;
-        const QFont::Weight weight = cell.current ? QFont::DemiBold : QFont::Normal;
-        if (cell.number > 0) {
-            painter.setPen(ink);
-            painter.setFont(uiFont(weight, TextSizeTiny));
-            painter.drawText(QRectF(box.left() + 10, box.top() + 4, 20, 12), Qt::AlignLeft | Qt::AlignTop,
-                             QString::number(cell.number));
-        }
-        // the drawing, centred in its area and cut off rather than overflowing it
-        const QRectF drawing(box.left() + CellSide, box.top() + CellTop, CellWidth - 2 * CellSide, DrawingHeight);
+        const int width = widths_[i];
+        const QRectF labelBand(x, BoxRule, width, LabelHeight);
+        const QRectF drawingBand(x, BoxRule + LabelHeight, width, DrawingHeight);
+        // the hairline after the cell
+        if (i < last) painter.fillRect(QRectF(x + width, BoxRule, Gap, CellHeight), r.line);
+        x += width + Gap;
+        // the label: on the window's grey over a hairline, the number faint and the command muted; the current one's
+        // in ink, hanging from the box's top rule
+        painter.fillRect(labelBand, cell.current ? r.primary : r.window);
+        if (!cell.current)
+            painter.fillRect(QRectF(labelBand.left(), labelBand.bottom() - 1, labelBand.width(), 1), r.line);
+        painter.save();
+        painter.setClipRect(labelBand);
+        const QRectF words = labelBand.adjusted(LabelSide, 0, -LabelSide, 0);
+        const QString number = numberText(cell);
+        painter.setFont(labelFont(cell.current));
+        QColor numberColour = cell.current ? r.onPrimary : r.codeFaint;
+        if (cell.current) numberColour.setAlphaF(0.6f);
+        painter.setPen(numberColour);
+        painter.drawText(words, Qt::AlignLeft | Qt::AlignVCenter, number);
+        painter.setPen(cell.current ? r.onPrimary : r.textMuted);
+        painter.drawText(words.adjusted(painter.fontMetrics().horizontalAdvance(number), 0, 0, 0),
+                         Qt::AlignLeft | Qt::AlignVCenter, cell.command);
+        painter.restore();
+        // the drawing on paper, centred; the dot screen under the pointer
+        if (i == hovered_ && !cell.current) controls::paintShade(painter, drawingBand, controls::Shade::Dots);
+        const QRectF drawing = drawingBand.adjusted(DrawingSide, 0, -DrawingSide, 0);
         if (TtView *view = views_[i].get()) {
             const TtExtent e = tt_view_extent(view);
-            size_t count = 0;
-            const TtItem *items = tt_view_items(view, &count);
+            size_t itemCount = 0;
+            const TtItem *items = tt_view_items(view, &itemCount);
             painter.save();
-            painter.setClipRect(drawing);
-            const double width = e.left + e.right;
-            const double height = e.ascent + e.descent;
-            painter.translate(drawing.center().x() - width / 2 + e.left, drawing.center().y() - height / 2 + e.ascent);
-            paintItems(painter, items, count, r.text);
+            painter.setClipRect(drawingBand);
+            const double w = e.left + e.right;
+            const double h = e.ascent + e.descent;
+            painter.translate(drawing.center().x() - w / 2 + e.left, drawing.center().y() - h / 2 + e.ascent);
+            paintItems(painter, items, itemCount, r.text);
             painter.restore();
         } else {
             painter.setPen(r.textMuted);
-            painter.setFont(uiFont(QFont::Normal, TextSizeMedium));
+            painter.setFont(uiFont(QFont::Normal, TextSizeSmall));
             painter.drawText(drawing, Qt::AlignCenter, Texts::noPreview());
         }
-        // the command, on up to two lines, broken anywhere
-        painter.setPen(ink);
-        painter.setFont(codeFont(weight, TextSizeSmall));
-        QTextOption option(Qt::AlignHCenter | Qt::AlignTop);
-        option.setWrapMode(QTextOption::WrapAnywhere);
-        const QRectF command(box.left() + CellSide, drawing.bottom(), CellWidth - 2 * CellSide, CommandHeight);
-        painter.save();
-        painter.setClipRect(command);
-        painter.drawText(command, cell.command, option);
-        painter.restore();
+        // the current one: ink sides down to the box's foot (over the hairlines; the box's own frame at the strip's ends)
+        if (cell.current) {
+            const QRectF cellRect = labelBand.united(drawingBand);
+            if (i > first_) painter.fillRect(QRectF(cellRect.left() - Gap, cellRect.top(), BoxFrame, cellRect.height()), r.primary);
+            if (i < last) painter.fillRect(QRectF(cellRect.right(), cellRect.top(), BoxFrame, cellRect.height()), r.primary);
+        }
     }
 }
 
