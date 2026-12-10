@@ -29,8 +29,8 @@ legacy-import/        TEMPORARY, outside core: reads formulas of the two earlier
 ui/
   window                C++ on Qt Widgets (docs/EDITOR.md): the program TexType.exe (main(), tray, one copy per
                         user), its windows (the editor: the main window with Copy, recognition and the settings
-                        button, and the formula panel the add-ins share, opened under the caret of the host window; the
-                        settings window), the panel's shortcut, theme, shared controls, icons, translations, the
+                        button, its settings shown in the formula's place, and the formula panel the add-ins share,
+                        opened under the caret of the host window), the panel's shortcut, theme, shared controls, icons, translations, the
                         test door
 app/                  Rust. The program's service and the command line: its library (src/lib.rs) is what
                       ui/window links; src/main.rs is the command line over the same modules

@@ -106,8 +106,23 @@ void FormulaRows::rebuild()
     rows_.reset(tt_rows_new(utf8.constData(), options, &message));
     error_ = message ? QString::fromUtf8(message) : QString();
     tt_string_free(message);
-    if (rows_) tt_rows_set_zoom(rows_.get(), zoom_);
+    if (rows_) {
+        tt_rows_set_zoom(rows_.get(), zoom_);
+        applyInput();
+    }
     edited();
+}
+
+void FormulaRows::setInput(const InputSwitches &input)
+{
+    input_ = input;
+    if (rows_) applyInput();
+}
+
+void FormulaRows::applyInput()
+{
+    tt_rows_set_input(rows_.get(), TtInputSwitches{input_.escapes, input_.upright, input_.exitSuperscript, input_.exitSubscript,
+                                                   input_.exitAccent, input_.exitFontCommand});
 }
 
 QString FormulaRows::latex() const
@@ -422,6 +437,19 @@ void FormulaRows::keyPressEvent(QKeyEvent *event)
     if (event->matches(QKeySequence::Copy) || event->matches(QKeySequence::Cut)) return copy(event->matches(QKeySequence::Cut));
     if (event->matches(QKeySequence::Paste)) return paste();
     const TtModifiers m = modifiers(event->modifiers());
+    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (enterInserts_ && enter && !m.alt) {
+        // Shift+Enter: a new line, as Enter makes one where it does not insert
+        if (m.shift && !m.ctrl) {
+            tt_rows_key(rows_.get(), TtKey_Enter, TtModifiers{false, false, false});
+            edited();
+            return;
+        }
+        if (m.ctrl || !tt_rows_typing_command(rows_.get())) {
+            emit insertWanted();
+            return;
+        }
+    }
     TtKey key;
     switch (event->key()) {
     case Qt::Key_Left: key = TtKey_Left; break;

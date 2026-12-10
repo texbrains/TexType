@@ -50,7 +50,9 @@ const ModuleSpec SettingsSpec{QStringLiteral("settings"), false, true, Edge::Bot
 // the LaTeX source's size where it has a place of its own: its height on the top and bottom, its width on a side
 constexpr QSize SourceSize{320, 190};
 const QString SourceShortcut = QStringLiteral("Ctrl+\\");
-const QString InsertShortcut = QStringLiteral("Ctrl+Enter");
+// Enter inserts (Shift+Enter starts a new line; decided 2026-12-08); in the LaTeX source, where Enter starts a line,
+// Ctrl+Enter does
+const QString InsertShortcut = QStringLiteral("Enter");
 // how far in from its sides the panel's edges resize it (logical pixels)
 constexpr int ResizeEdge = 5;
 
@@ -129,6 +131,7 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     scroll->setFrameShape(QFrame::NoFrame);
     draft_ = new QLabel;
     centre_ = new QStackedWidget;
+    centre_->setObjectName(QStringLiteral("centre"));
     centre_->addWidget(scroll);
     centre_->addWidget(new DraftPanel(draft_));
     dock_ = new source::SourceDock(rows_);
@@ -290,7 +293,10 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
     // the panel has no frame of the system's: a hairline round it
     const int frame = purpose_ == Purpose::Panel ? 1 : 0;
     column->setContentsMargins(frame, frame, frame, frame);
-    column->addWidget(modules_);
+    // the main window shows its settings in the formula's place
+    face_ = new QStackedWidget;
+    face_->addWidget(modules_);
+    column->addWidget(face_);
     if (store.read) modules_->setStored(store.read());
     if (store.write) connect(modules_, &ModuleLayout::layoutChanged, this, store.write);
 
@@ -317,6 +323,8 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
         resize(960, 560);
         return;
     }
+    rows_->setEnterInserts(true);
+    connect(rows_, &formula::FormulaRows::insertWanted, this, &EditorWindow::insert);
     for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {
         auto *insertKey = new QShortcut(QKeySequence(Qt::CTRL | key), this);
         connect(insertKey, &QShortcut::activated, this, &EditorWindow::insert);
@@ -337,6 +345,29 @@ void EditorWindow::open(const QString &latex)
     typingChanged();
     modules_->remake();
     rows_->setFocus();
+}
+
+void EditorWindow::setInput(const formula::InputSwitches &input)
+{
+    rows_->setInput(input);
+}
+
+void EditorWindow::setSettingsView(QWidget *view)
+{
+    Q_ASSERT_X(purpose_ == Purpose::Copy, "EditorWindow", "only the main window shows the settings");
+    face_->addWidget(view);
+}
+
+void EditorWindow::showSettings(bool shown)
+{
+    if (face_->count() < 2) return;
+    face_->setCurrentIndex(shown ? 1 : 0);
+    if (!shown) rows_->setFocus();
+}
+
+bool EditorWindow::settingsShown() const
+{
+    return face_->currentIndex() == 1;
 }
 
 void EditorWindow::showNew(Mark mark)

@@ -114,7 +114,10 @@ private slots:
     {
         Shown s("");
         QVERIFY(QTest::qWaitForWindowActive(&s.field));
-        QTest::keyClicks(&s.field, QStringLiteral("x^2+1"));
+        // a superscript keeps what is typed until the caret leaves it (the input switches' default)
+        QTest::keyClicks(&s.field, QStringLiteral("x^2"));
+        QTest::keyClick(&s.field, Qt::Key_Right);
+        QTest::keyClicks(&s.field, QStringLiteral("+1"));
         QCOMPARE(s.field.latex(), QStringLiteral("x^2+1"));
         // a function name is set upright when the word is finished
         QTest::keyClicks(&s.field, QStringLiteral("sinx+"));

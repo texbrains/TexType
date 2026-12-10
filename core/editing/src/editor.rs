@@ -124,6 +124,9 @@ pub struct Editor {
     pub(crate) source_wrapper: Option<crate::source_wrapper::SourceWrapper>,
     /// the slot of the placeholder a command typed in the LaTeX box replaces
     pub(crate) pending_command_slot: Option<crate::delete::StructuralSlot>,
+    /// a superscript and a subscript are left once their first character is typed (the editor's settings)
+    pub auto_exit_superscript: bool,
+    pub auto_exit_subscript: bool,
     /// accents are left once their argument is typed (the editor's setting)
     pub auto_exit_accent: bool,
     /// variant wrappers are committed once their argument is typed (the editor's setting)
@@ -266,6 +269,8 @@ impl Editor {
             pressed: None,
             source_wrapper: None,
             pending_command_slot: None,
+            auto_exit_superscript: true,
+            auto_exit_subscript: true,
             auto_exit_accent: true,
             auto_exit_wrapper: true,
         };

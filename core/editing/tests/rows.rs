@@ -385,3 +385,29 @@ fn copy_all_takes_every_row_whatever_is_selected() {
     assert_eq!(c.latex.as_deref(), Some("a+1\nb"));
     assert!(c.rows.is_some());
 }
+
+#[test]
+fn a_script_is_left_by_itself_only_when_the_settings_say_so() {
+    // left by itself (the editor's own default, the editing corpus's behaviour): what follows goes after the script
+    let mut r = rows("");
+    type_text(&mut r, "x^2+y_1+");
+    assert_eq!(latex(&r), ["x^2+y_1+"]);
+    // kept (the user's default since 2026-12-08): what follows stays in the script until the caret leaves it
+    let mut r = rows("");
+    r.settings.auto_exit_superscript = false;
+    r.settings.auto_exit_subscript = false;
+    r.apply_settings();
+    type_text(&mut r, "x^2+");
+    assert_eq!(latex(&r), ["x^{2+}"]);
+    r.key(Key::Right, plain());
+    type_text(&mut r, "y_1");
+    r.key(Key::Right, plain());
+    type_text(&mut r, "=");
+    assert_eq!(latex(&r), ["x^{2+}y_1="]);
+    // each script on its own: the superscript left, the subscript kept
+    let mut r = rows("");
+    r.settings.auto_exit_subscript = false;
+    r.apply_settings();
+    type_text(&mut r, "x^2+y_12");
+    assert_eq!(latex(&r), ["x^2+y_{12}"]);
+}

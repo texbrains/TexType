@@ -10,12 +10,14 @@
 // In text it holds the user's own formula, inserted inline or display as the switch beside Insert says (set by the
 // add-in from the caret), a display one numbered when the toggle right of the LaTeX button is on (decided 2026-12-07);
 // on an equation it shows that equation to edit (Insert is named Update, neither control shows), and the user's own
-// formula comes back when the caret leaves it. Ctrl+Enter inserts (a written new formula empties the panel), Esc goes
-// back to the document, the close button closes the panel, a press on its empty places moves it; a refused insert
+// formula comes back when the caret leaves it. Enter inserts, Shift+Enter starts a new line (decided 2026-12-08; in the
+// LaTeX source Enter starts a line and Ctrl+Enter inserts), a written new formula empties the panel; Esc goes back to
+// the document, the close button closes the panel, a press on its empty places moves it; a refused insert
 // shows the add-in's reason at the panel's foot. The switch, Insert and undo / redo are pictures, their names and
 // shortcuts the tooltips (decided 2026-12-08).
-// The main window has Copy (Ctrl+S) instead: every row on the clipboard, and the settings button. Both have recognition
-// (recognition/recognition_module.h, also an image pasted into the formula; the panel's since 2026-12-07).
+// The main window has Copy (Ctrl+S) instead: every row on the clipboard, and the settings button, which shows the
+// settings in the formula's place (settings/settings_view.h; decided 2026-12-08: no window of their own). Both have
+// recognition (recognition/recognition_module.h, also an image pasted into the formula; the panel's since 2026-12-07).
 #pragma once
 
 #include "format_controls.h"
@@ -28,6 +30,7 @@
 
 namespace formula {
 class FormulaRows;
+struct InputSwitches;
 }
 namespace layout {
 class ModuleLayout;
@@ -94,6 +97,12 @@ public:
     bool sourceOpen() const { return sourceOpen_; }
     void setSourceOpen(bool open);
     layout::ModuleLayout *modules() const { return modules_; }
+    // How typing behaves (the user's input settings).
+    void setInput(const formula::InputSwitches &input);
+    // The main window: its settings view, shown in the formula's place or not.
+    void setSettingsView(QWidget *view);
+    void showSettings(bool shown);
+    bool settingsShown() const;
 
     // FormatTarget
     TypingState &typing() override { return typing_; }
@@ -133,6 +142,8 @@ private:
     recognition::RecognitionModule *recognition_ = nullptr;
     formula::FormulaRows *rows_;
     QStackedWidget *centre_;
+    // the window's face: the modules round the formula, or (the main window) its settings
+    QStackedWidget *face_;
     QLabel *draft_;
     source::SourceDock *dock_;
     bool sourceOpen_ = false;

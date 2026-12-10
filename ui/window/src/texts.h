@@ -87,6 +87,16 @@ public:
     static QString general();
     static QString formulas();
     static QString addins();
+    static QString back();
+    static QString input();
+    static QString convertAsTyped();
+    static QString escapes();
+    static QString upright();
+    static QString leaveOnceTyped();
+    static QString superscript();
+    static QString subscript();
+    static QString accent();
+    static QString fontCommand();
     static QString settingsUnreadable();
     static QString settingNotSaved();
     static QString language();

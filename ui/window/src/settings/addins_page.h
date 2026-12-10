@@ -3,7 +3,7 @@
 // the fonts and the login entry registered again; the other hosts' add-ins are left as they are).
 #pragma once
 
-#include "settings_window.h"
+#include "settings_view.h"
 
 #include <QHash>
 #include <QWidget>

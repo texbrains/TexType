@@ -4,7 +4,7 @@
 #include "../formula/formula_rows.h"
 #include "../recognition/recognizer.h"
 #include "hotkey.h"
-#include "../settings/settings_window.h"
+#include "../settings/settings_view.h"
 #include "../texts.h"
 #include "test_door.h"
 
@@ -196,7 +196,12 @@ Program::Program()
     main_ = new editor::EditorWindow(layoutStore("main"), editor::EditorWindow::Purpose::Copy, recognizer_);
     main_->setWindowTitle(QApplication::applicationDisplayName());
     main_->open(QString());
-    settings_ = new settings::SettingsWindow(settingsStore(), addinsAccess(), recognizer_);
+    // the settings in the main window, in the formula's place; each change reaches the panel at once
+    settings_ = new settings::SettingsView(settingsStore(), addinsAccess(), recognizer_);
+    main_->setSettingsView(settings_);
+    connect(settings_, &settings::SettingsView::backWanted, main_, [this] { main_->showSettings(false); });
+    connect(settings_, &settings::SettingsView::changed, this, &Program::applySettings);
+    applySettings();
     connect(main_, &editor::EditorWindow::settingsWanted, this, &Program::showSettings);
     connect(panel_, &editor::EditorWindow::settingsWanted, this, &Program::showSettings);
 
@@ -226,7 +231,6 @@ Program::~Program()
     shortcutTarget = nullptr;
     delete panel_;
     delete main_;
-    delete settings_;
 }
 
 Program::Started Program::start(bool testDoor, QString *error)
@@ -425,9 +429,21 @@ void Program::showMain()
 
 void Program::showSettings(bool recognition)
 {
-    if (!settings_->isVisible()) settings_->reload();
+    if (!main_->settingsShown() || !main_->isVisible()) settings_->reload();
     if (recognition) settings_->openAt(settings::Section::Recognition);
-    bringToFront(settings_);
+    main_->showSettings(true);
+    bringToFront(main_);
+}
+
+void Program::applySettings()
+{
+    QString error;
+    const QJsonObject s = settingsStore().read(&error);
+    // an unreadable file: typing stays as it is (the settings view says why)
+    if (!error.isEmpty()) return;
+    const formula::InputSwitches input = settings::inputSwitches(s);
+    main_->setInput(input);
+    panel_->setInput(input);
 }
 
 } // namespace program

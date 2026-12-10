@@ -232,7 +232,7 @@ private slots:
             QVERIFY2(b->toolTip().startsWith(name), qPrintable(name));
             QVERIFY2(b->text().isEmpty() || b->width() < 60, qPrintable(name));
         }
-        QCOMPARE(named(Texts::insert())->toolTip(), Texts::withShortcut(Texts::insert(), QStringLiteral("Ctrl+Enter")));
+        QCOMPARE(named(Texts::insert())->toolTip(), Texts::withShortcut(Texts::insert(), QStringLiteral("Enter")));
         // one size with the bar's other icon buttons: Insert stands out by its ink, not its size
         QCOMPARE(named(Texts::insert())->size(), named(Texts::inlineMark())->size());
         QCOMPARE(named(Texts::insert())->size(), named(Texts::undo())->size());
@@ -325,26 +325,66 @@ private slots:
         Shown s;
         QVERIFY(QTest::qWaitForWindowExposed(&s.window));
         QSignalSpy inserted(&s.window, &EditorWindow::inserted);
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 0);
         QCOMPARE(s.window.message(), Texts::enterAFormula());
         QTest::keyClicks(s.window.rows(), QStringLiteral("x+1"));
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 1);
         QCOMPARE(inserted.first().at(0).toString(), QStringLiteral("x+1"));
         QCOMPARE(inserted.first().at(1).value<EditorWindow::Mark>(), EditorWindow::Mark::Inline);
         // no second insert while the first is written
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 1);
         // refused: the reason shows, and Insert works again
         s.window.refuse(QStringLiteral("the document is read-only"));
         QCOMPARE(s.window.message(), QStringLiteral("the document is read-only"));
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 2);
         // written: a new formula empties the panel, and no message (not even an empty one) stays
         s.window.written();
         QCOMPARE(s.window.rows()->latex(), QString());
         QVERIFY(!s.window.findChild<controls::FloatingBox *>(QStringLiteral("message"), Qt::FindDirectChildrenOnly));
+    }
+
+    void enterInsertsAndShiftEnterStartsANewLine()
+    {
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        QSignalSpy inserted(&s.window, &EditorWindow::inserted);
+        QTest::keyClicks(s.window.rows(), QStringLiteral("a=b"));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(inserted.count(), 0);
+        QCOMPARE(s.window.rows()->rowCount(), 2);
+        QTest::keyClicks(s.window.rows(), QStringLiteral("c"));
+        // a command being typed: Enter puts its candidate in, and does not insert
+        QTest::keyClicks(s.window.rows(), QStringLiteral("+\\alph"));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
+        QCOMPARE(inserted.count(), 0);
+        QVERIFY(s.window.rows()->latex().contains(QStringLiteral("\\alpha")));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
+        QCOMPARE(inserted.count(), 1);
+        QVERIFY(inserted.first().at(0).toString().startsWith(QStringLiteral("\\begin{aligned}")));
+        // Ctrl+Enter inserts too (from the LaTeX source, where Enter starts a line)
+        s.window.refuse(QStringLiteral("again"));
+        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(inserted.count(), 2);
+    }
+
+    void aScriptKeepsWhatIsTypedUntilTheCaretLeavesIt()
+    {
+        // the input switches' defaults: a superscript and a subscript are not left by themselves
+        Shown s;
+        QVERIFY(QTest::qWaitForWindowExposed(&s.window));
+        QTest::keyClicks(s.window.rows(), QStringLiteral("x^2+1"));
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("x^{2+1}"));
+        // switched on (the settings), the caret leaves after one character
+        formula::InputSwitches input;
+        input.exitSuperscript = true;
+        s.window.setInput(input);
+        s.window.open(QString());
+        QTest::keyClicks(s.window.rows(), QStringLiteral("x^2+1"));
+        QCOMPARE(s.window.rows()->latex(), QStringLiteral("x^2+1"));
     }
 
     void aNewPanelTakesTypingAtOnce()
@@ -436,7 +476,7 @@ private slots:
         picture(s.window, "panel-update");
         // written: an edited equation stays
         QSignalSpy inserted(&s.window, &EditorWindow::inserted);
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 1);
         s.window.written();
         QCOMPARE(s.window.rows()->latex(), QStringLiteral("x^{2}"));
@@ -447,7 +487,7 @@ private slots:
         // an equation that cannot be read: its reason, nothing to update
         s.window.showUnreadable(QStringLiteral("not readable"));
         QCOMPARE(s.window.message(), QStringLiteral("not readable"));
-        QTest::keyClick(s.window.rows(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(s.window.rows(), Qt::Key_Return);
         QCOMPARE(inserted.count(), 1);
         s.window.showNew(EditorWindow::Mark::Inline);
         QCOMPARE(s.window.rows()->latex(), QStringLiteral("a+b"));

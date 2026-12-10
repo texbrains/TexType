@@ -32,6 +32,10 @@ pub struct UserSettings {
     /// settings message stay as they were.
     #[serde(skip_serializing_if = "OcrSettings::is_default")]
     pub ocr: OcrSettings,
+    /// How typing in a formula behaves. Not written while it is the default, so the file and the add-ins' settings
+    /// message stay as they were.
+    #[serde(skip_serializing_if = "InputSettings::is_default")]
+    pub input: InputSettings,
     /// The key that opens the formula panel while Word, WPS or PowerPoint is in front ("Alt+Shift+Z": modifiers, then
     /// the key, as Qt writes a key sequence).
     pub panel_shortcut: String,
@@ -59,6 +63,41 @@ impl Default for OcrSettings {
 impl OcrSettings {
     pub fn is_default(&self) -> bool {
         *self == OcrSettings::default()
+    }
+}
+
+/// Typing in a formula: the automatic conversions, and which structures the caret leaves by itself once typed in
+/// (decided 2026-12-08: a superscript and a subscript are not left by themselves, escapes are on, both switchable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct InputSettings {
+    /// a word confirmed with Space becomes its command (alpha -> \alpha)
+    pub escapes: bool,
+    /// units, function names, constants and differentials are set upright as typed
+    pub upright: bool,
+    pub exit_superscript: bool,
+    pub exit_subscript: bool,
+    pub exit_accent: bool,
+    /// a font command (\mathbf, \mathbb) ends after one character
+    pub exit_font_command: bool,
+}
+
+impl Default for InputSettings {
+    fn default() -> Self {
+        InputSettings {
+            escapes: true,
+            upright: true,
+            exit_superscript: false,
+            exit_subscript: false,
+            exit_accent: true,
+            exit_font_command: true,
+        }
+    }
+}
+
+impl InputSettings {
+    pub fn is_default(&self) -> bool {
+        *self == InputSettings::default()
     }
 }
 
@@ -109,6 +148,7 @@ impl Default for UserSettings {
             layouts: BTreeMap::new(),
             language: Language::System,
             ocr: OcrSettings::default(),
+            input: InputSettings::default(),
             panel_shortcut: DEFAULT_PANEL_SHORTCUT.into(),
         }
     }

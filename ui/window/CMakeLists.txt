@@ -39,7 +39,7 @@ qt_add_library(window STATIC
     src/settings/settings_rows.h src/settings/settings_rows.cpp
     src/settings/recognition_page.h src/settings/recognition_page.cpp
     src/settings/addins_page.h src/settings/addins_page.cpp
-    src/settings/settings_window.h src/settings/settings_window.cpp
+    src/settings/settings_view.h src/settings/settings_view.cpp
     src/program/program.h src/program/program.cpp
     src/program/hotkey.h src/program/hotkey.cpp
     src/program/test_door.h src/program/test_door.cpp

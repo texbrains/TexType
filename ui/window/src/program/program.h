@@ -1,7 +1,8 @@
 // The program (docs/EDITOR.md): the app started behind it (the add-ins' pipe and their requests on the app's own
 // threads), one copy per user (started again, it shows the running copy's main window and quits), an icon in the
 // tray (a click or "Open TexType" shows the main window, "Quit" ends the program), the main window (the editor with
-// Copy, recognition and the settings button), the settings window, and the formula panel the add-ins share: hidden
+// Copy, recognition and the settings button, the settings shown in its formula's place; a change there reaches the
+// panel at once), and the formula panel the add-ins share: hidden
 // until an add-in opens it, then owned by the host window it works for, placed under that window's caret when it
 // appears (while it shows, it stays there, also when it is opened again). Its shortcut (the settings' panelShortcut) is registered with
 // Windows only while a host window whose add-in waits for the panel, or the panel, is in front, so other programs keep
@@ -23,7 +24,7 @@ namespace recognition {
 class Recognizer;
 }
 namespace settings {
-class SettingsWindow;
+class SettingsView;
 }
 
 namespace program {
@@ -41,8 +42,10 @@ public:
     // not start.
     Started start(bool testDoor, QString *error);
     void showMain();
-    // The settings window, at its recognition section or where it was.
+    // The settings in the main window, at their recognition section or where they were.
     void showSettings(bool recognition);
+    // The settings file read again into what follows it at once: how typing behaves, in both windows.
+    void applySettings();
 
     editor::EditorWindow *panel() const { return panel_; }
     editor::EditorWindow *mainWindow() const { return main_; }
@@ -83,7 +86,8 @@ private:
     unsigned long long ownerHandle_ = 0;
     bool hotkey_ = false;
     editor::EditorWindow *main_;
-    settings::SettingsWindow *settings_;
+    // owned by the main window
+    settings::SettingsView *settings_;
     QSystemTrayIcon *tray_;
 };
 

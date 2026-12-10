@@ -68,6 +68,33 @@ QWidget *choiceRow(const QString &name, const QList<Choice> &choices, const QStr
     return row;
 }
 
+QWidget *switchRow(const QString &name, const QList<Switch> &switches)
+{
+    auto *row = new QWidget;
+    row->setAccessibleName(name);
+    auto *line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(4);
+    QLabel *title = label(name, QFont::Normal, TextSize, roles().text);
+    title->setFixedWidth(NameWidth);
+    line->addWidget(title);
+    for (const Switch &each : switches) {
+        // a word toggle, as the panel's numbering toggle is: hatched while on
+        auto *button = controls::Button::forSecondary(each.label, row);
+        button->setAccessibleName(each.label);
+        button->setCheckable(true);
+        button->setChecked(each.on);
+        button->setActive(each.on);
+        QObject::connect(button, &QAbstractButton::toggled, row, [button, changed = each.changed](bool on) {
+            button->setActive(on);
+            changed(on);
+        });
+        line->addWidget(button);
+    }
+    line->addStretch();
+    return row;
+}
+
 QWidget *keyRow(const QString &name, const QString &current, std::function<bool(const QString &)> chosen)
 {
     auto *row = new QWidget;
