@@ -797,6 +797,28 @@ fn fence(selector: u8, variation: u16, slots: &mut Slots) -> Node {
     };
     let left = side(has_left, default_left);
     let right = side(has_right, default_right);
+    // two different brackets MathType has no template for, as the writer nests them: the closing one's template
+    // around the opening one's alone is one pair
+    if let [only] = &inner[..] {
+        let attribute = |name: &str| {
+            only.attributes
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        if left.is_empty()
+            && !right.is_empty()
+            && only.tag == "mfenced"
+            && attribute("close") == Some("")
+        {
+            if let (Some(open), Some(row)) = (
+                attribute("open").filter(|o| !o.is_empty()),
+                only.children.first(),
+            ) {
+                return fenced(open, &right, row.children.clone());
+            }
+        }
+    }
     fenced(&left, &right, inner)
 }
 
