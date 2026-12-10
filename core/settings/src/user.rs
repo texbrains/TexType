@@ -36,14 +36,14 @@ pub struct UserSettings {
     /// message stay as they were.
     #[serde(skip_serializing_if = "InputSettings::is_default")]
     pub input: InputSettings,
-    /// The key that opens the formula panel while Word, WPS or PowerPoint is in front ("Alt+Shift+Z": modifiers, then
+    /// The key that opens the formula panel while Word, WPS or PowerPoint is in front ("Alt+J": modifiers, then
     /// the key, as Qt writes a key sequence).
     pub panel_shortcut: String,
 }
 
-/// The panel's key unless the user chose another (decided 2026-12-07: free in Word, WPS and system-wide on the
-/// owner's machine, MathType installed).
-pub const DEFAULT_PANEL_SHORTCUT: &str = "Alt+Shift+Z";
+/// The panel's key unless the user chose another (decided 2026-12-09: the left thumb and the right index finger where
+/// they rest while typing; Alt+Shift+Z before it switched the input language, Alt+Shift being Windows' own key for that).
+pub const DEFAULT_PANEL_SHORTCUT: &str = "Alt+J";
 
 /// Recognition: whether a recognised display formula keeps its equation number (as `\tag`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
