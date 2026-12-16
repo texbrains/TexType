@@ -93,6 +93,9 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
         }
     }
 
+    // the panel stays open after every write: the document goes on round the formula
+    public bool StaysOpen(Formula written) => true;
+
     /// <summary>
     /// The equation <paramref name="selection"/> is on, for the panel to edit; none when it is in text, or on a MathType
     /// object MathType itself opens (the user's setting, MathType installed). A caret that only touches an equation

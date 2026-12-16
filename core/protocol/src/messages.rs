@@ -7,7 +7,7 @@ pub use settings::{EquationFormat, NumberFormat};
 
 /// Version of the app <-> add-in protocol. A peer with another version is refused with a clear message instead of
 /// being half understood.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -136,9 +136,6 @@ pub enum PanelPlace {
     New { mark: PanelMark },
     /// An equation (described as for `writeFormula`): the panel shows it to edit.
     Equation { equation: EditEquation },
-    /// What the panel shows stays; it only follows the caret (a host that cannot read the caret's place on every move:
-    /// PowerPoint reads a slide's equations from a saved copy).
-    Unchanged,
 }
 
 /// The shape a new formula is inserted in.
@@ -154,8 +151,9 @@ pub enum PanelMark {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PanelAfter {
-    /// Written: the panel empties (a new formula) or keeps the updated equation.
-    Written,
+    /// Written: the panel empties (a new formula) or keeps the updated equation; with `close` it closes (a MathType
+    /// object on a slide: always a shape of its own, nothing to go on with).
+    Written { close: bool },
     /// Not written: the panel keeps the formula and shows why (worded for the user).
     Refused { message: String },
 }

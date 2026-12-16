@@ -9,19 +9,29 @@ using TextRange = Microsoft.Office.Interop.PowerPoint.TextRange;
 namespace TexType.PowerPoint;
 
 /// <summary>
-/// The formula panel in PowerPoint and WPS Presentation (<see cref="PanelSession"/>). When it is opened, the panel shows
-/// the formula selected or at the caret (a slide's equations are read from a saved copy, so only then); while it
-/// follows the caret it keeps what it shows. A new formula goes to the caret (inline, unless the mark says display) or,
-/// without a caret, onto the slide; a MathType object is always its own shape. A double-click
-/// (<see cref="DoubleClickHook"/>) on a MathType object is taken from PowerPoint, which would start MathType, unless
-/// the user lets MathType open its equations (and it is installed); one on a PowerPoint equation is left to PowerPoint,
-/// which puts the caret there, and the panel opens for the equation at the caret. The panel goes under the caret's
-/// line (none without a caret: the panel appears under the window's middle).
+/// The formula panel in PowerPoint and WPS Presentation (<see cref="PanelSession"/>; decided 2026-12-09). Opened, the
+/// panel shows the selected MathType object, the equation at the caret or of a selected text box, or a new formula at
+/// the caret (inline, unless the mark says display) or, without a caret, on the slide in view. While it is open it
+/// follows the text caret only: the equation the caret comes into (read from a saved copy only then, or when its text
+/// changed), or text; a caret at an equation's start or end is in the text there, so after an insert the panel is
+/// ready for the next formula. A shape selected, moved or resized leaves the panel as it is; another slide in view
+/// turns it to a new formula on that slide. An insert writes what the panel shows, never the selection of the moment.
+/// The panel stays open after a PowerPoint equation is written and closes after a MathType object (always a shape of
+/// its own, nothing to go on with).
+/// A double-click (<see cref="DoubleClickHook"/>) on a MathType object is taken from PowerPoint, which would start
+/// MathType, unless the user lets MathType open its equations (and it is installed); one on a PowerPoint equation is
+/// left to PowerPoint, which puts the caret there, and the panel opens for the equation at the caret. The panel goes
+/// under the caret's line (none without a caret: the panel appears under the window's middle).
 /// </summary>
 internal sealed class SlidePanel(Application application, OfficeDispatcher ui, HostFeedback feedback, Func<SettingsView> settings)
     : IPanelHost
 {
     private Shape? claimed;
+    // what the panel shows, where an insert from it goes
+    private Shown? shown;
+    // WPS Presentation, which has no math zones: the equations last located in a text (from a saved copy), kept while
+    // its live text stays the same
+    private (TextHost Host, string Live, (int Start, int Length)[] Zones)? located;
 
     /// <summary>Opens the panel (set once the session is made).</summary>
     public Action? Open { get; set; }
@@ -32,13 +42,14 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
         var window = application.ActiveWindow;
         try
         {
-            PanelPlace place = new UnchangedPlace();
-            if (focus)
+            var next = focus ? Opened(chosen) : Followed();
+            if (next is null) return null;
+            if (!ReferenceEquals(next, shown))
             {
-                using var equation = Existing();
-                place = equation is not null ? new EquationPlace(equation.Request) : NewPlace(window);
+                (shown as ShownEquation)?.Edit.Dispose();
+                shown = next;
             }
-            return new Panel((ulong)window.HWND, CaretLine(window), place, focus);
+            return new Panel((ulong)window.HWND, CaretLine(window), next.Place, focus);
         }
         finally
         {
@@ -46,8 +57,44 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
         }
     }
 
-    public IEquationEdit Target(PanelMark mark) =>
-        Existing() ?? (IEquationEdit)NewEquation.AtSelection(application, display: mark != PanelMark.Inline);
+    public IEquationEdit Target(PanelMark mark)
+    {
+        shown ??= Opened(chosen: false);
+        var display = mark != PanelMark.Inline;
+        switch (shown)
+        {
+            case ShownEquation equation:
+                // the session disposes the edit once written; what the panel shows next is read again
+                shown = null;
+                return equation.Edit;
+            case ShownCaret caret:
+                if (LiveText(caret.Caret.Host) != caret.Live) throw new InvalidOperationException(Texts.TextChanged);
+                return NewEquation.InText(application, caret.Caret, display);
+            case ShownSlide slide:
+                return NewEquation.OnSlide(application, slide.SlideId, display);
+            default:
+                throw new InvalidOperationException(Texts.NoSlide);
+        }
+    }
+
+    public bool StaysOpen(Formula written) => written is not MathTypeFormula;
+
+    /// <summary>
+    /// Where the text caret is (start, end), read every moment while the panel is open: typing is followed also where the
+    /// host tells no selection change for it. Null when the selection is not in a text.
+    /// </summary>
+    public (int Start, int End)? CaretPlace()
+    {
+        if (application.Windows.Count == 0) return null;
+        var window = application.ActiveWindow;
+        var text = SelectedText(window);
+        try { return text is null ? null : (text.Start, text.Start + text.Length); }
+        finally
+        {
+            ComObjects.Release(text);
+            ComObjects.Release(window);
+        }
+    }
 
     /// <summary>At a double-click's second press: whether it is TexType's (a MathType object TexType opens).</summary>
     public bool ClaimDoubleClick(int x, int y)
@@ -86,17 +133,114 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
         });
     }
 
-    // The selected MathType object, or the PowerPoint equation at the caret.
-    private IEquationEdit? Existing() =>
-        (IEquationEdit?)ExistingMathType.AtSelection(application) ?? ExistingEquation.AtSelection(application);
-
-    // A new formula at the caret goes inline, one without a caret onto the slide (as a display one).
-    private static PanelPlace NewPlace(DocumentWindow window)
+    // Opened by the user: the selected MathType object; the equation at the caret (at its start or end too when the
+    // user chose it: Edit, a double-click) or text there; the only equation of a selected text box; else a new formula
+    // on the slide in view.
+    private Shown Opened(bool chosen)
     {
-        var text = SelectedText(window);
-        ComObjects.Release(text);
-        return new NewPlace(text is null ? PanelMark.Display : PanelMark.Inline);
+        if (CaretText.Of(application) is { } caret) return AtCaret(caret, edges: chosen);
+        var active = Views.ActiveSlide(application) ?? throw new InvalidOperationException(Texts.NoSlide);
+        ComObjects.Release(active.Presentation);
+        int slideId;
+        try { slideId = active.Slide.SlideID; }
+        finally { ComObjects.Release(active.Slide); }
+        var edit = (IEquationEdit?)ExistingMathType.AtSelection(application) ?? ExistingEquation.AtSelection(application);
+        return edit is null ? new ShownSlide(slideId) : new ShownEquation(slideId, edit, Key: null);
     }
+
+    // Following: the text caret (the equation it is in, or text); a shape selected or none leaves the panel as it is,
+    // unless another slide is in view (a new formula there).
+    private Shown? Followed()
+    {
+        if (CaretText.Of(application) is { } caret) return AtCaret(caret, edges: false);
+        if (Views.ActiveSlide(application) is not { } active) return null;
+        ComObjects.Release(active.Presentation);
+        try
+        {
+            var slideId = active.Slide.SlideID;
+            return shown is null || shown.SlideId == slideId ? null : new ShownSlide(slideId);
+        }
+        finally
+        {
+            ComObjects.Release(active.Slide);
+        }
+    }
+
+    // The caret's place: the equation it is in (the one shown again while it and its text are the same, else read from a
+    // saved copy), or the text.
+    private Shown AtCaret(CaretText caret, bool edges)
+    {
+        var active = Views.ActiveSlide(application) ?? throw new InvalidOperationException(Texts.NoSlide);
+        ComObjects.Release(active.Slide);
+        var presentation = active.Presentation;
+        Shape? shape = null;
+        SlideXml.Snapshot? copy = null;
+        try
+        {
+            shape = caret.Host.Find(presentation) ?? throw new InvalidOperationException(Texts.EquationChanged);
+            var live = Live(shape);
+            var zones = ZonesOf(caret.Host, shape, live, presentation, ref copy);
+            if (ExistingEquation.Match(zones, caret.Start, caret.Length, edges) is not { } ordinal) return new ShownCaret(caret, live);
+            var (start, length) = zones[ordinal];
+            var key = $"{caret.Host}/{ordinal}/{start}/{length}/{Piece(live, start, length)}";
+            if (shown is ShownEquation { Key: { } known } same && known == key) return same;
+            copy ??= new SlideXml.Snapshot(presentation);
+            return new ShownEquation(caret.Host.SlideId, ExistingEquation.Read(application, caret.Host, shape, zones, ordinal,
+                copy.Text(caret.Host)), key);
+        }
+        finally
+        {
+            copy?.Dispose();
+            ComObjects.Release(shape);
+            ComObjects.Release(presentation);
+        }
+    }
+
+    // A text's equations: PowerPoint's math zones; in WPS located in a saved copy (made here when needed), kept while the
+    // live text is the same.
+    private (int Start, int Length)[] ZonesOf(TextHost host, Shape shape, string live, Presentation presentation,
+        ref SlideXml.Snapshot? copy)
+    {
+        if (!OfficeHost.IsWps) return ExistingEquation.Zones(shape);
+        if (located is { } known && known.Host == host && known.Live == live) return known.Zones;
+        (int Start, int Length)[] zones = [];
+        if (WpsMathText.MayContainMath(live))
+        {
+            copy ??= new SlideXml.Snapshot(presentation);
+            zones = ExistingEquation.Zones(shape, copy, host);
+        }
+        located = (host, live, zones);
+        return zones;
+    }
+
+    // The live text of a text host now (empty when it is gone).
+    private string LiveText(TextHost host)
+    {
+        var active = Views.ActiveSlide(application) ?? throw new InvalidOperationException(Texts.NoSlide);
+        ComObjects.Release(active.Slide);
+        Shape? shape = null;
+        try
+        {
+            shape = host.Find(active.Presentation);
+            return shape is null ? string.Empty : Live(shape);
+        }
+        finally
+        {
+            ComObjects.Release(shape);
+            ComObjects.Release(active.Presentation);
+        }
+    }
+
+    private static string Live(Shape shape)
+    {
+        var text = shape.TextFrame.TextRange;
+        try { return text.Text ?? string.Empty; }
+        finally { ComObjects.Release(text); }
+    }
+
+    // The characters start..start + length - 1 (1-based) of a live text; empty where they are not all there.
+    private static string Piece(string live, int start, int length) =>
+        start >= 1 && start - 1 + length <= live.Length ? live.Substring(start - 1, length) : string.Empty;
 
     // The caret's line on the screen; none without a caret (the panel appears under the window's middle).
     private static ScreenRect? CaretLine(DocumentWindow window)
@@ -127,6 +271,7 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
     {
         var selection = window.Selection;
         try { return selection.Type == PpSelectionType.ppSelectionText ? selection.TextRange : null; }
+        catch (COMException) { return null; }
         finally { ComObjects.Release(selection); }
     }
 
@@ -179,5 +324,30 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
         {
             return null;
         }
+    }
+
+    // What the panel shows: on which slide, and the place it tells the panel.
+    private abstract record Shown(int SlideId)
+    {
+        public abstract PanelPlace Place { get; }
+    }
+
+    // An equation to edit; a PowerPoint equation at the caret has a key (its text, place and characters), by which the
+    // panel goes on showing it while the caret moves inside it.
+    private sealed record ShownEquation(int SlideId, IEquationEdit Edit, string? Key) : Shown(SlideId)
+    {
+        public override PanelPlace Place => new EquationPlace(Edit.Request);
+    }
+
+    // A new formula at the caret's characters; the live text then, which must be the same when it is written.
+    private sealed record ShownCaret(CaretText Caret, string Live) : Shown(Caret.Host.SlideId)
+    {
+        public override PanelPlace Place => new NewPlace(PanelMark.Inline);
+    }
+
+    // A new formula onto the slide, without a caret.
+    private sealed record ShownSlide(int SlideId) : Shown(SlideId)
+    {
+        public override PanelPlace Place => new NewPlace(PanelMark.Display);
     }
 }

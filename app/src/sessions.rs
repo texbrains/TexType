@@ -37,7 +37,7 @@ use std::path::PathBuf;
 
 /// The answer to a `panel` from an add-in in host `process`: the panel shown for its window, with the equation the
 /// caret is on read into LaTeX (one that cannot be read shows why).
-pub fn show_panel(process: u32, request: Panel) -> ResponseBody {
+pub fn show_panel(process: u32, host: Host, request: Panel) -> ResponseBody {
     if !panel::has_windows() {
         return error(
             ErrorCode::EditorFailed,
@@ -46,7 +46,6 @@ pub fn show_panel(process: u32, request: Panel) -> ResponseBody {
     }
     let content = match request.place {
         PanelPlace::New { mark } => PanelContent::New { mark },
-        PanelPlace::Unchanged => PanelContent::Unchanged,
         PanelPlace::Equation { equation } => match equation_text(&equation) {
             Ok(latex) => PanelContent::Equation { latex },
             Err(message) => {
@@ -74,6 +73,7 @@ pub fn show_panel(process: u32, request: Panel) -> ResponseBody {
             caret: request.caret,
             content,
             focus: request.focus,
+            numbering: matches!(host, Host::Word | Host::WpsWriter),
         },
     );
     ResponseBody::Shown

@@ -27,8 +27,11 @@ public interface IPanelHost
     /// </summary>
     Panel? Describe(bool focus, bool numbered, bool chosen);
 
-    /// <summary>Where an insert from the panel goes: the equation the caret is on, or a new formula in <paramref name="mark"/>'s shape.</summary>
+    /// <summary>Where an insert from the panel goes: the equation the panel shows, or a new formula in <paramref name="mark"/>'s shape.</summary>
     IEquationEdit Target(PanelMark mark);
+
+    /// <summary>Whether the panel stays open once <paramref name="written"/> is written (else it closes).</summary>
+    bool StaysOpen(Formula written);
 }
 
 /// <summary>
@@ -38,8 +41,8 @@ public interface IPanelHost
 /// closes the panel; what it shows goes to the app in order on one connection kept open. Another connection stays open
 /// meanwhile, waiting for what the user does in the panel: an insert is written through the host's
 /// <see cref="IEquationEdit"/> (the app makes the formula) and its outcome goes back with the next wait (the reason
-/// shows in the panel when it is not written; the panel gives the document the focus back itself); the shortcut opens
-/// the panel.
+/// shows in the panel when it is not written; the panel gives the document the focus back itself, and closes when the
+/// host says so: <see cref="IPanelHost.StaysOpen"/>); the shortcut opens the panel.
 /// The add-in waits from the host's start (<see cref="Start"/>), so the shortcut works before the panel was ever
 /// opened. When the app goes away the session ends; the next <see cref="Start"/> (a host window activated) or
 /// <see cref="Open"/> begins it again.
@@ -347,7 +350,7 @@ public sealed class PanelSession : IDisposable
             // (up to 47 ms in Word 16, measured 2026-12-07), and the panel learns the insert is written only after it
             var target = edit;
             edit = null;
-            await ui.InvokeAsync(() =>
+            var stays = await ui.InvokeAsync(() =>
             {
                 try
                 {
@@ -358,8 +361,14 @@ public sealed class PanelSession : IDisposable
                 {
                     target.Dispose();
                 }
+                if (host.StaysOpen(formula)) return true;
+                // the panel closes: it follows the caret again once it is opened
+                open = false;
+                rest.Stop();
+                watch?.Stop();
+                return false;
             }).ConfigureAwait(false);
-            return new PanelWritten();
+            return new PanelWritten(Close: !stays);
         }
         // the formula is not written: the reason shows in the panel, which keeps it (the app's reason is worded; a
         // host's refusal, such as a locked range, is the host's message)

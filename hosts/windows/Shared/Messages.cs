@@ -47,9 +47,6 @@ public sealed record NewPlace(PanelMark Mark) : PanelPlace;
 /// <summary>An equation: the panel shows it to edit.</summary>
 public sealed record EquationPlace(EditEquation Equation) : PanelPlace;
 
-/// <summary>What the panel shows stays; it only follows the caret (PowerPoint reads a slide's equations from a saved copy).</summary>
-public sealed record UnchangedPlace : PanelPlace;
-
 /// <summary>The shape a new formula is inserted in.</summary>
 public enum PanelMark
 {
@@ -67,8 +64,11 @@ public sealed record PanelWait(PanelAfter? After) : RequestBody;
 /// <summary>How the add-in's last <see cref="PanelInsert"/> ended.</summary>
 public abstract record PanelAfter;
 
-/// <summary>Written: the panel empties (a new formula) or keeps the updated equation.</summary>
-public sealed record PanelWritten : PanelAfter;
+/// <summary>
+/// Written: the panel empties (a new formula) or keeps the updated equation; with <paramref name="Close"/> it closes
+/// (a MathType object on a slide).
+/// </summary>
+public sealed record PanelWritten(bool Close) : PanelAfter;
 
 /// <summary>Not written: the panel keeps the formula and shows why.</summary>
 public sealed record PanelRefused(string Message) : PanelAfter;

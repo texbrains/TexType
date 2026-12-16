@@ -47,8 +47,6 @@ pub enum TtPlace {
     Equation,
     /// An equation that cannot be read: `text` says why.
     Unreadable,
-    /// What the panel shows stays; it only moves to the caret.
-    Unchanged,
 }
 
 /// The panel for a host window: the window that owns it, the caret's line on the screen (physical pixels), what the
@@ -67,6 +65,8 @@ pub struct TtPanelView {
     pub text: *const c_char,
     pub mark: TtMark,
     pub focus: bool,
+    /// The host numbers display formulas (Word, WPS Writer): the panel offers the numbered toggle.
+    pub numbering: bool,
 }
 
 /// What the program does for the app. The functions are called on the app's threads (the program moves the work to
@@ -77,8 +77,8 @@ pub struct TtWindowCalls {
     pub context: *mut c_void,
     /// Shows the panel for a host window (`view` and its text live for the call only).
     pub show: extern "C" fn(context: *mut c_void, view: *const TtPanelView),
-    /// The last insert was written: a new formula empties, an edited one stays.
-    pub written: extern "C" fn(context: *mut c_void),
+    /// The last insert was written: a new formula empties, an edited one stays; with `close` the panel closes.
+    pub written: extern "C" fn(context: *mut c_void, close: bool),
     /// The last insert was not written (UTF-8, worded for the user): the panel keeps it and says why.
     pub refuse: extern "C" fn(context: *mut c_void, message: *const c_char),
     /// Hides the panel: the add-in it worked for went away.
@@ -112,7 +112,6 @@ impl Windows for Calls {
             PanelContent::Unreadable { message } => {
                 (TtPlace::Unreadable, Some(c_string(message)), TtMark::Inline)
             }
-            PanelContent::Unchanged => (TtPlace::Unchanged, None, TtMark::Inline),
         };
         let caret = view.caret.unwrap_or(ScreenRect {
             left: 0,
@@ -131,11 +130,12 @@ impl Windows for Calls {
             text: text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
             mark,
             focus: view.focus,
+            numbering: view.numbering,
         };
         (self.0.show)(self.0.context, &c);
     }
-    fn written(&self) {
-        (self.0.written)(self.0.context);
+    fn written(&self, close: bool) {
+        (self.0.written)(self.0.context, close);
     }
     fn refuse(&self, message: &str) {
         (self.0.refuse)(self.0.context, c_string(message).as_ptr());

@@ -75,7 +75,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         settings.Changed += () => ribbon?.Invalidate();
         var cache = settings;
         panelHost = new SlidePanel(app, dispatcher, feedback, () => cache.Current);
-        var session = new PanelSession(hello, dispatcher, panelHost, feedback.Report);
+        var session = new PanelSession(hello, dispatcher, panelHost, feedback.Report, panelHost.CaretPlace);
         panel = session;
         panelHost.Open = () => session.Open(onEquation: true);
         app.WindowSelectionChange += OnSelectionChange;

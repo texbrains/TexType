@@ -86,9 +86,6 @@ internal static class MessageJson
                         json.Name("kind").String("equation").Name("equation");
                         Equation(json, place.Equation);
                         break;
-                    case UnchangedPlace:
-                        json.Name("kind").String("unchanged");
-                        break;
                     default:
                         throw new ArgumentException($"no JSON form for {panel.Place.GetType().Name}");
                 }
@@ -99,7 +96,7 @@ internal static class MessageJson
                 switch (wait.After)
                 {
                     case null: json.Null(); break;
-                    case PanelWritten: json.StartObject().Name("kind").String("written").EndObject(); break;
+                    case PanelWritten written: json.StartObject().Name("kind").String("written").Name("close").Bool(written.Close).EndObject(); break;
                     case PanelRefused refused: json.StartObject().Name("kind").String("refused").Name("message").String(refused.Message).EndObject(); break;
                     default: throw new ArgumentException($"no JSON form for {wait.After.GetType().Name}");
                 }
@@ -361,13 +358,12 @@ internal static class MessageJson
     {
         "new" => new NewPlace(Enum(place, "mark", PanelMarks)),
         "equation" => new EquationPlace(ReadEquation(Object(place, "equation"))),
-        "unchanged" => new UnchangedPlace(),
         var other => throw new FormatException($"an unknown panel place '{other}'"),
     };
 
     private static PanelAfter ReadAfter(JsonObject after) => String(after, "kind") switch
     {
-        "written" => new PanelWritten(),
+        "written" => new PanelWritten(Bool(after, "close")),
         "refused" => new PanelRefused(String(after, "message")),
         var other => throw new FormatException($"an unknown panel outcome '{other}'"),
     };

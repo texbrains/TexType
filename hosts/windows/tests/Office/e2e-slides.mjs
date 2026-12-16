@@ -287,6 +287,63 @@ async function places() {
   same(JSON.parse(await slides("totals")), before, "the LaTeX in the group is left");
 }
 
+// The panel on slides (decided 2026-12-09): it stays open after a PowerPoint equation, follows the text caret into an
+// equation and on into another, leaves a shape selection alone, writes what it shows, and closes after a MathType object.
+async function panel() {
+  const follows = (what, test) => waitFor(what, async () => {
+    const s = await page.state();
+    return s.visible && !s.writing && test(s) ? s : null;
+  });
+  log(await slides("caret", { Index: 1, Offset: 7 }));
+  await openEditor("行内公式");
+  await page.type("a+b");
+  await finish(INSERT);
+  same(await paragraphs(1), ["Before [a+b]after.|"], "the inline equation written");
+  const after = await page.state();
+  check(after.visible && after.mark !== null && after.latex === "", `the panel stays open, empty: ${JSON.stringify(after)}`);
+  // the caret into the other box's text: a new formula goes there
+  log(await slides("caret", { Index: 2, Offset: 4 }));
+  await follows("a new formula at the caret", (s) => s.mark === "inline");
+  await page.type("c");
+  await finish(INSERT);
+  check((await paragraphs(2))[0].includes("[c]"), "the second equation written where the caret went");
+  // the caret into the first equation, then onto the second: the panel shows each; the insert writes the one shown
+  log(await slides("caret", { Index: 1, Offset: 8 }));
+  await follows("the panel shows the first equation", (s) => s.mark === null && s.latex === "a+b");
+  log(await slides("select-text", { Index: 2, Offset: 4, Length: 1 }));
+  await follows("the panel shows the second equation", (s) => s.mark === null && s.latex === "c");
+  await page.end();
+  await page.type("+1");
+  await finish(INSERT);
+  check((await paragraphs(2))[0].includes("[c+1]"), "the equation shown was edited");
+  same(await paragraphs(1), ["Before [a+b]after.|"], "the other equation left as it was");
+  // a formula begun at a caret stays while a box is selected, and goes to that caret
+  log(await slides("caret", { Index: 1, Offset: 0 }));
+  await follows("a new formula at the start", (s) => s.mark !== null);
+  await page.set("x^{2}");
+  const second = await paragraphs(2);
+  log(await slides("select-shape", { Index: 2 }));
+  await sleep(1500);
+  const kept = await page.state();
+  check(kept.visible && kept.mark !== null && kept.latex === "x^{2}", `a shape selected leaves the panel as it was: ${JSON.stringify(kept)}`);
+  await finish(INSERT);
+  const first = (await paragraphs(1))[0];
+  check(/^\[[^\]]+\]Before \[a\+b\]after\.\|$/.test(first), `written at the caret, not into the selected box: ${first}`);
+  same(await paragraphs(2), second, "the selected box left as it was");
+  // a MathType object: its own shape, and the panel closes
+  await insertFormat("MathType");
+  try {
+    log(await slides("no-selection"));
+    await openEditor("插入公式");
+    await page.type("y");
+    await finish(INSERT);
+    same((await state()).objects.length, 1, "a MathType object on the slide");
+    await waitFor("the panel closed", async () => !(await page.state()).visible);
+  } finally {
+    await insertFormat("PowerPoint 公式");
+  }
+}
+
 // The commands timed on a large deck (SLIDES x 10 formulas, half alone in a box, half in running text): the whole
 // presentation's LaTeX to PowerPoint equations, to MathType (the ones alone in a box), back to PowerPoint equations, to
 // LaTeX; each from the confirmation to the summary, against its budget (about twice the time measured on the
@@ -342,7 +399,7 @@ try {
   // every mode starts inserting PowerPoint equations: the app keeps the format chosen last (WPS: its label is not
   // readable)
   if (WPP || !(await menu("插入为")).endsWith("PowerPoint 公式")) await insertFormat("PowerPoint 公式");
-  await { full, mathtype, convert, types, places, budgets }[MODE]();
+  await { full, panel, mathtype, convert, types, places, budgets }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);
