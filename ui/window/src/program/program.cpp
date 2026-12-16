@@ -138,11 +138,34 @@ void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD)
     if (shortcutTarget) shortcutTarget->followForeground();
 }
 
-// The window in front's process, and the file name of the program it runs (empty when it cannot be read).
+// The keyboard focus moved: followed when it went to another process's window (inside one window in front, WPS shows
+// each document tab as a window of the process that runs it)
+void CALLBACK onFocus(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD)
+{
+    static DWORD last = 0;
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (process == last) return;
+    last = process;
+    if (shortcutTarget) shortcutTarget->followForeground();
+}
+
+// The window the user types in: the keyboard focus of the thread in front, which may be another process's window
+// inside the window in front (WPS's main window holds a presentation as a window of wpp.exe, where that presentation's
+// add-in runs, seen 2026-12-10); else the window in front.
+HWND typingWindow()
+{
+    GUITHREADINFO info{};
+    info.cbSize = sizeof info;
+    if (GetGUIThreadInfo(0, &info) && info.hwndFocus) return info.hwndFocus;
+    return GetForegroundWindow();
+}
+
+// The process of the window the user types in, and the file name of the program it runs (empty when it cannot be read).
 std::pair<DWORD, QByteArray> foreground()
 {
     DWORD process = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    GetWindowThreadProcessId(typingWindow(), &process);
     QByteArray program;
     if (const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process)) {
         wchar_t path[MAX_PATH];
@@ -275,8 +298,10 @@ Program::Started Program::start(bool testDoor, QString *error)
     shortcutTarget = this;
     static HotkeyFilter filter;
     qApp->installNativeEventFilter(&filter);
-    // the window in front, as it changes (the shortcut follows it); the hook lives as long as the program
+    // the window in front and the window typed in, as they change (the shortcut follows them); the hooks live as long as
+    // the program
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, onForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
+    SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr, onFocus, 0, 0, WINEVENT_OUTOFCONTEXT);
 #endif
     return Started::Yes;
 }

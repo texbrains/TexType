@@ -259,8 +259,8 @@ pub extern "C" fn tt_panel_closed() {
     panel::event(PanelEvent::Closed);
 }
 
-/// The panel's shortcut was pressed while a window of `process`, running `program` (its file name, UTF-8), was in
-/// front: that host's add-in is asked to open the panel. False when no add-in waits for it.
+/// The panel's shortcut was pressed while the user typed in a window of `process`, running `program` (its file name,
+/// UTF-8): that host's add-in is asked to open the panel. False when no add-in waits for it.
 ///
 /// # Safety
 /// `program` is a NUL-terminated string.
@@ -271,8 +271,8 @@ pub unsafe extern "C" fn tt_panel_summon(process: u32, program: *const c_char) -
     panel::summon(process, &program)
 }
 
-/// Whether the window in front (of `process`, running `program`: its file name, UTF-8) belongs to a host whose add-in
-/// waits for the panel (the panel's shortcut works while it is in front).
+/// Whether the window typed in (of `process`, running `program`: its file name, UTF-8) belongs to a host whose add-in
+/// waits for the panel (the panel's shortcut works while the user types there).
 ///
 /// # Safety
 /// `program` is a NUL-terminated string.

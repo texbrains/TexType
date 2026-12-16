@@ -4,9 +4,9 @@
 //!
 //! Owns: which host process the panel works for (the one whose add-in sent the last `panel`), each add-in's waiting
 //! `panelWait` (one per add-in process, on a connection the add-in keeps open), the user's actions back to the right
-//! one, the panel's shortcut to the add-in whose host is in front: the add-in in the process of the window in front,
-//! else one of that program's kind (WPS runs its add-ins in another process than its document windows, measured
-//! 12-07).
+//! one, the panel's shortcut to the add-in whose host the user types in: the add-in in the process of the window with
+//! the keyboard focus (in WPS's main window a presentation is a window of wpp.exe, where its add-in runs), else one of
+//! that program's kind (WPS Writer runs its add-ins in another process than its document windows, measured 12-07).
 //! Limits: the panel itself is ui/window; what an insert writes belongs to the add-in and `sessions`.
 //!
 //! An action that finds its add-in between two waits (still writing the last insert) is kept for its next wait. When
@@ -182,7 +182,7 @@ pub fn event(event: PanelEvent) {
     }
 }
 
-/// The host a program is, by its file name (as the window in front's process runs it).
+/// The host a program is, by its file name (as the process of the window typed in runs it).
 fn host_of(program: &str) -> Option<Host> {
     match program.to_ascii_lowercase().as_str() {
         "winword.exe" => Some(Host::Word),
@@ -193,7 +193,7 @@ fn host_of(program: &str) -> Option<Host> {
     }
 }
 
-/// The add-in the window in front belongs to: the one in its `process`, else one of its `program`'s host.
+/// The add-in the window typed in belongs to: the one in its `process`, else one of its `program`'s host.
 fn add_in_in_front(state: &State, process: u32, program: &str) -> Option<u32> {
     if state.waits.contains_key(&process) {
         return Some(process);
@@ -206,8 +206,8 @@ fn add_in_in_front(state: &State, process: u32, program: &str) -> Option<u32> {
         .map(|(process, _)| *process)
 }
 
-/// The panel's shortcut was pressed while a window of `process` running `program` (its file name) was in front: that
-/// host's add-in is asked to open the panel. False when no add-in waits for it.
+/// The panel's shortcut was pressed while the user typed in a window of `process` running `program` (its file name):
+/// that host's add-in is asked to open the panel. False when no add-in waits for it.
 pub fn summon(process: u32, program: &str) -> bool {
     let mut state = state();
     let Some(add_in) = add_in_in_front(&state, process, program) else {
@@ -217,7 +217,7 @@ pub fn summon(process: u32, program: &str) -> bool {
     true
 }
 
-/// Whether the window in front (of `process`, running `program`) belongs to a host whose add-in waits for the panel.
+/// Whether the window typed in (of `process`, running `program`) belongs to a host whose add-in waits for the panel.
 pub fn is_host(process: u32, program: &str) -> bool {
     add_in_in_front(&state(), process, program).is_some()
 }
