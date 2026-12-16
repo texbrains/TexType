@@ -13,9 +13,11 @@ namespace TexType.PowerPoint;
 /// panel shows the selected MathType object, the equation at the caret or of a selected text box, or a new formula at
 /// the caret (inline, unless the mark says display) or, without a caret, on the slide in view. While it is open it
 /// follows the text caret only: the equation the caret comes into (read from a saved copy only then, or when its text
-/// changed), or text; a caret at an equation's start or end is in the text there, so after an insert the panel is
-/// ready for the next formula. A shape selected, moved or resized leaves the panel as it is; another slide in view
-/// turns it to a new formula on that slide. An insert writes what the panel shows, never the selection of the moment.
+/// changed), or text; a caret at an equation's start or end is in the equation where the host says so (it types math
+/// there; WPS Presentation never says so at an edge), in the text otherwise, and after an insert the caret is in the
+/// text right after the equation, so the panel is ready for the next formula. A shape selected, moved or resized leaves
+/// the panel as it is; another slide in view turns it to a new formula on that slide. An insert writes what the panel
+/// shows, never the selection of the moment.
 /// The panel stays open after a PowerPoint equation is written and closes after a MathType object (always a shape of
 /// its own, nothing to go on with).
 /// A double-click (<see cref="DoubleClickHook"/>) on a MathType object is taken from PowerPoint, which would start
@@ -80,15 +82,16 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
     public bool StaysOpen(Formula written) => written is not MathTypeFormula;
 
     /// <summary>
-    /// Where the text caret is (start, end), read every moment while the panel is open: typing is followed also where the
-    /// host tells no selection change for it. Null when the selection is not in a text.
+    /// Where the text caret is (start, end, and whether the host says it is in an equation), read every moment while
+    /// the panel is open: typing is followed also where the host tells no selection change for it, and so is the caret
+    /// going to the other side of an equation's edge. Null when the selection is not in a text.
     /// </summary>
-    public (int Start, int End)? CaretPlace()
+    public WatchedCaret? CaretPlace()
     {
         if (application.Windows.Count == 0) return null;
         var window = application.ActiveWindow;
         var text = SelectedText(window);
-        try { return text is null ? null : (text.Start, text.Start + text.Length); }
+        try { return text is null ? null : new WatchedCaret(text.Start, text.Start + text.Length, CaretInEquation()); }
         finally
         {
             ComObjects.Release(text);
@@ -134,8 +137,8 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
     }
 
     // Opened by the user: the selected MathType object; the equation at the caret (at its start or end too when the
-    // user chose it: Edit, a double-click) or text there; the only equation of a selected text box; else a new formula
-    // on the slide in view.
+    // user chose it: Edit, a double-click; else where the host says the caret is in it) or text there; the only
+    // equation of a selected text box; else a new formula on the slide in view.
     private Shown Opened(bool chosen)
     {
         if (CaretText.Of(application) is { } caret) return AtCaret(caret, edges: chosen);
@@ -180,7 +183,8 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
             shape = caret.Host.Find(presentation) ?? throw new InvalidOperationException(Texts.EquationChanged);
             var live = Live(shape);
             var zones = ZonesOf(caret.Host, shape, live, presentation, ref copy);
-            if (ExistingEquation.Match(zones, caret.Start, caret.Length, edges) is not { } ordinal) return new ShownCaret(caret, live);
+            if (ExistingEquation.Match(zones, caret.Start, caret.Length, () => edges || CaretInEquation()) is not { } ordinal)
+                return new ShownCaret(caret, live);
             var (start, length) = zones[ordinal];
             var key = $"{caret.Host}/{ordinal}/{start}/{length}/{Piece(live, start, length)}";
             if (shown is ShownEquation { Key: { } known } same && known == key) return same;
@@ -194,6 +198,19 @@ internal sealed class SlidePanel(Application application, OfficeDispatcher ui, H
             ComObjects.Release(shape);
             ComObjects.Release(presentation);
         }
+    }
+
+    // The host's own answer for a caret at an equation's edge, as Word's: in an equation its Insert Equation command is
+    // off (measured 2026-12-10, the caret put through the object model). PowerPoint 365: off at an equation's start and
+    // inside it, on in the text and right after the equation. WPS Presentation 12.1.0.28022: off only inside, on at both
+    // edges also when the caret comes from inside, and a letter inserted there stayed out of the equation: an edge is
+    // text there, so a one-letter equation shows only when selected (or chosen: edit, a double-click).
+    private bool CaretInEquation()
+    {
+        var bars = application.CommandBars;
+        try { return !bars.GetEnabledMso("EquationInsertNew"); }
+        catch (COMException) { return false; }
+        finally { ComObjects.Release(bars); }
     }
 
     // A text's equations: PowerPoint's math zones; in WPS located in a saved copy (made here when needed), kept while the
