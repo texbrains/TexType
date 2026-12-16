@@ -180,7 +180,7 @@ async fn connection(mut pipe: NamedPipeServer, test_door: bool) -> io::Result<()
                 panel::show_main();
                 ResponseBody::Shown
             }
-            RequestBody::Panel(request) => show_panel(process, request),
+            RequestBody::Panel(request) => show_panel(process, host, request),
             RequestBody::WriteFormula(request) => write_formula(host, request).await,
             RequestBody::PanelWait { after } => {
                 let mut probe = [0u8; 1];

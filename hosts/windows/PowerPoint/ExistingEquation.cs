@@ -35,8 +35,11 @@ internal sealed class ExistingEquation : IEquationEdit
 
     public EditEquation Request { get; }
 
-    /// <summary>The equation at the selection; null when the selection is in none or in several.</summary>
-    public static ExistingEquation? AtSelection(Application application)
+    /// <summary>
+    /// The equation at the selection; null when the selection is in none or in several. A caret at an equation's start
+    /// or end counts with <paramref name="edges"/> (the user chose the equation: Edit, a double-click).
+    /// </summary>
+    public static ExistingEquation? AtSelection(Application application, bool edges = true)
     {
         if (application.Windows.Count == 0) return null;
         var window = application.ActiveWindow;
@@ -72,7 +75,10 @@ internal sealed class ExistingEquation : IEquationEdit
             var textShape = host.Value.Find(presentation);
             try
             {
-                return textShape is null ? null : At(application, presentation, host.Value, textShape, caret, selected ?? 0);
+                if (textShape is null) return null;
+                var zones = Zones(textShape);
+                if (Match(zones, caret, selected ?? 0, edges) is not { } ordinal) return null;
+                return Read(application, host.Value, textShape, zones, ordinal, SlideXml.Text(presentation, host.Value.SlideId, host.Value));
             }
             finally
             {
@@ -93,20 +99,32 @@ internal sealed class ExistingEquation : IEquationEdit
         }
     }
 
-    // The equation of the text at the caret (or the selected characters); without a caret the text's only one.
-    private static ExistingEquation? At(Application application, Presentation presentation, TextHost host, Shape shape,
-        int? caret, int selected)
+    /// <summary>
+    /// Which of a text's equations (<see cref="Zones"/>) the caret or the selected characters are in: its ordinal; null
+    /// when in none or in several. Without a caret, the text's only one. A caret at an equation's start or end counts with
+    /// <paramref name="edges"/>, else it is in the text there.
+    /// </summary>
+    public static int? Match((int Start, int Length)[] zones, int? caret, int selected, bool edges)
     {
-        var zones = Zones(shape);
         var matches = zones.Select((zone, index) => (zone.Start, zone.Length, Ordinal: index))
             .Where(zone => caret is not { } position
                 || (selected == 0
-                    ? position >= zone.Start && position <= zone.Start + zone.Length
+                    ? edges
+                        ? position >= zone.Start && position <= zone.Start + zone.Length
+                        : position > zone.Start && position < zone.Start + zone.Length
                     : position < zone.Start + zone.Length && position + selected > zone.Start))
             .ToArray();
-        if (matches.Length != 1) return null;
-        var (start, length, ordinal) = matches[0];
-        var text = SlideXml.Text(presentation, host.SlideId, host);
+        return matches.Length == 1 ? matches[0].Ordinal : null;
+    }
+
+    /// <summary>
+    /// The equation <paramref name="ordinal"/> of a text whose equations are <paramref name="zones"/> and whose saved
+    /// XML is <paramref name="text"/>.
+    /// </summary>
+    public static ExistingEquation Read(Application application, TextHost host, Shape shape, (int Start, int Length)[] zones,
+        int ordinal, XElement text)
+    {
+        var (start, length) = zones[ordinal];
         var equations = SlideXml.Equations(text);
         if (equations.Length != zones.Length) throw new InvalidOperationException(Texts.EquationsNotRead);
         var equation = equations[ordinal];

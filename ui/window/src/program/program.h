@@ -68,6 +68,8 @@ private:
         QString text;
         int mark;
         bool focus;
+        // the host numbers display formulas
+        bool numbering;
     };
     // what the app asks for (from its threads, moved to this one)
     void showPanel(const View &view);

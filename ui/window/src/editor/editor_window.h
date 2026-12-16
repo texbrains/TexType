@@ -8,7 +8,8 @@
 // are shown only; a draft that does not even preview shows in their place.
 // The panel (decided 2026-12-07): it shows what the caret of the document it works for is at.
 // In text it holds the user's own formula, inserted inline or display as the switch beside Insert says (set by the
-// add-in from the caret), a display one numbered when the toggle right of the LaTeX button is on (decided 2026-12-07);
+// add-in from the caret), a display one numbered when the toggle right of the LaTeX button is on (decided 2026-12-07;
+// only for a host that numbers formulas: Word, WPS Writer, decided 2026-12-09);
 // on an equation it shows that equation to edit (Insert is named Update, neither control shows), and the user's own
 // formula comes back when the caret leaves it. Enter inserts, Shift+Enter starts a new line (decided 2026-12-08; in the
 // LaTeX source Enter starts a line and Ctrl+Enter inserts), a written new formula empties the panel; Esc goes back to
@@ -79,6 +80,8 @@ public:
     void showUnreadable(const QString &reason);
     // The last insert was written: a new formula empties, an edited one stays.
     void written();
+    // Whether the host the panel works for numbers display formulas (the numbered toggle shows only then).
+    void setNumbering(bool numbering);
     // The add-in refused the insert (its reason is worded for the user): the formula stays for the user to correct.
     void refuse(const QString &reason);
     Mark mark() const { return mark_; }
@@ -156,6 +159,7 @@ private:
     // the caret's equation cannot be read: nothing to update
     bool unreadable_ = false;
     Mark mark_ = Mark::Inline;
+    bool numbering_ = true;
     // the user's own formula while the panel shows an equation of the document
     QString kept_;
     // an insert is being written: no second one until the add-in answers

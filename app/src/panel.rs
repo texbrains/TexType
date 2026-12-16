@@ -30,6 +30,8 @@ pub struct PanelView {
     pub content: PanelContent,
     /// The panel comes to the front with the focus.
     pub focus: bool,
+    /// The host numbers display formulas (Word, WPS Writer): the panel offers the numbered toggle.
+    pub numbering: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,8 +42,6 @@ pub enum PanelContent {
     Equation { latex: String },
     /// The caret is on an equation that cannot be read: why (worded for the user).
     Unreadable { message: String },
-    /// What the panel shows stays: it only moves to the caret.
-    Unchanged,
 }
 
 /// What the user did in the panel.
@@ -55,8 +55,8 @@ pub enum PanelEvent {
 pub trait Windows: Send + Sync {
     /// Shows the panel for a host window.
     fn show(&self, view: &PanelView);
-    /// The last insert was written: a new formula empties, an edited one stays.
-    fn written(&self);
+    /// The last insert was written: a new formula empties, an edited one stays; with `close` the panel closes.
+    fn written(&self, close: bool);
     /// The last insert was not written: the panel keeps the formula and shows why.
     fn refuse(&self, message: &str);
     /// Hides the panel: its add-in went away.
@@ -137,7 +137,7 @@ pub async fn wait(
     if let (Some(after), Some(windows)) = (after, WINDOWS.get()) {
         if state().owner == Some(process) {
             match after {
-                PanelAfter::Written => windows.written(),
+                PanelAfter::Written { close } => windows.written(close),
                 PanelAfter::Refused { message } => windows.refuse(&message),
             }
         }

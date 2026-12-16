@@ -173,7 +173,7 @@ EditorWindow::EditorWindow(LayoutStore store, Purpose purpose, recognition::Reco
                             toggle->setToolTip(Texts::numbering());
                             // only ever hidden here: shown before the layout takes it, a widget without a parent is a
                             // window of its own, and flashes up on the screen
-                            if (update_ || mark_ == Mark::Inline) toggle->hide();
+                            if (update_ || mark_ == Mark::Inline || !numbering_) toggle->hide();
                             connect(toggle, &QAbstractButton::clicked, this, [this] {
                                 mark_ = mark_ == Mark::Numbered ? Mark::Display : Mark::Numbered;
                                 modules_->remake();
@@ -408,6 +408,14 @@ void EditorWindow::showUnreadable(const QString &reason)
     dock_->sync();
     modules_->remake();
     showMessage(reason);
+}
+
+void EditorWindow::setNumbering(bool numbering)
+{
+    if (numbering == numbering_) return;
+    numbering_ = numbering;
+    if (!numbering_ && mark_ == Mark::Numbered) mark_ = Mark::Display;
+    modules_->remake();
 }
 
 void EditorWindow::written()

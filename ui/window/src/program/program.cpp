@@ -239,12 +239,14 @@ Program::Started Program::start(bool testDoor, QString *error)
     calls.context = this;
     calls.show = [](void *context, const TtPanelView *v) {
         const View view{v->window, v->caret_known, v->caret_left, v->caret_top, v->caret_right, v->caret_bottom, int(v->place),
-                        v->text ? QString::fromUtf8(v->text) : QString(), int(v->mark), v->focus};
+                        v->text ? QString::fromUtf8(v->text) : QString(), int(v->mark), v->focus, v->numbering};
         later(context, [context, view] { of(context)->showPanel(view); });
     };
-    calls.written = [](void *context) {
-        later(context, [context] {
+    calls.written = [](void *context, bool close) {
+        later(context, [context, close] {
             of(context)->panel()->written();
+            // the add-in closes the panel (it stops following the caret itself)
+            if (close) of(context)->panel()->hide();
             // written: the document goes on where the formula went
             of(context)->focusOwner();
         });
@@ -325,6 +327,7 @@ void Program::focusOwner()
 
 void Program::showPanel(const View &view)
 {
+    panel_->setNumbering(view.numbering);
     if (view.place == TtPlace_Equation) panel_->showEquation(view.text);
     else if (view.place == TtPlace_Unreadable) panel_->showUnreadable(view.text);
     else if (view.place == TtPlace_New) panel_->showNew(markOf(view.mark));

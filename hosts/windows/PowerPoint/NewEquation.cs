@@ -28,20 +28,23 @@ internal sealed class NewEquation : IEquationEdit
 
     public EditEquation Request { get; }
 
-    public static NewEquation AtSelection(Application application, bool display)
+    /// <summary>A new formula at the characters of <paramref name="caret"/>, at the size of the text there.</summary>
+    public static NewEquation InText(Application application, CaretText caret, bool display)
     {
-        var caret = TextTarget.AtSelection(application);
         var active = Views.ActiveSlide(application) ?? throw new InvalidOperationException(Texts.NoSlide);
         try
         {
-            var size = EquationBox.DefaultSizePt;
-            if (caret is not null)
+            var target = TextTarget.Of(active.Presentation, caret);
+            var shape = caret.Host.Find(active.Presentation) ?? throw new InvalidOperationException(Texts.EquationChanged);
+            try
             {
-                var shape = caret.Host.Find(active.Presentation) ?? throw new InvalidOperationException(Texts.EquationChanged);
-                try { size = EquationWriter.Size(shape, caret.Start, caret.Length) ?? size; }
-                finally { ComObjects.Release(shape); }
+                var size = EquationWriter.Size(shape, caret.Start, caret.Length) ?? EquationBox.DefaultSizePt;
+                return new NewEquation(application, target, caret.Host.SlideId, display, size);
             }
-            return new NewEquation(application, caret, caret?.Host.SlideId ?? active.Slide.SlideID, display, size);
+            finally
+            {
+                ComObjects.Release(shape);
+            }
         }
         finally
         {
@@ -49,6 +52,10 @@ internal sealed class NewEquation : IEquationEdit
             ComObjects.Release(active.Presentation);
         }
     }
+
+    /// <summary>A new formula without a caret, onto the slide with <paramref name="slideId"/>.</summary>
+    public static NewEquation OnSlide(Application application, int slideId, bool display) =>
+        new(application, null, slideId, display, EquationBox.DefaultSizePt);
 
     public void Apply(Formula formula)
     {
