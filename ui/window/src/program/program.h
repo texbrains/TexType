@@ -4,10 +4,10 @@
 // Copy, recognition and the settings button, the settings shown in its formula's place; a change there reaches the
 // panel at once), and the formula panel the add-ins share: hidden
 // until an add-in opens it, then owned by the host window it works for, placed under that window's caret when it
-// appears (while it shows, it stays there, also when it is opened again). Its shortcut (the settings' panelShortcut) is
-// registered with Windows only while the user types in a host window whose add-in waits for the panel, or the panel is
-// in front, so other programs keep the key: in the host it opens the panel, in the panel it goes back to the host
-// window, as Esc and a written insert do.
+// appears (while it shows, it stays there, also when it is opened again; opened for another window, it goes under
+// that one's caret). Its shortcut (the settings' panelShortcut) is registered with Windows only while the user types in
+// a host window whose add-in waits for the panel, or the panel is in front, so other programs keep the key: in the
+// host it opens the panel, in the panel it goes back to the host window, as Esc and a written insert do.
 #pragma once
 
 #include <QObject>
