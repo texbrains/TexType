@@ -213,10 +213,12 @@ dropped there, and a new module goes to its default place.
 - The formula panel (decided 2026-12-09) stays open after a PowerPoint equation is written and closes after a MathType
   object. While open it follows the text caret only: the equation the caret comes into is read from a saved copy then
   (about 0.04 s, 0.12 s for a 97 MB deck, measured), and again only when its text changed; a caret at an equation's
-  start or end is in the text there. A shape selected, moved or resized leaves the panel as it is; another slide in
-  view turns it to a new formula on that slide. An insert writes what the panel shows, never the selection of the
-  moment. WPS Presentation locates a text's equations in a saved copy and keeps them while the text stays the same, so
-  typing in a box that holds an equation there reads a copy at each pause. The numbered toggle does not show.
+  start or end is in the equation where the host says so (its Insert Equation command is off there, as in Word and
+  WPS Writer), in the text otherwise; WPS Presentation says so only inside an equation and types text at its edges.
+  A shape selected, moved or resized leaves the panel as it is; another slide in view turns it to a new formula on
+  that slide. An insert writes what the panel shows, never the selection of the moment. WPS Presentation locates a
+  text's equations in a saved copy and keeps them while the text stays the same, so typing in a box that holds an
+  equation there reads a copy at each pause. The numbered toggle does not show.
 - WPS Presentation has no math zones and no paste of PowerPoint's clipboard package: its equations are located by
   matching its saved text to its live text, and written by pasting its own copy of one imported into a windowless
   scratch presentation. Its table cells take no equation. Proving a write there means saving a copy of the whole

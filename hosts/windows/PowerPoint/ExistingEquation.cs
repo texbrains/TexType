@@ -77,7 +77,7 @@ internal sealed class ExistingEquation : IEquationEdit
             {
                 if (textShape is null) return null;
                 var zones = Zones(textShape);
-                if (Match(zones, caret, selected ?? 0, edges) is not { } ordinal) return null;
+                if (Match(zones, caret, selected ?? 0, () => edges) is not { } ordinal) return null;
                 return Read(application, host.Value, textShape, zones, ordinal, SlideXml.Text(presentation, host.Value.SlideId, host.Value));
             }
             finally
@@ -101,20 +101,21 @@ internal sealed class ExistingEquation : IEquationEdit
 
     /// <summary>
     /// Which of a text's equations (<see cref="Zones"/>) the caret or the selected characters are in: its ordinal; null
-    /// when in none or in several. Without a caret, the text's only one. A caret at an equation's start or end counts with
-    /// <paramref name="edges"/>, else it is in the text there.
+    /// when in none or in several. Without a caret, the text's only one. A caret at an equation's start or end is in it
+    /// where <paramref name="edges"/> says so (asked only for such a caret), else in the text there.
     /// </summary>
-    public static int? Match((int Start, int Length)[] zones, int? caret, int selected, bool edges)
+    public static int? Match((int Start, int Length)[] zones, int? caret, int selected, Func<bool> edges)
     {
-        var matches = zones.Select((zone, index) => (zone.Start, zone.Length, Ordinal: index))
-            .Where(zone => caret is not { } position
-                || (selected == 0
-                    ? edges
-                        ? position >= zone.Start && position <= zone.Start + zone.Length
-                        : position > zone.Start && position < zone.Start + zone.Length
-                    : position < zone.Start + zone.Length && position + selected > zone.Start))
-            .ToArray();
-        return matches.Length == 1 ? matches[0].Ordinal : null;
+        int[] Where(Func<(int Start, int Length), bool> test) =>
+            Enumerable.Range(0, zones.Length).Where(index => test(zones[index])).ToArray();
+        int? Only(int[] found) => found.Length == 1 ? found[0] : null;
+        if (caret is not { } position) return Only(Where(_ => true));
+        if (selected != 0) return Only(Where(zone => position < zone.Start + zone.Length && position + selected > zone.Start));
+        var inside = Where(zone => position > zone.Start && position < zone.Start + zone.Length);
+        if (inside.Length > 0) return Only(inside);
+        return Only(Where(zone => position == zone.Start || position == zone.Start + zone.Length)) is { } edge && edges()
+            ? edge
+            : null;
     }
 
     /// <summary>

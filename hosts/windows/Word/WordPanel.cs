@@ -54,7 +54,7 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
     /// Where the caret is in the text (Word tells no selection change while the user types); null without a document
     /// window (no selection then) or when Word refuses now.
     /// </summary>
-    public (int Start, int End)? CaretPlace()
+    public WatchedCaret? CaretPlace()
     {
         Selection? selection = null;
         try
@@ -64,7 +64,7 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
             finally { ComObjects.Release(windows); }
             selection = word.Selection;
             if (selection is null) return null;
-            return (selection.Start, selection.End);
+            return new WatchedCaret(selection.Start, selection.End);
         }
         catch (COMException)
         {
@@ -114,12 +114,13 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
         return ExistingEquation.At(word, selection, settings().NumberFormat, () => touching || CaretInEquation());
     }
 
-    // Word's own answer for a caret at an equation's edge: in an equation its Insert Equation command is off (measured
-    // 2026-12-09, Word 365: off at an equation's start, and at its end coming from inside; on at its end coming from the
-    // text; a letter typed went into the equation exactly where it was off). WPS gives no answer: the text.
+    // The host's own answer for a caret at an equation's edge: in an equation its Insert Equation command is off
+    // (measured 2026-12-09, Word 365: off at an equation's start, and at its end coming from inside; on at its end coming
+    // from the text; a letter typed went into the equation exactly where it was off). WPS Writer answers the same way
+    // (measured 2026-12-10, 12.1.0.28022, a one-letter equation: off at its start and at its end coming from inside, on
+    // at its end coming from the text; a letter typed with TypeText went into the equation exactly where it was off).
     private bool CaretInEquation()
     {
-        if (OfficeHost.IsWps) return false;
         var bars = word.CommandBars;
         try { return !bars.GetEnabledMso("EquationInsertNew"); }
         catch (COMException) { return false; }

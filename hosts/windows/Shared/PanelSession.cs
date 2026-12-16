@@ -35,6 +35,13 @@ public interface IPanelHost
 }
 
 /// <summary>
+/// Where the caret is in the text (<paramref name="Start"/>, <paramref name="End"/>), as the panel watches it while it is
+/// open; <paramref name="InEquation"/>: the host says the caret is in an equation, which at an equation's edge differs
+/// at one place (the side of the edge, which the arrow keys change without moving the caret's place).
+/// </summary>
+public readonly record struct WatchedCaret(int Start, int End, bool InEquation = false);
+
+/// <summary>
 /// The add-in's side of the formula panel (decided 2026-12-07; the panel itself is the app's). Opened by the user
 /// (<see cref="Open"/>: the ribbon, a double-click, the panel's shortcut), the panel shows what the caret is at: a
 /// caret move after a rest at once, moves close together once the caret rests (<see cref="CaretMoved"/>), until the user
@@ -70,9 +77,9 @@ public sealed class PanelSession : IDisposable
     private AppClient.AppConnection? kept;
     // a host that does not tell typing as a selection change: where its caret is in the text, read while the panel is
     // open, and the last place read
-    private readonly Func<(int Start, int End)?>? caretPlace;
+    private readonly Func<WatchedCaret?>? caretPlace;
     private readonly Timer? watch;
-    private (int Start, int End)? lastPlace;
+    private WatchedCaret? lastPlace;
     private bool open;
     private bool waiting;
     // the numbered-equation button: the next new formula is numbered
@@ -80,11 +87,12 @@ public sealed class PanelSession : IDisposable
 
     /// <summary>
     /// Create it on Office's UI thread. <paramref name="caretPlace"/>: for a host that tells no selection change while
-    /// the user types (Word, measured 2026-12-07; WPS does), where the caret is in the text (null when it cannot be read
-    /// now), read every moment while the panel is open: a change is a caret move. Scrolling changes nothing there, so
-    /// the panel does not move while the user scrolls.
+    /// the user types (Word, measured 2026-12-07; WPS does) or none when the caret goes to the other side of an
+    /// equation's edge (PowerPoint), where the caret is (null when it cannot be read now), read every moment while the
+    /// panel is open: a change is a caret move. Scrolling changes nothing there, so the panel does not move while the
+    /// user scrolls.
     /// </summary>
-    public PanelSession(Hello hello, OfficeDispatcher ui, IPanelHost host, Action<Exception> report, Func<(int Start, int End)?>? caretPlace = null)
+    public PanelSession(Hello hello, OfficeDispatcher ui, IPanelHost host, Action<Exception> report, Func<WatchedCaret?>? caretPlace = null)
     {
         this.hello = hello;
         this.ui = ui;

@@ -10,6 +10,8 @@
 #   slides.ps1 -Action cell -Path <pptx> -Index <shape> -Row <r> -Column <c> -Offset <k>   the caret in a table cell
 #   slides.ps1 -Action no-selection -Path <pptx>                              nothing selected on the slide
 #   slides.ps1 -Action set-text -Path <pptx> -Index <shape> -Text <text>      a shape's whole text
+#   slides.ps1 -Action zones -Path <pptx> -Index <shape>   PowerPoint's math zones of a shape's text (start+length),
+#                                                and whether PowerPoint says the caret is in an equation
 #   slides.ps1 -Action state -Path <pptx>       the slide's shapes as JSON (from a saved copy: equations are read there)
 #   slides.ps1 -Action snapshot -Path <pptx>    the slide's saved XML without proofing marks (for exact comparisons)
 #   slides.ps1 -Action undo|redo|save|reopen|quit -Path <pptx>
@@ -150,6 +152,14 @@ switch ($Action) {
     $deck = Get-Deck; [void](Show-Slide $deck)
     (Get-Shape $deck $Index).TextFrame.TextRange.Characters($Offset + 1, 0).Select()
     'caret in shape ' + $Index + ' after ' + $Offset
+  }
+  'zones' {
+    $deck = Get-Deck
+    # (not $text: the parameter $Text is a string)
+    $range = (Get-Shape $deck $Index).TextFrame2.TextRange
+    $all = $range.MathZones(-1, -1)
+    $list = @(for ($n = 1; $n -le $all.Count; $n++) { $z = $range.MathZones($n, 1); '{0}+{1}' -f $z.Start, $z.Length })
+    'zones of shape ' + $Index + ': ' + ($list -join ' ') + '; caret in an equation: ' + (-not $deck.Application.CommandBars.GetEnabledMso('EquationInsertNew'))
   }
   'set-text' {
     # shape n's whole text (b64 allowed); a line feed starts a new paragraph

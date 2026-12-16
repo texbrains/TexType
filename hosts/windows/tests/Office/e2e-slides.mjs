@@ -288,7 +288,8 @@ async function places() {
 }
 
 // The panel on slides (decided 2026-12-09): it stays open after a PowerPoint equation, follows the text caret into an
-// equation and on into another, leaves a shape selection alone, writes what it shows, and closes after a MathType object.
+// equation and on into another, and at an equation's edge as PowerPoint types there (2026-12-10), leaves a shape
+// selection alone, writes what it shows, and closes after a MathType object.
 async function panel() {
   const follows = (what, test) => waitFor(what, async () => {
     const s = await page.state();
@@ -317,6 +318,23 @@ async function panel() {
   await finish(INSERT);
   check((await paragraphs(2))[0].includes("[c+1]"), "the equation shown was edited");
   same(await paragraphs(1), ["Before [a+b]after.|"], "the other equation left as it was");
+  // a caret at an equation's edge (decided 2026-12-10): at its start PowerPoint types math, so the panel shows the
+  // equation; right after it PowerPoint types text, so a new formula (the places from PowerPoint's math zone, which
+  // counts more characters than the formula's letters: 8+5 for a+b). WPS Presentation tells no side: the text.
+  if (WPP) {
+    log(await slides("caret", { Index: 1, Offset: 7 }));
+    await sleep(1500);
+    const at = await page.state();
+    check(at.visible && at.mark === "inline", `WPS: a caret at the equation's start is in the text: ${JSON.stringify(at)}`);
+  } else {
+    const zones = await slides("zones", { Index: 1 });
+    log(zones);
+    const [, start, length] = /: (\d+)\+(\d+)/.exec(zones).map(Number);
+    log(await slides("caret", { Index: 1, Offset: start - 1 }));
+    await follows("the caret at the first equation's start", (s) => s.mark === null && s.latex === "a+b");
+    log(await slides("caret", { Index: 1, Offset: start - 1 + length }));
+    await follows("the caret right after the first equation: a new formula", (s) => s.mark === "inline");
+  }
   // a formula begun at a caret stays while a box is selected, and goes to that caret
   log(await slides("caret", { Index: 1, Offset: 0 }));
   await follows("a new formula at the start", (s) => s.mark !== null);

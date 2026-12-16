@@ -142,14 +142,22 @@ async function inserts() {
   log(await word("caret-at", { Index: 1, Offset: 16 }));
   check((await openEditor("公式")) === "a+b", "the caret inside a+b: the panel shows it to edit");
   await finish(CANCEL);
-  // a caret at either edge of a one-letter equation, where Word types into it: the panel edits it too (the math italic
-  // z counts as two characters)
-  if (!WPS) {
-    for (const offset of [0, 2]) {
-      log(await word("caret-at", { Index: 3, Offset: offset }));
-      check((await openEditor("公式")) === "z", `the caret at an edge of z (${offset}): the panel shows it to edit`);
-      await finish(CANCEL);
-    }
+  // a caret at either edge of a one-letter equation, where the host types into it: the panel edits it too (the math
+  // italic z counts as two characters). WPS has two sides at the end (measured 2026-12-10): in the equation when the
+  // caret comes from inside it, in the text when it comes from the text; the panel follows WPS.
+  for (const offset of [0, 2]) {
+    if (WPS && offset === 2) log(await word("caret-at", { Index: 3, Offset: 1 }));
+    log(await word("caret-at", { Index: 3, Offset: offset }));
+    check((await openEditor("公式")) === "z", `the caret at an edge of z (${offset}): the panel shows it to edit`);
+    await finish(CANCEL);
+  }
+  if (WPS) {
+    log(await word("caret-at", { Index: 3, Offset: 3 }));
+    log(await word("caret-at", { Index: 3, Offset: 2 }));
+    await press("公式");
+    await waitFor("the panel for a new formula", async () => { const p = await page.state(); return p.visible && !p.writing && p.mark !== null; });
+    log("ok the caret at the end of z coming from the text: a new formula");
+    await finish(CANCEL);
   }
   // an empty paragraph: the panel's mark says display; set to inline, the equation stays inline there
   log(await word("caret-last"));
