@@ -356,9 +356,15 @@ void Program::showPanel(const View &view)
     if (view.place == TtPlace_Equation) panel_->showEquation(view.text);
     else if (view.place == TtPlace_Unreadable) panel_->showUnreadable(view.text);
     else if (view.place == TtPlace_New) panel_->showNew(markOf(view.mark));
+    const bool otherWindow = view.window != ownerHandle_;
+#ifdef Q_OS_WIN
+    // shown as far as Qt knows, but hidden by Windows with the window it was over (minimised): hidden here too, else it
+    // would never come up again over another window
+    if (otherWindow && panel_->isVisible() && !IsWindowVisible(reinterpret_cast<HWND>(panel_->winId()))) panel_->hide();
+#endif
     // closed by the user: it follows the caret again once it is opened
     if (!panel_->isVisible() && !view.focus) return;
-    if (view.window != ownerHandle_) {
+    if (otherWindow) {
         // owned by the host window: above it, minimised and restored with it
         delete owner_;
         owner_ = QWindow::fromWinId(WId(view.window));
@@ -368,9 +374,9 @@ void Program::showPanel(const View &view)
     }
     // under the caret when it appears; while it shows, it stays where it is, also when it is opened again (the
     // shortcut, the ribbon), and moves only when the caret's line goes under it: then under that line (decided
-    // 2026-12-07)
+    // 2026-12-07). Opened for another window (another document, another host), it goes under that window's caret.
     if (!view.focus) return stepAside(view);
-    if (!panel_->isVisible()) {
+    if (!panel_->isVisible() || otherWindow) {
         panel_->show();
         placePanel(view);
     }
