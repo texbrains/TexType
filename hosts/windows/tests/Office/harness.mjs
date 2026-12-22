@@ -101,6 +101,13 @@ export async function selectEq(n) {
   return e[n - 1].display ? word("caret-at", { Index: 2, Offset: 1 }) : word("caret-at", { Index: 1, Offset: 15 });
 }
 
+// What Word keeps of its view for its next start, whether it shows field codes and hidden text: a run leaves it as it was
+// (a search of the add-in's had once switched both on for every document; FieldSearch.cs).
+export async function keptView() {
+  const { stdout } = await run("powershell", ["-NoProfile", "-Command", "$o = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Office\\16.0\\Word\\Options' -ErrorAction SilentlyContinue; 'hidden text ' + $o.ShowHiddenText + ', field values ' + $o.ShowFieldValues"], { encoding: "utf8" });
+  return stdout.trim();
+}
+
 // closes the document and opens it again (WPS: closing the last document ends the add-in's connection)
 export async function reopen() {
   log(await word("reopen"));

@@ -1,6 +1,6 @@
 // The equation number modes of e2e.mjs besides `numbering`: formats of the user's own, in MathType's notation.
 import {
-  sleep, log, word, state, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen,
+  sleep, log, word, state, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen, keptView,
   INSERT, popupList, popups, list,
 } from "./harness.mjs";
 
@@ -215,5 +215,6 @@ export async function breaks() {
     same(list(JSON.parse(await word("levels"))).filter((l) => l.startsWith("1:")), ["1:Chapter one", "1:Chapter two", "1:Chapter thre"], seen("the headings are the three chapters"));
     log(await word("save"));
   }
-  log(await word("hidden-text", { Where: "hidden" }));
+  // as the user has it
+  log(await word("hidden-text", { Where: (await keptView()).startsWith("hidden text 1") ? "shown" : "hidden" }));
 }

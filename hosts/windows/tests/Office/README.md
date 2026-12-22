@@ -26,7 +26,8 @@ node hosts/windows/tests/Office/e2e.mjs wps inserts
 
 Each run starts `target/package/TexType/TexType.exe --test-door` and works in
 `target/office-tests/<host>-<mode>-<time>/`: the document, `e2e.log`, `app.log`, and on a failure screenshots of the
-host and the panel. It stops at the first failure and ends with `RESULT: PASSED` or `RESULT: FAILED`.
+host and the panel. It stops at the first failure and ends with `RESULT: PASSED` or `RESULT: FAILED`. A run in Word also
+checks that Word starts next time with the view it had: field codes and hidden text shown or not, as before the run.
 
 | Mode | Checks |
 | --- | --- |
