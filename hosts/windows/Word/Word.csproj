@@ -7,12 +7,14 @@
   <ItemGroup>
     <ProjectReference Include="..\Shared\Shared.csproj" />
     <Compile Include="..\Shared\Loader\DependencyResolver.cs" Link="DependencyResolver.cs" />
+    <Compile Include="..\Shared\IsExternalInit.cs" Link="IsExternalInit.cs" />
     <!-- Word's types are embedded into the add-in (no interop assembly to ship; WPS has none installed). -->
     <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" ExcludeAssets="runtime" />
     <!-- Office's shared types (CommandBars: whether Word's own commands are on), embedded as Word's -->
     <PackageReference Include="MicrosoftOfficeCore" Version="15.0.0" ExcludeAssets="runtime" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.IO.Compression" />
+    <InternalsVisibleTo Include="Numbering" />
   </ItemGroup>
   <Target Name="EmbedWordInteropTypes" AfterTargets="ResolveLockFileReferences">
     <ItemGroup>

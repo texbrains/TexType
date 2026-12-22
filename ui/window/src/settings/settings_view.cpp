@@ -234,12 +234,14 @@ QWidget *SettingsView::formulasPage(const QJsonObject &s)
                                 {{Texts::wordEquation(), QStringLiteral("wordEquation")}, {Texts::mathType(), QStringLiteral("mathType")}},
                                 valueAt(s, QStringLiteral("insertFormat"), QStringLiteral("wordEquation")),
                                 set(QStringLiteral("insertFormat"))));
+    // the numbering menu's five formats, and the one made there when it is another
+    const QString format = valueAt(s, QStringLiteral("numberPattern"), QStringLiteral("(#C1.#E1)"));
+    QStringList formats{QStringLiteral("(#E1)"), QStringLiteral("(#C1.#E1)"), QStringLiteral("(#C1-#E1)"),
+                        QStringLiteral("(#C1.#S1.#E1)"), QStringLiteral("(#C1.#S1-#E1)")};
+    if (!formats.contains(format)) formats.append(format);
     QList<Choice> numbers;
-    const QStringList formats{QStringLiteral("continuous"), QStringLiteral("chapterDot"), QStringLiteral("chapterDash"),
-                              QStringLiteral("sectionDot"), QStringLiteral("sectionDash")};
-    for (qsizetype k = 0; k < formats.size(); ++k) numbers.append({Texts::numberSample(int(k)), formats[k]});
-    column->addWidget(choiceRow(Texts::numberFormat(), numbers, valueAt(s, QStringLiteral("numberFormat"), QStringLiteral("chapterDot")),
-                                set(QStringLiteral("numberFormat"))));
+    for (const QString &each : std::as_const(formats)) numbers.append({Texts::numberSample(each), each});
+    column->addWidget(choiceRow(Texts::numberFormat(), numbers, format, set(QStringLiteral("numberPattern"))));
     const QJsonObject style = s.value(QStringLiteral("style")).toObject();
     column->addWidget(choiceRow(Texts::mathFont(),
                                 {{Texts::computerModern(), QStringLiteral("cm")}, {Texts::timesNewtx(), QStringLiteral("ntx")}},

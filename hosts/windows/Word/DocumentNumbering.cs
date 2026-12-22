@@ -13,8 +13,9 @@ namespace TexType.Word;
 /// A document's equation numbering, kept where Word and MathType keep it, so that numbers inserted without TexType
 /// follow it (requirement A13):
 /// <list type="bullet">
-/// <item>the format in MathType's custom document property <c>MTEquationNumber2</c> (a pattern: #C chapter, #S section,
-/// #E equation; MathType's Insert Number reads it for every new number), with <c>MTEqnNumsOnRight</c>;</item>
+/// <item>the format in MathType's custom document property <c>MTEquationNumber2</c> (<see cref="NumberPattern"/>;
+/// MathType's Insert Number reads it for every new number), with <c>MTCustomEquationNumber</c> for one MathType's dialog
+/// has only as its advanced format, and <c>MTEqnNumsOnRight</c>;</item>
 /// <item>the series of the Word-equation numbers: the one the document's numbered equations already count in, else
 /// Word's caption label for equations (公式, Equation, ...), so that Word's Insert Caption continues it.</item>
 /// </list>
@@ -22,6 +23,7 @@ namespace TexType.Word;
 internal static class DocumentNumbering
 {
     private const string FormatProperty = "MTEquationNumber2";
+    private const string AdvancedProperty = "MTCustomEquationNumber";
     private const string RightProperty = "MTEqnNumsOnRight";
     // msoPropertyTypeBoolean, msoPropertyTypeString
     private const int BooleanProperty = 2;
@@ -30,34 +32,15 @@ internal static class DocumentNumbering
     private static readonly Regex Series = new(
         @"^\s*SEQ\s+(?:""(?<name>[^""]+)""|(?<name>\S+))", RegexOptions.CultureInvariant);
 
-    public static string MathTypePattern(NumberFormat format) => format switch
-    {
-        NumberFormat.Continuous => "(#E1)",
-        NumberFormat.ChapterDot => "(#C1.#E1)",
-        NumberFormat.ChapterDash => "(#C1-#E1)",
-        NumberFormat.SectionDot => "(#C1.#S1.#E1)",
-        _ => "(#C1.#S1-#E1)",
-    };
-
-    public static bool UsesChapter(NumberFormat format) => format != NumberFormat.Continuous;
-
-    public static bool UsesSection(NumberFormat format) => format is NumberFormat.SectionDot or NumberFormat.SectionDash;
-
-    /// <summary>The document's format: MathType's property, else <paramref name="fallback"/>.</summary>
-    public static NumberFormat Format(Document document, NumberFormat fallback)
-    {
-        if (CustomProperty(document, FormatProperty) is { } pattern)
-        {
-            foreach (NumberFormat format in Enum.GetValues(typeof(NumberFormat)))
-                if (MathTypePattern(format) == pattern) return format;
-        }
-        return fallback;
-    }
+    /// <summary>The document's format, whoever chose it; <paramref name="fallback"/> when it has none a number can be written in.</summary>
+    public static NumberPattern Format(Document document, NumberPattern fallback) =>
+        CustomProperty(document, FormatProperty) is { } text && NumberPattern.Of(text) is { } format ? format : fallback;
 
     /// <summary>Writes the format where MathType reads it; numbers on the right, as TexType writes them.</summary>
-    public static void SetFormat(Document document, NumberFormat format)
+    public static void SetFormat(Document document, NumberPattern format)
     {
-        SetCustomProperty(document, FormatProperty, StringProperty, MathTypePattern(format));
+        SetCustomProperty(document, FormatProperty, StringProperty, format.Text);
+        SetCustomProperty(document, AdvancedProperty, StringProperty, NumberPattern.MathTypeShows(format.Text).Simple ? null : "1");
         SetCustomProperty(document, RightProperty, BooleanProperty, true);
     }
 
@@ -172,14 +155,16 @@ internal static class DocumentNumbering
         }
     }
 
-    private static void SetCustomProperty(Document document, string name, int type, object value)
+    // Null: the document does not have the property.
+    private static void SetCustomProperty(Document document, string name, int type, object? value)
     {
         object properties = document.CustomDocumentProperties;
         object? property = null;
         try
         {
             property = Find(properties, name);
-            if (property is not null)
+            if (value is null) property?.GetType().InvokeMember("Delete", BindingFlags.InvokeMethod, null, property, null);
+            else if (property is not null)
                 property.GetType().InvokeMember("Value", BindingFlags.SetProperty, null, property, [value]);
             else
                 properties.GetType().InvokeMember("Add", BindingFlags.InvokeMethod, null, properties, [name, false, type, value]);

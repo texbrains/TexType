@@ -22,8 +22,8 @@ public sealed class SettingsCache(OfficeDispatcher ui, Hello hello)
         _ = Run(new SetInsertFormat(format), report);
 
     /// <summary>Remembers the number format the user chose last; a failure is reported through <paramref name="report"/>.</summary>
-    public void SetNumberFormat(NumberFormat format, Action<Exception> report) =>
-        _ = Run(new SetNumberFormat(format), report);
+    public void SetNumberFormat(NumberPattern format, Action<Exception> report) =>
+        _ = Run(new SetNumberPattern(format.Text), report);
 
     private async Task Run(RequestBody request, Action<Exception>? report)
     {

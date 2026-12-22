@@ -7,8 +7,10 @@ use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use convert::mathtype::equation;
 use convert::mathtype::picture::Fonts;
-use convert::omml::EquationNumber;
-use protocol::{EquationFormat, EquationNumbering, Formula, Host, NumberFormat};
+use convert::omml::{self, EquationNumber};
+use protocol::{
+    Counter, CounterStyle, EquationFormat, EquationNumbering, Formula, Host, NumberPart,
+};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -39,14 +41,14 @@ pub(super) fn produce(wanted: &Wanted) -> Result<Formula> {
     let mathml = crate::render::mathml(wanted.latex, display, wanted.fonts)?;
     match wanted.format {
         EquationFormat::WordEquation => {
-            let mut omml =
-                convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
+            let omml = convert::omml::mathml_to_omml(&mathml).map_err(|error| anyhow!(error))?;
+            let mut omml = convert::omml::insertion_omml(&omml, wanted.math_font)
+                .map_err(|error| anyhow!(error))?;
+            // the number after the document's math font: it takes the formula's font
             if let Some(numbering) = wanted.number {
                 omml = convert::omml::numbered_equation(&omml, &equation_number(numbering))
                     .map_err(|error| anyhow!(error))?;
             }
-            let mut omml = convert::omml::insertion_omml(&omml, wanted.math_font)
-                .map_err(|error| anyhow!(error))?;
             if slide {
                 omml = convert::omml::presentation_omml(&omml, wanted.size_pt)
                     .map_err(|error| anyhow!(error))?;
@@ -77,20 +79,31 @@ pub(super) fn produce(wanted: &Wanted) -> Result<Formula> {
     }
 }
 
-/// The parts of a number in `format`: chapter, section, and the separator before the equation number.
+/// The number an add-in asked for, as the converter writes it.
 pub(super) fn equation_number(numbering: &EquationNumbering) -> EquationNumber<'_> {
-    let (chapter, section, separator) = match numbering.format {
-        NumberFormat::Continuous => (false, false, "."),
-        NumberFormat::ChapterDot => (true, false, "."),
-        NumberFormat::ChapterDash => (true, false, "-"),
-        NumberFormat::SectionDot => (true, true, "."),
-        NumberFormat::SectionDash => (true, true, "-"),
-    };
     EquationNumber {
         label: &numbering.label,
-        chapter,
-        section,
-        separator,
+        parts: numbering.parts.iter().map(number_part).collect(),
+    }
+}
+
+fn number_part(part: &NumberPart) -> omml::NumberPart<'_> {
+    match part {
+        NumberPart::Text { text } => omml::NumberPart::Text(text),
+        NumberPart::Counter { counter, style } => omml::NumberPart::Counter(
+            match counter {
+                Counter::Chapter => omml::Counter::Chapter,
+                Counter::Section => omml::Counter::Section,
+                Counter::Equation => omml::Counter::Equation,
+            },
+            match style {
+                CounterStyle::Arabic => omml::CounterStyle::Arabic,
+                CounterStyle::UpperRoman => omml::CounterStyle::UpperRoman,
+                CounterStyle::LowerRoman => omml::CounterStyle::LowerRoman,
+                CounterStyle::UpperLetter => omml::CounterStyle::UpperLetter,
+                CounterStyle::LowerLetter => omml::CounterStyle::LowerLetter,
+            },
+        ),
     }
 }
 

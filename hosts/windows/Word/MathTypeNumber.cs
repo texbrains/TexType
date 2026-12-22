@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -19,7 +20,7 @@ internal static class MathTypeNumber
 {
     private static readonly XNamespace W = EquationXml.W;
 
-    public static IEnumerable<XElement> Runs(NumberFormat format)
+    public static IEnumerable<XElement> Runs(NumberPattern format)
     {
         var runs = new List<XElement>
         {
@@ -28,24 +29,66 @@ internal static class MathTypeNumber
             FieldChar("begin"),
             Instruction(@" SEQ MTEqn \h \* MERGEFORMAT "),
             FieldChar("end"),
-            Instruction("("),
         };
-        var separator = format is NumberFormat.ChapterDash or NumberFormat.SectionDash ? "-" : ".";
-        if (DocumentNumbering.UsesChapter(format))
+        foreach (var part in format.Parts)
         {
-            runs.AddRange(Visible(@" SEQ MTChap \c \* Arabic \* MERGEFORMAT "));
-            if (DocumentNumbering.UsesSection(format))
-            {
-                runs.Add(Instruction("."));
-                runs.AddRange(Visible(@" SEQ MTSec \c \* Arabic \* MERGEFORMAT "));
-            }
-            runs.Add(Instruction(separator));
+            if (part is NumberCounter counter) runs.AddRange(Visible(counter));
+            else runs.Add(Instruction(((NumberText)part).Text));
         }
-        runs.AddRange(Visible(@" SEQ MTEqn \c \* Arabic \* MERGEFORMAT "));
-        runs.Add(Instruction(")"));
         runs.Add(FieldChar("end"));
         return runs;
     }
+
+    /// <summary>
+    /// The number of a MathType object as it shows: its counters with the text between them, and the text around them;
+    /// null when it has none.
+    /// </summary>
+    public static (string Counters, NumberFrame Frame)? Shown(Range shape)
+    {
+        var paragraph = RangeQueries.ParagraphOf(shape);
+        var fields = paragraph.Fields;
+        try
+        {
+            string? number = null;
+            var values = new List<string>();
+            for (var index = 1; index <= fields.Count; index++)
+            {
+                var field = fields[index];
+                var code = field.Code;
+                try
+                {
+                    var text = code.Text ?? string.Empty;
+                    if (text.Contains("MTPlaceRef")) number = text;
+                    else if (number is not null && Counted.IsMatch(text) && !text.Contains(@"\h"))
+                    {
+                        var result = field.Result;
+                        try { values.Add(result.Text ?? string.Empty); }
+                        finally { ComObjects.Release(result); }
+                    }
+                }
+                finally
+                {
+                    ComObjects.Release(code);
+                    ComObjects.Release(field);
+                }
+            }
+            if (number is null) return null;
+            // the code's own text: before the hidden count, before the first counter, between them, after the last
+            var texts = Nested.Split(number);
+            if (values.Count == 0 || texts.Length != values.Count + 2) return null;
+            var counters = string.Concat(values.Select((value, k) => k == 0 ? value : texts[k + 1] + value));
+            return (counters, new NumberFrame(texts[1], texts[texts.Length - 1]));
+        }
+        finally
+        {
+            ComObjects.Release(fields);
+            ComObjects.Release(paragraph);
+        }
+    }
+
+    // a counter's field, and a field in another one's code (between Word's marks for its begin and end)
+    private static readonly Regex Counted = new(@"^\s*SEQ\s+MT(Chap|Sec|Eqn)\b");
+    private static readonly Regex Nested = new(@"\x13[^\x13\x15]*\x15");
 
     /// <summary>The MTPlaceRef field in the paragraph of a MathType object, if any.</summary>
     public static Field? FieldOf(Range shape)
@@ -126,12 +169,22 @@ internal static class MathTypeNumber
         }
     }
 
-    private static IEnumerable<XElement> Visible(string code) =>
-    [
-        FieldChar("begin"),
-        Instruction(code),
-        FieldChar("separate"),
-        new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "noProof")), new XElement(W + "instrText", "1")),
-        FieldChar("end"),
-    ];
+    private static IEnumerable<XElement> Visible(NumberCounter counter)
+    {
+        var series = counter.Counter switch
+        {
+            Counter.Chapter => "MTChap",
+            Counter.Section => "MTSec",
+            _ => "MTEqn",
+        };
+        return
+        [
+            FieldChar("begin"),
+            Instruction($@" SEQ {series} \c \* {NumberPattern.SwitchOf(counter.Style)} \* MERGEFORMAT "),
+            FieldChar("separate"),
+            new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "noProof")),
+                new XElement(W + "instrText", NumberPattern.Written(1, counter.Style))),
+            FieldChar("end"),
+        ];
+    }
 }

@@ -39,5 +39,12 @@ reference, and equations MathType saved are the reader's. The C# MathType codec 
   1 MathType 5 equation (`genuine/mathtype5_frac_sub`) sets the space after "=" narrower. 16 were not drawn
   (MathType's API crashed the drawing process), among them simple formulas MathType 7 drew on the test PC on
   2026-11-25. The rows stay MathType 6.9b's.
+- `numbers.jsonl`: `{format, code, shown, dialog, simple}`, **the reference for equation numbers**
+  (`hosts/windows/tests/Numbering`, `core/convert/src/omml/number_tests.rs`): 30 formats as MathType keeps them in
+  the document property `MTEquationNumber2`; `code`, the field MathType 6.9b's Insert Equation Number writes for each
+  (U+0013 and U+0015 around the fields in it); `shown`, four of its numbers: two equations of one chapter, one after a
+  section break, one after a chapter break; `dialog`, the format MathType's Format Equation Numbers dialog shows for the
+  document, `simple` when it shows its simple format. Made on 2026-12-10 in Word 16; the macros of MathType 7.9.1 for
+  this are the same code.
 
 Made with a test kit outside the repository on 2026-11-25 (MathType 6.9b and 7.9.1 on Windows, Word 16).

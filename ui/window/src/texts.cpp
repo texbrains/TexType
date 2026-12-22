@@ -1,6 +1,7 @@
 #include "texts.h"
 
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <array>
 
 QString Texts::insert() { return tr("Insert"); }
@@ -209,10 +210,11 @@ QString Texts::withDetail(const QString &text, const QString &detail)
     return detail.isEmpty() ? text : tr("%1: %2", "a message and its detail").arg(text, detail);
 }
 
-QString Texts::numberSample(int index)
+QString Texts::numberSample(const QString &format)
 {
-    static const std::array<const char *, 5> samples = {"(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)"};
-    return QString::fromLatin1(samples[size_t(index)]);
+    // MathType's notation: #C, #S and #E followed by the number 1 in the counter's style (1, I, i, A or a)
+    static const QRegularExpression counter(QStringLiteral("#[CSE]([1IiAa])"));
+    return QString(format).replace(counter, QStringLiteral("\\1"));
 }
 
 QString Texts::downloadProgress(int model, int count, qint64 done, qint64 total)

@@ -19,9 +19,11 @@ namespace TexType.Word;
 /// {MACROBUTTON MTEditEquationSection2 Equation Section (Next) {SEQ MTEqn \r \h}{SEQ MTSec \h}}
 /// </code>
 /// followed by <c>{SEQ series \r 0 \h}</c>, which restarts the Word-equation series where MathType's counter restarts.
-/// Placed: chapter 1 at the document's start; next chapter after every outline level 1 paragraph but the first
-/// (equations before it are chapter 1 and continue into it); with a section format, next section after every level 2
-/// paragraph but the first of its chapter (the same rule). A break someone else placed is kept.
+/// Placed for a format that numbers by chapter: chapter 1 at the document's start; next chapter after every outline
+/// level 1 paragraph but the first (equations before it are chapter 1 and continue into it); when it numbers by section
+/// too, next section after every level 2 paragraph but the first of its chapter (the same rule). A format by section
+/// alone (MathType's own default, <c>(#S1.#E1)</c>) counts the breaks the user places: only the one at the document's
+/// start is added, when there is none at all. A break someone else placed is kept.
 /// </summary>
 internal static class EquationBreaks
 {
@@ -40,12 +42,13 @@ internal static class EquationBreaks
     /// the Word-equation series it lacks; inside the caller's undo record. Returns where the first change was made (the
     /// numbers from there to the end may change), or null when nothing changed.
     /// </summary>
-    public static int? Ensure(Document document, NumberFormat format, string series)
+    public static int? Ensure(Document document, NumberPattern format, string series)
     {
-        if (!DocumentNumbering.UsesChapter(format)) return null;
+        var (chapters, sections) = (format.Uses(Counter.Chapter), format.Uses(Counter.Section));
+        if (!chapters && !sections) return null;
         var breaks = Breaks(document, series);
-        var sections = DocumentNumbering.UsesSection(format);
-        var missing = FieldSearch.Usable(document)
+        List<(int Position, Kind Kind)> missing = !chapters ? breaks.Count == 0 ? [(0, Kind.Start)] : []
+            : FieldSearch.Usable(document)
             ? Missing(breaks.Select(found => found.Start).ToHashSet(),
                 FieldSearch.Headings(document, WdOutlineLevel.wdOutlineLevel1).Select(h => (h.Start, h.End, h.Before, Chapter: true))
                     .Concat(sections
@@ -262,16 +265,16 @@ internal static class EquationBreaks
     }
 
     /// <summary>
-    /// Sets where the equation counters restart for <paramref name="format"/>, as MathType's format change does: at a
-    /// chapter break when the format numbers by chapter, at a section break when it numbers by section (MTEqn \r and
-    /// the Word-series \r 0); elsewhere they go on (\c). Nothing else of a break changes.
+    /// Sets where the equation counters restart for <paramref name="format"/>: at a chapter break when the format numbers
+    /// by chapter or section (a chapter begins with section 1), at a section break when it numbers by section (MTEqn \r
+    /// and the Word-series \r 0); elsewhere they go on (\c). Nothing else of a break changes.
     /// </summary>
-    public static void Retarget(Document document, NumberFormat format) =>
-        EachBreak(document, code =>
-        {
-            var restart = (code.Text ?? string.Empty).Contains("MTChap") ? DocumentNumbering.UsesChapter(format) : DocumentNumbering.UsesSection(format);
-            RetargetParagraph(code, restart);
-        });
+    public static void Retarget(Document document, NumberPattern format)
+    {
+        var sections = format.Uses(Counter.Section);
+        var chapters = sections || format.Uses(Counter.Chapter);
+        EachBreak(document, code => RetargetParagraph(code, (code.Text ?? string.Empty).Contains("MTChap") ? chapters : sections));
+    }
 
     // The break's MTEqn field and the Word-series field after it: restarting (\r) or going on (\c).
     private static void RetargetParagraph(Range breakCode, bool restart)

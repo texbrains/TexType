@@ -31,12 +31,13 @@ The .NET SDK (`dotnet`) and Node are needed; output goes to `target/windows/`. T
 dotnet build hosts/windows -c Release -p:Platform=x64
 dotnet build hosts/windows -c Release -p:Platform=x86
 target/windows/bin/ProtocolCorpus/x64/Release/net472/ProtocolCorpus.exe testing/corpus/protocol
+target/windows/bin/Numbering/x64/Release/net472/Numbering.exe testing/corpus/mathtype/numbers.jsonl
 ```
 
 `ProtocolCorpus` reads every stored message of `testing/corpus/protocol` through the add-ins' message types and JSON
 code and writes it back to the same JSON (System.Text.Json, in the test only, compares them), and checks that
-malformed messages are refused. The product identifiers the add-ins need are generated from `product.toml` at build
-time (`tools/product-csharp.mjs`).
+malformed messages are refused. `Numbering` compares the add-ins' equation numbers with MathType's own. The
+product identifiers the add-ins need are generated from `product.toml` at build time (`tools/product-csharp.mjs`).
 
 For a development run, register the built Word add-in (its Word and WPS Writer classes) for the current user with `tests/dev-register.ps1`
 (`-Platform x86` for 32-bit Office or WPS, `-Unregister` to remove it), with Word and WPS closed, and start the app

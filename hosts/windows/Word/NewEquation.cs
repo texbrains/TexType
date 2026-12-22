@@ -23,9 +23,9 @@ internal sealed class NewEquation : IEquationEdit
     private readonly Numbering? numbering;
 
     /// <summary>A numbered equation's format and series, and the format it is inserted in.</summary>
-    private sealed class Numbering(NumberFormat format, string series, EquationFormat insertFormat)
+    private sealed class Numbering(NumberPattern format, string series, EquationFormat insertFormat)
     {
-        public NumberFormat Format { get; } = format;
+        public NumberPattern Format { get; } = format;
         public string Series { get; } = series;
         public EquationFormat InsertFormat { get; } = insertFormat;
     }
@@ -75,7 +75,7 @@ internal sealed class NewEquation : IEquationEdit
             caret.Collapse(WdCollapseDirection.wdCollapseEnd);
             if (numbering is not null) EquationBreaks.SkipFollowing(caret);
             var number = numbering is { InsertFormat: EquationFormat.WordEquation }
-                ? new EquationNumbering(numbering.Series, numbering.Format)
+                ? new EquationNumbering(numbering.Series, numbering.Format.Parts)
                 : null;
             var request = new EditEquation(null, numbering?.InsertFormat, display, number, EquationLayout.MathFont(caret),
                 display ? EquationLayout.DisplayTextSize(caret) : EquationLayout.TextSize(caret));

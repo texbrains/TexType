@@ -182,8 +182,10 @@ dropped there, and a new module goes to its default place.
 - Fonts: MathType's fonts are bundled in the installer and installed by `app/src/install.rs`, on Windows and macOS.
 - Numbering and document settings are MathType's own, for Word equations too: fields (MTPlaceRef, MTEqn, MTChap,
   MTSec), the hidden chapter / section breaks (MACROBUTTON MTEditEquationSection2 in the character style
-  MTEquationSection), ZEqnNum bookmarks, and the document properties MTEquationNumber2 and MTEqnNumsOnRight. A Word
-  equation's number is Word's own numbered form whose chapter and section are MathType's counters (requirement A13).
+  MTEquationSection), ZEqnNum bookmarks, and the document properties MTEquationNumber2, MTCustomEquationNumber and
+  MTEqnNumsOnRight. The number format is MathType's notation (`(#C1.#E1)`), read in one place
+  (`hosts/windows/Shared/NumberPattern.cs`); the app gets a number's parts. A Word equation's number is Word's own
+  numbered form whose chapter and section are MathType's counters (requirement A13).
   Two limits come from Word itself: a reference made with Word's own Cross-reference dialog to a Word equation's
   number shows the whole equation, as the number is inside the equation (TexType's Insert Reference shows the number
   alone); and Word's Insert Caption numbers without the chapter, as its "include chapter number" reads only

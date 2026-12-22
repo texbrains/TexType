@@ -115,6 +115,19 @@ fn invalid_values_are_refused_by_field() {
         )),
         "style.fontProfile"
     );
+    // a number format counts the equations
+    assert_eq!(
+        field(read_text(
+            "pattern",
+            br##"{"schemaVersion":1,"numberPattern":"(#C1.#e1)"}"##
+        )),
+        "numberPattern"
+    );
+    let letters = read_text(
+        "pattern-letters",
+        br##"{"schemaVersion":1,"numberPattern":"#CA#Ea"}"##,
+    );
+    assert_eq!(letters.expect("reads").number_pattern, "#CA#Ea");
 }
 
 #[test]

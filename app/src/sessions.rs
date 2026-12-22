@@ -29,8 +29,8 @@ use crate::render::FormulaFonts;
 use anyhow::{anyhow, Result};
 use formulas::{equation_latex, mathtype_latex, mathtype_object, produce, Wanted};
 use protocol::{
-    EditEquation, EquationFormat, ErrorCode, Formula, Host, NumberFormat, Panel, PanelPlace,
-    ResponseBody, WriteFormula,
+    EditEquation, EquationFormat, ErrorCode, Formula, Host, Panel, PanelPlace, ResponseBody,
+    WriteFormula,
 };
 use settings::TextLanguage;
 use std::path::PathBuf;
@@ -177,9 +177,9 @@ pub fn set_insert_format(format: EquationFormat) -> ResponseBody {
     change_settings(|settings| settings.insert_format = format)
 }
 
-/// The answer to `setNumberFormat`: the settings with the number format the user chose last, written to the file.
-pub fn set_number_format(format: NumberFormat) -> ResponseBody {
-    change_settings(|settings| settings.number_format = format)
+/// The answer to `setNumberPattern`: the settings with the number format the user chose last, written to the file.
+pub fn set_number_pattern(pattern: String) -> ResponseBody {
+    change_settings(|settings| settings.number_pattern = pattern)
 }
 
 fn change_settings(change: impl FnOnce(&mut settings::UserSettings)) -> ResponseBody {

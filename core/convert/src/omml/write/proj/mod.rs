@@ -36,7 +36,7 @@ mod converter;
 mod numbered;
 mod projection;
 
-pub use numbered::build_numbered_equation;
+pub use numbered::{build_numbered_equation, Counter, CounterStyle, EquationNumber, NumberPart};
 
 /// An element written as the converter writes its OMML.
 pub(crate) fn element_to_string(

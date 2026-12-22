@@ -9,10 +9,10 @@ namespace TexType.Shared;
 /// in the app.
 /// </summary>
 public sealed record SettingsView(
-    EquationFormat InsertFormat, bool MathTypeDoubleClickOpensEditor, NumberFormat NumberFormat, Language Language)
+    EquationFormat InsertFormat, bool MathTypeDoubleClickOpensEditor, NumberPattern NumberFormat, Language Language)
 {
     public static readonly SettingsView Default =
-        new(EquationFormat.WordEquation, true, NumberFormat.ChapterDot, Language.System);
+        new(EquationFormat.WordEquation, true, NumberPattern.Of("(#C1.#E1)")!, Language.System);
 
     public static SettingsView From(UserSettings answer)
     {
@@ -25,8 +25,8 @@ public sealed record SettingsView(
             var opensEditor = settings.TryGet("mathtypeDoubleClickOpensEditor", out var flag)
                 ? flag as bool? ?? throw new FormatException("'mathtypeDoubleClickOpensEditor' is not true or false")
                 : Default.MathTypeDoubleClickOpensEditor;
-            var numberFormat = settings.TryGet("numberFormat", out var number)
-                ? MessageJson.NumberFormatOf(number, "numberFormat")
+            var numberFormat = settings.TryGet("numberPattern", out var pattern)
+                ? NumberPattern.Of(pattern as string ?? string.Empty) ?? throw new FormatException($"'numberPattern' is no number format: {pattern}")
                 : Default.NumberFormat;
             var language = settings.TryGet("language", out var name)
                 ? LanguageOf(name)

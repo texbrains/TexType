@@ -4,6 +4,7 @@
 use super::converter;
 use crate::omml::write::prep;
 use crate::omml::write::proj as port;
+use port::{Counter, CounterStyle, NumberPart};
 
 const MML: &str = "http://www.w3.org/1998/Math/MathML";
 
@@ -66,12 +67,14 @@ fn numbered_host_carries_the_run_fonts() {
     let omml = format!(
         "<m:oMath xmlns:m=\"{m}\" xmlns:w=\"{w}\"><m:r><w:rPr><w:rFonts w:ascii=\"Cambria Math\" /><w:sz w:val=\"24\" /></w:rPr><m:t>x</m:t></m:r></m:oMath>"
     );
-    let numbered = port::build_numbered_equation(&omml, "Equation", false, false, ".").unwrap();
+    let number = |label, parts| port::EquationNumber { label, parts };
+    let one = NumberPart::Counter(Counter::Equation, CounterStyle::Arabic);
+    let numbered = port::build_numbered_equation(&omml, &number("Equation", vec![one])).unwrap();
     assert!(numbered.contains(&format!(
         "<eqArrPr><maxDist p4:val=\"1\" xmlns:p4=\"{m}\" /><ctrlPr><rPr xmlns=\"{w}\">\
          <rFonts p6:ascii=\"Cambria Math\" xmlns:p6=\"{w}\" /><sz p6:val=\"24\" xmlns:p6=\"{w}\" /><i /></rPr></ctrlPr></eqArrPr>"
     )), "{numbered}");
-    assert!(port::build_numbered_equation(&omml, "Eq\\1", false, false, ".").is_err());
-    assert!(port::build_numbered_equation(&omml, "Eq", true, false, "/").is_err());
-    assert!(port::build_numbered_equation(&omml, "Eq", false, true, ".").is_err());
+    assert!(port::build_numbered_equation(&omml, &number("Eq\\1", vec![one])).is_err());
+    assert!(port::build_numbered_equation(&omml, &number("Eq", vec![])).is_err());
+    assert!(port::build_numbered_equation(&omml, &number("Eq", vec![one, one])).is_err());
 }

@@ -64,9 +64,9 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         }
         var plans = Plans();
         Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(),
-            new EquationNumbering(series, format), Texts.UndoNumberEquations,
+            series, format, Texts.UndoNumberEquations,
             before: () => DocumentNumbering.SetFormat(document, format),
-            afterEquations: () =>
+            afterEquations: _ =>
             {
                 for (var index = mathTypes.Count - 1; index >= 0; index--)
                     AddMathTypeNumber(document, mathTypes[index].Range, format, plans[index]);
@@ -96,15 +96,16 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         }
         var mathTypes = pick.Where(equation => equation.Format == EquationFormat.MathType).ToList();
         var first = pick.Min(equation => equation.Range.Start);
-        Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(), null,
-            Texts.UndoRemoveNumbers,
+        Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(),
+            series, null, Texts.UndoRemoveNumbers,
             before: () => { },
-            afterEquations: () => mathTypes.AsEnumerable().Reverse().ToList().ForEach(equation => MathTypeNumber.Remove(equation.Range)),
+            afterEquations: _ => mathTypes.AsEnumerable().Reverse().ToList().ForEach(equation => MathTypeNumber.Remove(equation.Range)),
             held: mathTypes,
             update: () => NumberUpdate.From(document, first, series, through: pick.Max(equation => equation.Range.Start)));
     }
 
-    public void ChangeFormat(NumberFormat format, SettingsView settings)
+    /// <summary>The document's number format changed to <paramref name="format"/>: every number of it, and its breaks and references, follow.</summary>
+    public void ChangeFormat(NumberPattern format, SettingsView settings)
     {
         var (document, _, series) = Numbering(settings);
         List<FoundEquation> found;
@@ -115,16 +116,16 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         Release(found.Except(pick));
         var mathTypes = pick.Where(equation => equation.Format == EquationFormat.MathType).ToList();
         Renumber(document, pick.Where(equation => equation.Format == EquationFormat.WordEquation).ToList(),
-            new EquationNumbering(series, format), Texts.UndoNumberFormat,
+            series, format, Texts.UndoNumberFormat,
             before: () =>
             {
                 DocumentNumbering.SetFormat(document, format);
                 EquationBreaks.Retarget(document, format);
             },
-            afterEquations: () =>
+            afterEquations: changes =>
             {
                 for (var index = mathTypes.Count - 1; index >= 0; index--)
-                    ReplaceMathTypeNumber(mathTypes[index].Range, format);
+                    changes.AddRange(ReplaceMathTypeNumber(mathTypes[index].Range, format));
                 // the breaks only where numbers count from them: in a document without numbers a hidden break at its
                 // start would give text written there its hidden style (WPS, measured: the text replaced in the whole
                 // document took it)
@@ -135,13 +136,13 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
     }
 
     /// <summary>A reference at the end of the selection to the numbered equation chosen in the dialog.</summary>
-    public void InsertReference()
+    public void InsertReference(SettingsView settings)
     {
         var document = word.ActiveDocument;
         var selection = word.Selection;
         var caret = selection.Range;
         caret.Collapse(WdCollapseDirection.wdCollapseEnd);
-        var targets = EquationReferences.Targets(document);
+        var targets = EquationReferences.Targets(document, DocumentNumbering.Format(document, settings.NumberFormat));
         try
         {
             if (targets.Count == 0)
@@ -152,8 +153,10 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             var before = targets.FindLastIndex(target => target.Equation.Range.Start < caret.Start);
             var chosen = ReferenceDialog.Show(Feedback.Owner(word), targets, Math.Max(0, before));
             if (chosen < 0) return;
+            var target = targets[chosen];
+            var frame = target.Equation.Format == EquationFormat.WordEquation ? EquationReferences.FrameOf(target.Equation) : null;
             using (new DocumentWrite(word, Texts.UndoInsertReference, caret))
-                EquationReferences.Insert(document, targets[chosen], caret);
+                EquationReferences.Insert(document, target, frame, caret);
         }
         finally
         {
@@ -193,23 +196,23 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         }
     }
 
-    // The Word equations get their new numbers from the app (none: there are none, only the changes around them run);
-    // everything in one undo entry, every number updated at its end. Whatever inserts or deletes text next to an
-    // equation (MathType numbers, breaks) runs after the Word equations are written: an insertion right before an
-    // equation's range drags the range's start along (Word 16, measured: a rewritten MathType number in the paragraph
-    // before made the next equation's range start inside it). A Word equation the user changed while the app worked is
-    // left as it is and listed. The document is released at the end; the ribbon is told (the format menu shows the
-    // document's format).
-    private void Renumber(Document document, List<FoundEquation> equations, EquationNumbering? number, string undoName,
-        Action before, Action afterEquations, List<FoundEquation> held, Action update, Action? restart = null)
+    // The Word equations get their new numbers from the app, in <format> (none: their numbers are taken off; without Word
+    // equations only the changes around them run); everything in one undo entry, every number updated at its end. Whatever
+    // inserts or deletes text next to an equation (MathType numbers, breaks) runs after the Word equations are written, in
+    // <afterEquations>, which adds the references to write again after its numbers: an insertion right before an equation's
+    // range drags the range's start along (Word 16, measured: a rewritten MathType number in the paragraph before made the
+    // next equation's range start inside it). A Word equation the user changed while the app worked is left as it is and
+    // listed. The document is released at the end; the ribbon is told (the format menu shows the document's format).
+    private void Renumber(Document document, List<FoundEquation> equations, string series, NumberPattern? format, string undoName,
+        Action before, Action<List<ReferenceChange>> afterEquations, List<FoundEquation> held, Action update, Action? restart = null)
     {
         void Write(IReadOnlyList<Converted>? converted, IReadOnlyList<string> exports)
         {
             using var batch = new FormulaBatch(word, undoName);
             foreach (var equation in held) batch.Hold(equation.Range);
             // the bookmarks references point at, put back over each rewritten number (none when the number is removed)
-            var bookmarks = new List<List<string>>();
-            var renames = new List<(string Old, string New)>();
+            var marks = new List<NumberMarks>();
+            var changes = new List<ReferenceChange>();
             for (var index = 0; index < equations.Count; index++)
             {
                 switch (converted![index])
@@ -219,20 +222,23 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
                     case ConvertedFormula formula:
                         batch.Add(equations[index].Range.Duplicate, WriteItem.Of(formula.Formula), new Placement(Shape.Display),
                             originalPackage: exports[index]);
-                        bookmarks.Add(number is null ? [] : EquationReferences.BookmarksIn(equations[index].Range));
+                        marks.Add(format is null ? NumberMarks.None : EquationReferences.MarksOnEquation(equations[index].Range, exports[index]));
                         break;
                     default: throw new ProtocolException($"the app's result is {converted[index].GetType().Name}");
                 }
             }
             batch.Run(before: before, after: () =>
             {
-                afterEquations();
-                EquationReferences.Rewrite(document, renames);
+                afterEquations(changes);
+                EquationReferences.Rewrite(document, changes);
                 update();
-            }, each: (index, range) => renames.AddRange(EquationReferences.Rebind(document, bookmarks[index], range, mathType: false)),
-                restart: () =>
+            }, each: (index, range) =>
+            {
+                if (format is not null)
+                    changes.AddRange(EquationReferences.Rebind(document, marks[index], range, mathType: false, NumberFrame.Of(format)));
+            }, restart: () =>
                 {
-                    renames.Clear();
+                    changes.Clear();
                     restart?.Invoke();
                 });
             changed();
@@ -249,10 +255,11 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         try
         {
             exports = equations.Select(equation => equation.Export()).ToList();
+            var number = format is null ? null : new EquationNumbering(series, format.Parts);
             request = new NumberEquations(
                 equations.Select((equation, index) =>
-                    new NumberEquation(EquationXml.ForApp(exports[index]), EquationLayout.EquationSize(equation.Range))).ToArray(),
-                number, EquationLayout.MathFont(equations[0].Range));
+                    new NumberEquation(EquationXml.ForApp(exports[index]), EquationLayout.EquationSize(equation.Range), number)).ToArray(),
+                EquationLayout.MathFont(equations[0].Range));
         }
         catch
         {
@@ -293,7 +300,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         }
     }
 
-    private (Document Document, NumberFormat Format, string Series) Numbering(SettingsView settings)
+    private (Document Document, NumberPattern Format, string Series) Numbering(SettingsView settings)
     {
         var document = word.ActiveDocument;
         return (document, DocumentNumbering.Format(document, settings.NumberFormat), DocumentNumbering.Label(word, document));
@@ -327,7 +334,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
     }
 
     // TAB and MathType's number after the object, and the paragraph laid out as a numbered display equation.
-    private static void AddMathTypeNumber(Document document, Range shape, NumberFormat format, MathTypeLayout.Plan plan)
+    private static void AddMathTypeNumber(Document document, Range shape, NumberPattern format, MathTypeLayout.Plan plan)
     {
         var after = document.Range(shape.End, shape.End);
         try
@@ -351,14 +358,11 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
         finally { ComObjects.Release(paragraph); }
     }
 
-    // MathType's number written again in another format, where it was.
-    private static void ReplaceMathTypeNumber(Range shape, NumberFormat format)
+    // MathType's number written again in another format, where it was; the references to write again.
+    private static List<ReferenceChange> ReplaceMathTypeNumber(Range shape, NumberPattern format)
     {
-        var paragraph = RangeQueries.ParagraphOf(shape);
-        List<string> bookmarks;
-        try { bookmarks = EquationReferences.BookmarksIn(paragraph); }
-        finally { ComObjects.Release(paragraph); }
-        if (MathTypeNumber.Delete(shape) is not { } start) return;
+        var marks = EquationReferences.MarksOnMathType(shape);
+        if (MathTypeNumber.Delete(shape) is not { } start) return [];
         // WPS: where the number was, read again: deleting a number a reference points at changed the text before the
         // object (12.1.0.29690, measured: 32 characters), and the number ends the object's paragraph
         if (OfficeHost.IsWps) start = ParagraphEnd(shape) - 1;
@@ -368,7 +372,7 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(MathTypeNumber.Runs(format).ToArray())))
                 XmlImport.Finish(at, pending);
             var document = shape.Document;
-            try { EquationReferences.Rebind(document, bookmarks, shape, mathType: true); }
+            try { return EquationReferences.Rebind(document, marks, shape, mathType: true, NumberFrame.Of(format)); }
             finally { ComObjects.Release(document); }
         }
         finally

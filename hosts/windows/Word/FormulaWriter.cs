@@ -10,7 +10,7 @@ namespace TexType.Word;
 internal abstract class WriteItem
 {
     /// <summary>The item for the app's formula; <paramref name="number"/> numbers a MathType object (a Word equation's number is in its OMML).</summary>
-    public static WriteItem Of(Formula formula, NumberFormat? number = null) => formula switch
+    public static WriteItem Of(Formula formula, NumberPattern? number = null) => formula switch
     {
         WordEquationFormula equation => new EquationItem(EquationXml.Parse(equation.Omml), equation.FontSizePt),
         MathTypeFormula mathType => new MathTypeItem(mathType, number),
@@ -31,12 +31,12 @@ internal sealed class EquationItem(XElement omml, double fontSizePt) : WriteItem
 /// A MathType object; with <see cref="Number"/>, MathType's number field after it (a numbered display equation). The
 /// picture's depth below the baseline is checked here: Word lowers a run by at most 1584 pt.
 /// </summary>
-internal sealed class MathTypeItem(MathTypeFormula formula, NumberFormat? number = null) : WriteItem
+internal sealed class MathTypeItem(MathTypeFormula formula, NumberPattern? number = null) : WriteItem
 {
     public MathTypeFormula Formula { get; } = formula.DepthPt is >= 0 and <= 1584
         ? formula
         : throw new ProtocolException($"the app's MathType picture reaches {formula.DepthPt} pt below its baseline");
-    public NumberFormat? Number { get; } = number;
+    public NumberPattern? Number { get; } = number;
 }
 
 internal sealed class TextItem(string text) : WriteItem

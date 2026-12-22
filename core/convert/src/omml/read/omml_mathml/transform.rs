@@ -159,18 +159,14 @@ fn extract_single_omath(omml: &str) -> Result<(Doc, NodeId), String> {
     Ok((equation_doc, equation))
 }
 
-/// StripNativeEquationNumber (allowUnboundDirectSequence: false): the # and SEQ number that numbered_omml
-/// writes. The older generated forms (a placeholder number, a REF to a number bookmark) are not ours.
+/// StripNativeEquationNumber (allowUnboundDirectSequence: false): the # and the number after it, in any format, as
+/// `write::proj::numbered` writes them. The older generated forms (a placeholder number, a REF to a number bookmark) are
+/// not ours.
 pub fn strip_native_equation_number(word_open_xml: &str) -> Result<(Doc, NodeId), String> {
     let (mut doc, mut equation) = extract_single_omath(word_open_xml)?;
     let mut removed = 0;
-    while let Some((body, separator_index)) = try_resolve_native_equation_number(&doc, equation) {
-        equation = strip_equation_number_wrapper_body(
-            &mut doc,
-            body,
-            separator_index,
-            "The generated equation-number wrapper contains no formula body.",
-        )?;
+    while let Some((row, number_at)) = numbered_row(&doc, equation) {
+        equation = formula_before_number(&mut doc, row, number_at)?;
         doc.root = Some(equation);
         removed += 1;
         if removed > 8 {
@@ -214,158 +210,77 @@ fn current_math_run_text(doc: &Doc, run: NodeId) -> String {
         .collect()
 }
 
-fn strip_equation_number_wrapper_body(
-    doc: &mut Doc,
-    body: NodeId,
-    separator_index: usize,
-    empty_body_message: &str,
-) -> Result<NodeId, String> {
-    let body_elements = doc.elements(body);
-    if separator_index >= body_elements.len() {
-        return Err(invalid_data(
-            "The equation-number wrapper separator is outside its equation body.",
-        ));
-    }
-    let mut formula_elements: Vec<NodeId> = body_elements[..separator_index]
-        .iter()
-        .map(|&element| doc.deep_clone(element))
-        .collect();
-    let separator = body_elements[separator_index];
-    let separator_text = current_math_run_text(doc, separator);
-    if separator_text.encode_utf16().count() > 1 && separator_text.ends_with('#') {
-        let merged_tail = doc.deep_clone(separator);
-        let tail_texts = current_math_run_text_elements(doc, merged_tail);
-        if let Some(&last_text) = tail_texts.last() {
-            let value = doc.value(last_text);
-            if let Some(stripped) = value.strip_suffix('#') {
-                let stripped = stripped.to_string();
-                doc.set_value(last_text, &stripped);
-            }
-            if tail_texts.iter().any(|&text| !doc.value(text).is_empty()) {
-                formula_elements.push(merged_tail);
-            }
-        }
-    }
-    if formula_elements.is_empty() {
-        return Err(invalid_data(empty_body_message));
-    }
-    let equation = new_element(doc, M, "oMath");
-    for element in formula_elements {
-        doc.append(equation, element);
-    }
-    Ok(equation)
-}
-
-fn try_resolve_word_native_equation_number_host(
-    doc: &Doc,
-    equation: NodeId,
-) -> Option<(NodeId, usize, NodeId)> {
-    let root_children: Vec<NodeId> = doc
-        .elements(equation)
-        .into_iter()
-        .filter(|&element| !doc.is(element, M, "ctrlPr"))
-        .collect();
-    if root_children.len() != 1 || !doc.is(root_children[0], M, "eqArr") {
+/// The row of a numbered equation and the run in it with the "#" before the number: the equation is an equation array
+/// of one row, and the number is what follows the last "#" that a SEQ field comes after.
+fn numbered_row(doc: &Doc, equation: NodeId) -> Option<(NodeId, usize)> {
+    let mut content = doc.elements(equation);
+    content.retain(|&element| !doc.is(element, M, "ctrlPr"));
+    let &[array] = content.as_slice() else {
+        return None;
+    };
+    if !doc.is(array, M, "eqArr") {
         return None;
     }
-    let entries = doc.elements_named(root_children[0], M, "e");
-    if entries.len() != 1 {
+    let &[row] = doc.elements_named(array, M, "e").as_slice() else {
         return None;
-    }
-    let candidate_body = entries[0];
-    let children = doc.elements(candidate_body);
-    let mut found = None;
-    for index in 0..children.len().saturating_sub(1) {
-        let separator = children[index];
-        if !doc.is(separator, M, "r") {
-            continue;
-        }
-        if !current_math_run_text(doc, separator).ends_with('#') {
-            continue;
-        }
-        let delimiter = children[index + 1];
-        if !doc.is(delimiter, M, "d") || !is_word_native_equation_number_delimiter(doc, delimiter) {
-            continue;
-        }
-        if children[index + 2..]
-            .iter()
-            .any(|&element| !doc.is(element, M, "ctrlPr"))
-        {
-            continue;
-        }
-        if found.is_some() {
-            return None;
-        }
-        found = Some((candidate_body, index, delimiter));
-    }
-    found
+    };
+    let children = doc.elements(row);
+    let number_at = (0..children.len()).rev().find(|&index| {
+        doc.is(children[index], M, "r")
+            && current_math_run_text(doc, children[index]).contains('#')
+            && has_sequence_field(doc, &children[index + 1..])
+    })?;
+    Some((row, number_at))
 }
 
-fn is_word_native_equation_number_delimiter(doc: &Doc, delimiter: NodeId) -> bool {
-    if doc.elements_named(delimiter, M, "e").len() != 1 {
-        return false;
-    }
-    let properties = doc.element(delimiter, M, "dPr");
-    let begin =
-        child_path(doc, properties, &[(M, "begChr")]).and_then(|e| doc.attr_ns(e, M, "val"));
-    let end = child_path(doc, properties, &[(M, "endChr")]).and_then(|e| doc.attr_ns(e, M, "val"));
-    if begin.is_some_and(|b| !b.is_empty() && b != "(") {
-        return false;
-    }
-    if end.is_some_and(|e| !e.is_empty() && e != ")") {
-        return false;
-    }
-    true
-}
-
-fn try_resolve_native_equation_number(doc: &Doc, equation: NodeId) -> Option<(NodeId, usize)> {
-    let equation_arrays = doc.elements_named(equation, M, "eqArr");
-    if equation_arrays.len() != 1 {
-        return None;
-    }
-    let entries = doc.elements_named(equation_arrays[0], M, "e");
-    if entries.len() != 1 {
-        return None;
-    }
-    let candidate_body = entries[0];
-    let children = doc.elements(candidate_body);
-    for index in 0..children.len().saturating_sub(1) {
-        let candidate_separator = children[index];
-        if !doc.is(candidate_separator, M, "r") {
-            continue;
-        }
-        if !current_math_run_text(doc, candidate_separator).ends_with('#') {
-            continue;
-        }
-        let candidate_number = children[index + 1];
-        if !doc.is(candidate_number, M, "d") {
-            continue;
-        }
-        let native_number = matches!(
-            try_resolve_word_native_equation_number_host(doc, equation),
-            Some((_, native_index, native_number)) if native_index == index && native_number == candidate_number
-        );
-        if native_number && is_direct_sequence_delimiter(doc, candidate_number) {
-            return Some((candidate_body, index));
-        }
-    }
-    None
-}
-
-fn is_direct_sequence_delimiter(doc: &Doc, delimiter: NodeId) -> bool {
+fn has_sequence_field(doc: &Doc, elements: &[NodeId]) -> bool {
     // RegexOptions.IgnoreCase | CultureInvariant: only ASCII letters fold to these.
     static SEQ: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"\b[Ss][Ee][Qq]\s+(?:"[^"]+"|[^\s\\]+)"#).unwrap());
-    let mut field_code: String = current_omml_text_elements(doc, delimiter, W, "instrText")
-        .into_iter()
-        .map(|t| doc.value(t))
+    // (a field's code is math text where Word or WPS saved it)
+    let text = |local: &str, ns: &str| -> String {
+        elements
+            .iter()
+            .flat_map(|&element| current_omml_text_elements(doc, element, ns, local))
+            .map(|text| doc.value(text))
+            .collect()
+    };
+    SEQ.is_match(&text("instrText", W)) || SEQ.is_match(&text("t", M))
+}
+
+/// What stands before the "#" in the row's run `number_at`, as an equation. The run may hold the formula's end (Word
+/// joins runs of the same look): it stays, up to the "#".
+fn formula_before_number(doc: &mut Doc, row: NodeId, number_at: usize) -> Result<NodeId, String> {
+    let elements = doc.elements(row);
+    let mut formula: Vec<NodeId> = elements[..number_at]
+        .iter()
+        .map(|&element| doc.deep_clone(element))
         .collect();
-    field_code.extend(
-        current_omml_text_elements(doc, delimiter, M, "t")
-            .into_iter()
-            .map(|t| doc.value(t)),
-    );
-    SEQ.is_match(&field_code)
+    let end = doc.deep_clone(elements[number_at]);
+    let texts = current_math_run_text_elements(doc, end);
+    let split = texts
+        .iter()
+        .rposition(|&text| doc.value(text).contains('#'))
+        .expect("the run holds the #");
+    let value = doc.value(texts[split]);
+    let (kept, _) = value.rsplit_once('#').expect("the text holds the #");
+    doc.set_value(texts[split], kept);
+    for &text in &texts[split + 1..] {
+        doc.set_value(text, "");
+    }
+    if !current_math_run_text(doc, end).is_empty() {
+        formula.push(end);
+    }
+    if formula.is_empty() {
+        return Err(invalid_data(
+            "The generated equation-number wrapper contains no formula body.",
+        ));
+    }
+    let equation = new_element(doc, M, "oMath");
+    for element in formula {
+        doc.append(equation, element);
+    }
+    Ok(equation)
 }
 
 // ---- recovery passes -----------------------------------------------------------

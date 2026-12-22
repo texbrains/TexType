@@ -108,12 +108,12 @@ pub async fn latex_to_equations(host: Host, request: LatexToEquations) -> Respon
 /// failures are about the OMML read, never the engine's, so they are passed on as they are.
 pub async fn number_equations(request: NumberEquations) -> ResponseBody {
     blocking(move || {
-        let number = request.number.as_ref().map(formulas::equation_number);
         let equations = request
             .equations
             .iter()
             .map(|equation| {
                 failure_as_is(|| {
+                    let number = equation.number.as_ref().map(formulas::equation_number);
                     let omml = convert::omml::renumbered(
                         &equation.word_open_xml,
                         number.as_ref(),

@@ -25,6 +25,9 @@
 #   numbers                         JSON: each numbered equation (Word equation or MathType number): its kind and the
 #                                   results of its visible SEQ fields (chapter, section, equation)
 #   xnumbers                        the same read from the saved file (out-of-process COM sees no equations in WPS)
+#   shown                           JSON: each equation number of the saved file as a reader sees it, brackets included
+#   breaks                          JSON: each chapter / section break of the saved file: its label and its counters' fields
+#   property -Name <name> [-Where <value> -Times 2]   the document's custom property, set first with -Times 2
 #   undo | redo [-Times n]
 #   chars -Index p                  paragraph p's characters as code points (Word: hidden field markers read as nothing)
 #   body-xml                        JSON: each paragraph's XML without the formulas (see the action)
@@ -423,7 +426,11 @@ switch ($Action) {
     'set up; ' + $cc
   }
   'set-text' {
+    # (emptied first, in the body style: text set over a document of equations goes into one of them)
     $d = Get-Doc
+    $d.Content.Delete() | Out-Null
+    $d.Paragraphs.Item(1).Style = -1
+    $d.Content.Font.Reset()
     $d.Content.Text = $Name.Replace("`n", "`r")
     'text set: ' + $d.Paragraphs.Count + ' paragraphs'
   }
@@ -617,6 +624,94 @@ switch ($Action) {
       if ($kind) { $out += @{ kind = $kind; parts = @($parts); text = $text } }
     }
     Out-Json @($out)
+  }
+  'shown' {
+    # JSON: each equation number of the saved file as a reader sees it, with its brackets and words: "word [1-1]" (a Word
+    # equation: what follows its "#"), "mathtype (1.1)" (MathType's field, its fields' results in their places)
+    $x = Read-Saved (Get-Doc)
+    $w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    $m = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
+    $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+    $ns.AddNamespace('w', $w); $ns.AddNamespace('m', $m)
+    # a Word equation's text without its fields' codes; the brackets of a delimiter around what is in it
+    $script:open = @(); $script:text = ''
+    function Read-Math($node) {
+      foreach ($n in $node.ChildNodes) {
+        switch ($n.LocalName) {
+          'd' {
+            $side = { param($name, $default) $c = $n.SelectSingleNode('m:dPr/m:' + $name, $ns); if ($c) { $c.GetAttribute('val', $m) } else { $default } }
+            $script:text += (& $side 'begChr' '('); Read-Math $n; $script:text += (& $side 'endChr' ')')
+          }
+          'fldChar' {
+            switch ($n.GetAttribute('fldCharType', $w)) {
+              'begin' { $script:open += 'code' }
+              'separate' { $script:open[$script:open.Count - 1] = 'result' }
+              'end' { $script:open = @($script:open | Select-Object -First ($script:open.Count - 1)) }
+            }
+          }
+          't' { if ($script:open -notcontains 'code') { $script:text += $n.InnerText } }
+          'instrText' { }
+          default { Read-Math $n }
+        }
+      }
+    }
+    $out = @()
+    foreach ($n in $x.SelectNodes('//w:body//m:oMath|//w:body//w:instrText[contains(., "MTPlaceRef")]', $ns)) {
+      if ($n.LocalName -eq 'oMath') {
+        $script:open = @(); $script:text = ''
+        Read-Math $n
+        if ($script:text.Contains('#') -and $n.InnerXml -match 'SEQ') { $out += 'word ' + $script:text.Substring($script:text.LastIndexOf('#') + 1) }
+        continue
+      }
+      # the runs from MTPlaceRef to the end of its field: its own code text, and the results of the fields in it
+      $text = $n.InnerText.Substring($n.InnerText.IndexOf('MERGEFORMAT') + 11); $depth = 0; $result = $false
+      for ($r = $n.ParentNode.NextSibling; $r -and $depth -ge 0; $r = $r.NextSibling) {
+        if ($r.LocalName -eq 'fldSimple') { $text += $r.InnerText; continue }
+        foreach ($c in $r.ChildNodes) {
+          if ($c.LocalName -eq 'fldChar') {
+            switch ($c.GetAttribute('fldCharType', $w)) {
+              'begin' { $depth++; $result = $false }
+              'separate' { if ($depth -eq 0) { $depth = -1 } else { $result = $true } }
+              'end' { $depth--; $result = $false }
+            }
+          }
+          elseif ($c.LocalName -in 'instrText', 't' -and $depth -ge 0 -and ($depth -eq 0 -or $result)) { $text += $c.InnerText }
+        }
+      }
+      $out += 'mathtype ' + $text.Trim()
+    }
+    Out-Json @($out)
+  }
+  'breaks' {
+    # JSON: each chapter / section break of the saved file: its label and what its fields do with the counters
+    # ("Equation Chapter 1 Section 1 | MTEqn \r | MTSec \r 1 | MTChap \r 1 | Equation \r 0")
+    $x = Read-Saved (Get-Doc)
+    $ns = New-Object Xml.XmlNamespaceManager($x.NameTable)
+    $ns.AddNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main')
+    $out = @()
+    foreach ($p in $x.SelectNodes('//w:body//w:p[.//w:instrText[contains(., "MTEditEquationSection")]]', $ns)) {
+      $code = -join @($p.SelectNodes('.//w:instrText', $ns) | ForEach-Object { $_.InnerText })
+      $line = [regex]::Match($code, 'MTEditEquationSection2?\s+(.*?)\s*SEQ').Groups[1].Value
+      foreach ($s in [regex]::Matches($code, 'SEQ\s+(\S+)\s+((?:\\[rc](?:\s+\d+)?\s+)?)\\h')) { $line += ' | ' + ($s.Groups[1].Value + ' ' + $s.Groups[2].Value).Trim() }
+      foreach ($s in [regex]::Matches($code, 'ADDIN\s+(.*?)\s*$')) { $line += ' | ADDIN ' + $s.Groups[1].Value }
+      $out += $line
+    }
+    Out-Json @($out)
+  }
+  'property' {
+    # the document's custom property -Name; with -Times 2 it is set to -Where first (as MathType's dialog sets its format)
+    $properties = (Get-Doc).CustomDocumentProperties
+    $get = { param($o, $member, $arguments) [System.__ComObject].InvokeMember($member, [Reflection.BindingFlags]::GetProperty, $null, $o, $arguments) }
+    $found = $null
+    for ($i = 1; $i -le (& $get $properties 'Count' $null); $i++) {
+      $each = & $get $properties 'Item' @($i)
+      if ((& $get $each 'Name' $null) -eq $Name) { $found = $each }
+    }
+    if ($Times -eq 2) {
+      if ($found) { [System.__ComObject].InvokeMember('Value', [Reflection.BindingFlags]::SetProperty, $null, $found, @($Where)) }
+      else { $found = [System.__ComObject].InvokeMember('Add', [Reflection.BindingFlags]::InvokeMethod, $null, $properties, @($Name, $false, 4, $Where)) }
+    }
+    if ($found) { [string](& $get $found 'Value' $null) } else { '(none)' }
   }
   'lock-text' {
     # the first occurrence of the text in a rich text content control whose contents cannot be changed

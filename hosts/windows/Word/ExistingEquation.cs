@@ -18,12 +18,15 @@ internal sealed class ExistingEquation : IEquationEdit
     // The equation's range; Word moves it along with edits elsewhere while the app makes the formula.
     private readonly Range range;
     private readonly bool display;
+    // the format its number is written in again (null: it has none)
+    private readonly NumberPattern? numberFormat;
 
-    private ExistingEquation(WordApplication word, Range range, bool display, EditEquation request)
+    private ExistingEquation(WordApplication word, Range range, bool display, NumberPattern? numberFormat, EditEquation request)
     {
         this.word = word;
         this.range = range;
         this.display = display;
+        this.numberFormat = numberFormat;
         Request = request;
     }
 
@@ -32,8 +35,9 @@ internal sealed class ExistingEquation : IEquationEdit
     /// <summary>
     /// The equation <paramref name="selection"/> is in, or null when it is in none; a caret at an equation's start or
     /// end is in it where <paramref name="atEdge"/> says so (<see cref="EquationLocator.AtCaret"/>).
+    /// <paramref name="numberFormat"/> is the format of a document that has none.
     /// </summary>
-    public static ExistingEquation? At(WordApplication word, Selection selection, NumberFormat numberFormat, Func<bool> atEdge)
+    public static ExistingEquation? At(WordApplication word, Selection selection, NumberPattern numberFormat, Func<bool> atEdge)
     {
         var selected = selection.Range;
         OMath? math = null;
@@ -44,11 +48,13 @@ internal sealed class ExistingEquation : IEquationEdit
             if (math is null) return null;
             range = math.Range;
             var display = math.Type == WdOMathType.wdOMathDisplay;
+            var number = Numbering(range, numberFormat);
             var request = new EditEquation(
-                EquationXml.ForApp(Export(range)), EquationFormat.WordEquation, display, Numbering(range, numberFormat),
+                EquationXml.ForApp(Export(range)), EquationFormat.WordEquation, display,
+                number is { } numbered ? new EquationNumbering(numbered.Series, numbered.Format.Parts) : null,
                 EquationLayout.MathFont(range),
                 EquationLayout.EquationSize(range));
-            var equation = new ExistingEquation(word, range, display, request);
+            var equation = new ExistingEquation(word, range, display, number?.Format, request);
             range = null;
             return equation;
         }
@@ -65,8 +71,8 @@ internal sealed class ExistingEquation : IEquationEdit
         if (formula is not WordEquationFormula)
             throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
-        var bookmarks = Request.Number is null ? [] : EquationReferences.BookmarksIn(range);
-        Action<Range>? updateNumber = Request.Number is null ? null : written =>
+        var marks = numberFormat is null ? NumberMarks.None : EquationReferences.MarksOnEquation(range, Request.WordOpenXml!);
+        Action<Range>? updateNumber = numberFormat is null ? null : written =>
         {
             var document = written.Document;
             try
@@ -75,7 +81,8 @@ internal sealed class ExistingEquation : IEquationEdit
                 // number on an equation of chapter 1); an update of every number puts them right
                 if (OfficeHost.IsWps) NumberUpdate.Numbers(document);
                 else NumberUpdate.Fields(written);
-                EquationReferences.Rewrite(document, EquationReferences.Rebind(document, bookmarks, written, mathType: false));
+                EquationReferences.Rewrite(document,
+                    EquationReferences.Rebind(document, marks, written, mathType: false, NumberFrame.Of(numberFormat)));
             }
             finally
             {
@@ -89,11 +96,11 @@ internal sealed class ExistingEquation : IEquationEdit
 
     // A numbered equation's series and the document's number format (the user's when the document has none); none for
     // an equation without a number.
-    private static EquationNumbering? Numbering(Range equation, NumberFormat fallback)
+    private static (string Series, NumberPattern Format)? Numbering(Range equation, NumberPattern fallback)
     {
         if (!(equation.Text ?? string.Empty).Contains("#") || DocumentNumbering.SeriesIn(equation) is not { } series) return null;
         var document = equation.Document;
-        try { return new EquationNumbering(series, DocumentNumbering.Format(document, fallback)); }
+        try { return (series, DocumentNumbering.Format(document, fallback)); }
         finally { ComObjects.Release(document); }
     }
 

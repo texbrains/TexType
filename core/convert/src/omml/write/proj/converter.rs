@@ -871,11 +871,11 @@ pub fn finish_omml(
 
 // ---- Numbered host (WordOmmlEquationNumbers.BuildWordNativeNumberedOmml) --------------------------------
 
-/// The Word-native numbered host around a semantic OMML equation: the formula, "#" and, in brackets, the number nodes
-/// `number` makes, in an equation array (maxDist 1). Shared by every numbered form.
+/// The Word-native numbered host around a semantic OMML equation: the formula, "#" and the nodes `number` makes, in an
+/// equation array (maxDist 1). The runs made here have the font and size of the formula's mathematical runs.
 pub(super) fn numbered_host(
     semantic_omml: &str,
-    number: impl FnOnce(&mut NumberedBuilder) -> Result<Vec<NodeId>, String>,
+    number: impl FnOnce(&mut NumberedBuilder) -> Vec<NodeId>,
 ) -> Result<String, String> {
     let (mut doc, equation) = parse_preserving(&extract_single_omath(semantic_omml)?)?;
     let formula_nodes: Vec<NodeId> = doc
@@ -889,7 +889,13 @@ pub(super) fn numbered_host(
         ));
     }
 
-    let word_run_properties = doc.descendants_named(equation, W, "rPr");
+    // (a run of normal text, m:nor, has the text's font)
+    let mut word_run_properties = doc.descendants_named(equation, W, "rPr");
+    word_run_properties.retain(|&properties| {
+        let run = doc.ancestors(properties)[0];
+        let normal = doc.element(run, M, "rPr");
+        normal.is_none_or(|normal| doc.element(normal, M, "nor").is_none())
+    });
     let representative_run_properties = word_run_properties
         .iter()
         .copied()
@@ -900,18 +906,7 @@ pub(super) fn numbered_host(
         doc: &mut doc,
         representative: representative_run_properties,
     };
-    let number_nodes = number(&mut builder)?;
-
-    let control = builder.control_properties();
-    let delimiter_properties = builder.math_element("dPr");
-    builder.doc.append(delimiter_properties, control);
-    let delimiter_body = builder.math_element("e");
-    for node in number_nodes {
-        builder.doc.append(delimiter_body, node);
-    }
-    let delimiter = builder.math_element("d");
-    builder.doc.append(delimiter, delimiter_properties);
-    builder.doc.append(delimiter, delimiter_body);
+    let number_nodes = number(&mut builder);
 
     let equation_body = builder.math_element("e");
     for node in formula_nodes {
@@ -919,7 +914,9 @@ pub(super) fn numbered_host(
     }
     let hash = builder.text_run("#");
     builder.doc.append(equation_body, hash);
-    builder.doc.append(equation_body, delimiter);
+    for node in number_nodes {
+        builder.doc.append(equation_body, node);
+    }
 
     let max_dist = builder.math_element("maxDist");
     builder.doc.set_attr_ns(max_dist, M, "val", Some("1"));
@@ -936,12 +933,12 @@ pub(super) fn numbered_host(
 }
 
 pub(super) struct NumberedBuilder<'a> {
-    pub(super) doc: &'a mut Doc,
+    doc: &'a mut Doc,
     representative: Option<NodeId>,
 }
 
 impl NumberedBuilder<'_> {
-    pub(super) fn math_element(&mut self, local: &str) -> NodeId {
+    fn math_element(&mut self, local: &str) -> NodeId {
         new_element(self.doc, M, local)
     }
 
@@ -1012,11 +1009,51 @@ impl NumberedBuilder<'_> {
     }
 
     // TextRun(text)
-    pub(super) fn text_run(&mut self, value: &str) -> NodeId {
+    fn text_run(&mut self, value: &str) -> NodeId {
         let properties = self.run_properties(false, false);
         let text = self.math_element("t");
         self.doc.add_string(text, value);
         self.run_with(properties, text)
+    }
+
+    /// Marks a run as normal text (m:nor): no mathematical letters, no spacing of operators.
+    fn as_normal_text(&mut self, run: NodeId) {
+        let normal = self.math_element("nor");
+        let properties = self.math_element("rPr");
+        self.doc.append(properties, normal);
+        self.doc.add_first(run, properties);
+    }
+
+    /// `text` as a run of normal text; none for no text.
+    pub(super) fn normal_text(&mut self, text: &str) -> Vec<NodeId> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let run = self.text_run(text);
+        self.as_normal_text(run);
+        vec![run]
+    }
+
+    /// Word's delimiter with the brackets `open` and `close` around `inside` (round ones are its default).
+    pub(super) fn delimiter(&mut self, open: &str, close: &str, inside: Vec<NodeId>) -> NodeId {
+        let properties = self.math_element("dPr");
+        if (open, close) != ("(", ")") {
+            for (name, bracket) in [("begChr", open), ("endChr", close)] {
+                let element = self.math_element(name);
+                self.doc.set_attr_ns(element, M, "val", Some(bracket));
+                self.doc.append(properties, element);
+            }
+        }
+        let control = self.control_properties();
+        self.doc.append(properties, control);
+        let body = self.math_element("e");
+        for node in inside {
+            self.doc.append(body, node);
+        }
+        let delimiter = self.math_element("d");
+        self.doc.append(delimiter, properties);
+        self.doc.append(delimiter, body);
+        delimiter
     }
 
     fn field_char(&mut self, kind: &str) -> NodeId {
@@ -1025,14 +1062,22 @@ impl NumberedBuilder<'_> {
         element
     }
 
-    // NativeField(instruction, result)
-    pub(super) fn native_field(&mut self, instruction: &str, result: &str) -> Vec<NodeId> {
+    // NativeField(instruction, result); `normal`: the result is normal text
+    pub(super) fn native_field(
+        &mut self,
+        instruction: &str,
+        result: &str,
+        normal: bool,
+    ) -> Vec<NodeId> {
         let begin = self.field_char("begin");
         let begin_run = self.boundary_run(begin);
         let instruction_run = self.instruction_run(instruction);
         let separate = self.field_char("separate");
         let separate_run = self.boundary_run(separate);
         let result_run = self.result_run(result);
+        if normal {
+            self.as_normal_text(result_run);
+        }
         let end = self.field_char("end");
         let end_run = self.boundary_run(end);
         vec![

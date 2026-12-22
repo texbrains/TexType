@@ -19,12 +19,28 @@ internal sealed class ReferenceTarget(FoundEquation equation, string number, str
 }
 
 /// <summary>
+/// The bookmarks references have on a number that is about to be written again, and the number's frame (null when there is
+/// no bookmark: then nobody needs it).
+/// </summary>
+internal sealed record NumberMarks(List<string> Names, NumberFrame? Frame)
+{
+    public static readonly NumberMarks None = new([], null);
+}
+
+/// <summary>
+/// References to write again after their number was: those to the bookmark <paramref name="Name"/>. With a
+/// <paramref name="NewName"/> they are MathType's, which cannot point into a Word equation, and become Word references to
+/// that bookmark; without one the frame they have around their field changes from <paramref name="Before"/>.
+/// </summary>
+internal sealed record ReferenceChange(string Name, string? NewName, NumberFrame? Before, NumberFrame After);
+
+/// <summary>
 /// References to equation numbers, in the forms Word and MathType use themselves, so that F9, printing and MathType's
 /// update keep them right without TexType:
 /// <list type="bullet">
 /// <item>a Word equation's number gets a bookmark (the product's prefix) over its fields, and the reference is
-/// <c>({REF bookmark \h \* CHARFORMAT})</c>, plain text in the reference's own formatting: Ctrl+click goes to the
-/// equation;</item>
+/// <c>({REF bookmark \h \* CHARFORMAT})</c>, the number's frame (<see cref="NumberFrame"/>) as text around the field,
+/// all in the reference's own formatting: Ctrl+click goes to the equation;</item>
 /// <item>a MathType number gets MathType's own bookmark <c>ZEqnNum</c> + six digits over "(...)" (MathType's MTMarkRef),
 /// and the reference is MathType's <c>{GOTOBUTTON ZEqnNum… {REF ZEqnNum… \* CHARFORMAT \!}}</c>.</item>
 /// </list>
@@ -32,16 +48,24 @@ internal sealed class ReferenceTarget(FoundEquation equation, string number, str
 /// </summary>
 internal static class EquationReferences
 {
+    // MathType's bookmarks (MTMarkRef)
+    private const string MathTypePrefix = "ZEqnNum";
+
     private static readonly Random Names = new();
 
-    /// <summary>Every numbered display equation of the document, in order.</summary>
-    public static List<ReferenceTarget> Targets(Document document)
+    /// <summary>
+    /// Every numbered display equation of the document, in order; <paramref name="format"/> (the document's) says which
+    /// brackets a Word equation's number shows.
+    /// </summary>
+    public static List<ReferenceTarget> Targets(Document document, NumberPattern format)
     {
         var found = DocumentEquations.NumberedCandidates(document);
         var targets = new List<ReferenceTarget>();
         foreach (var equation in found)
         {
-            var number = equation.Format == EquationFormat.WordEquation ? WordNumber(equation.Range) : MathTypeNumber(equation.Range);
+            var number = equation.Format == EquationFormat.WordEquation
+                ? WordNumber(equation.Range, format)
+                : MathTypeNumber.Shown(equation.Range) is { } shown ? shown.Frame.Opening + shown.Counters + shown.Frame.Closing : null;
             if (number is null)
             {
                 equation.Dispose();
@@ -55,15 +79,23 @@ internal static class EquationReferences
         return targets;
     }
 
-    /// <summary>The reference to <paramref name="target"/> at <paramref name="caret"/>, inside the caller's undo record.</summary>
-    public static void Insert(Document document, ReferenceTarget target, Range caret)
+    /// <summary>The frame of a numbered Word equation's number; read before the undo record starts (it exports the equation).</summary>
+    public static NumberFrame FrameOf(FoundEquation equation) => FrameIn(equation.Export());
+
+    private static NumberFrame FrameIn(string export) =>
+        NumberFrame.InEquation(EquationXml.EquationAt(EquationXml.ParsePackage(export), 0));
+
+    /// <summary>
+    /// The reference to <paramref name="target"/> at <paramref name="caret"/>, inside the caller's undo record; one to a
+    /// Word equation has the number's <paramref name="frame"/> around it.
+    /// </summary>
+    public static void Insert(Document document, ReferenceTarget target, NumberFrame? frame, Range caret)
     {
-        var mathType = target.Equation.Format == EquationFormat.MathType;
-        var (start, end) = mathType ? MathTypeNumberSpan(target.Equation.Range) : WordNumberSpan(target.Equation.Range);
-        var bookmark = Bookmark(document, start, end, mathType ? "ZEqnNum" : Product.WordBookmarkPrefix, mathType ? 6 : 8);
-        var runs = mathType
+        var (start, end) = frame is null ? MathTypeNumberSpan(target.Equation.Range) : WordNumberSpan(target.Equation.Range);
+        var bookmark = Bookmark(document, start, end, frame is null ? MathTypePrefix : Product.WordBookmarkPrefix, frame is null ? 6 : 8);
+        var runs = frame is null
             ? Field($" GOTOBUTTON {bookmark} ", Field($@" REF {bookmark} \* CHARFORMAT \! ", target.Number))
-            : WordReference(bookmark, target.Number.Trim('(', ')'));
+            : WordReference(bookmark, Clean(RangeQueries.TextAt(target.Equation.Range, start, end)), frame);
         var at = caret.Duplicate;
         var startAt = at.Start;
         try
@@ -91,7 +123,29 @@ internal static class EquationReferences
         }
     }
 
-    /// <summary>The names of the reference bookmarks inside <paramref name="range"/> (an equation, or a MathType number's field).</summary>
+    /// <summary>The reference bookmarks on the number of a Word equation, before it is written again; <paramref name="export"/> is the equation's.</summary>
+    public static NumberMarks MarksOnEquation(Range equation, string export)
+    {
+        var names = BookmarksIn(equation);
+        return names.Count == 0 ? NumberMarks.None : new NumberMarks(names, FrameIn(export));
+    }
+
+    /// <summary>The same for the number of a MathType object.</summary>
+    public static NumberMarks MarksOnMathType(Range shape)
+    {
+        var paragraph = RangeQueries.ParagraphOf(shape);
+        try
+        {
+            var names = BookmarksIn(paragraph);
+            return names.Count == 0 ? NumberMarks.None : new NumberMarks(names, MathTypeNumber.Shown(shape)?.Frame);
+        }
+        finally
+        {
+            ComObjects.Release(paragraph);
+        }
+    }
+
+    /// <summary>The names of the reference bookmarks inside <paramref name="range"/> (an equation, or the paragraph of a MathType number).</summary>
     public static List<string> BookmarksIn(Range range)
     {
         var names = new List<string>();
@@ -104,7 +158,7 @@ internal static class EquationReferences
                 try
                 {
                     if (bookmark.Name.StartsWith(Product.WordBookmarkPrefix, StringComparison.Ordinal)
-                        || bookmark.Name.StartsWith("ZEqnNum", StringComparison.Ordinal))
+                        || bookmark.Name.StartsWith(MathTypePrefix, StringComparison.Ordinal))
                         names.Add(bookmark.Name);
                 }
                 finally
@@ -121,32 +175,34 @@ internal static class EquationReferences
     }
 
     /// <summary>
-    /// The bookmarks <paramref name="names"/> put back over the rewritten number of <paramref name="equation"/> (a Word
-    /// equation's range, or a MathType object's), so that the references to it keep working. A bookmark keeps the form
-    /// its references expect, whatever the equation's format now is: a Word-form bookmark on a MathType number marks the
-    /// number inside MathType's brackets (its reference has its own); a MathType bookmark cannot mark a Word equation's
-    /// brackets (they are the equation's, not text), so a Word-form bookmark takes its place and the pairs returned
-    /// (old, new) are the references to rewrite with <see cref="Rewrite"/> once the batch's writes are done.
+    /// The bookmarks <paramref name="marks"/> put back over the rewritten number of <paramref name="equation"/> (a Word
+    /// equation's range, or a MathType object's), whose frame is now <paramref name="frame"/>, so that the references to it
+    /// keep working. A bookmark keeps the form its references expect, whatever the equation's format now is: a Word-form
+    /// bookmark on a MathType number marks its counters (the reference has the frame itself); a MathType bookmark cannot
+    /// mark a Word equation's brackets (they are the equation's, not text), so a Word-form bookmark takes its place. The
+    /// changes returned are the references to write again with <see cref="Rewrite(Document, IReadOnlyCollection{ReferenceChange})"/>
+    /// once the batch's writes are done.
     /// </summary>
-    public static List<(string Old, string New)> Rebind(Document document, IReadOnlyCollection<string> names, Range equation, bool mathType)
+    public static List<ReferenceChange> Rebind(Document document, NumberMarks marks, Range equation, bool mathType, NumberFrame frame)
     {
-        var renames = new List<(string, string)>();
-        if (names.Count == 0) return renames;
+        var changes = new List<ReferenceChange>();
+        if (marks.Names.Count == 0) return changes;
         var (start, end) = mathType ? MathTypeNumberSpan(equation) : WordNumberSpan(equation);
         var bookmarks = document.Bookmarks;
         try
         {
-            foreach (var name in names)
+            foreach (var name in marks.Names)
             {
                 var (from, to, bound) = (start, end, name);
                 if (name.StartsWith(Product.WordBookmarkPrefix, StringComparison.Ordinal))
                 {
-                    if (mathType) (from, to) = (start + 1, end - 1);
+                    if (mathType) (from, to) = (start + frame.Opening.Length, end - frame.Closing.Length);
+                    if (marks.Frame != frame) changes.Add(new ReferenceChange(name, null, marks.Frame, frame));
                 }
                 else if (!mathType)
                 {
                     bound = FreeName(bookmarks, Product.WordBookmarkPrefix, 8);
-                    renames.Add((name, bound));
+                    changes.Add(new ReferenceChange(name, bound, null, frame));
                 }
                 var target = document.Range(from, to);
                 object at = target;
@@ -158,123 +214,132 @@ internal static class EquationReferences
         {
             ComObjects.Release(bookmarks);
         }
-        return renames;
+        return changes;
     }
 
     /// <summary>
-    /// MathType's references (<c>GOTOBUTTON</c>) to the old bookmarks of <paramref name="renames"/> rewritten in the Word
-    /// form to the new ones, in every story (a reference may be in a note or a text box); inside the caller's undo record,
-    /// after its equation writes.
+    /// The references of <paramref name="changes"/> written again, in every story (one may be in a note or a text box);
+    /// inside the caller's undo record, after its equation writes. A reference whose frame is not (or no longer) the
+    /// number's, such as one the user took the brackets off, keeps the text it has.
     /// </summary>
-    public static void Rewrite(Document document, IReadOnlyCollection<(string Old, string New)> renames)
+    public static void Rewrite(Document document, IReadOnlyCollection<ReferenceChange> changes)
     {
-        if (renames.Count == 0) return;
-        NumberUpdate.EachStory(document, story => Rewrite(story, renames));
+        if (changes.Count == 0) return;
+        var byName = changes.ToDictionary(change => change.Name, StringComparer.OrdinalIgnoreCase);
+        var usable = FieldSearch.Usable(document);
+        NumberUpdate.EachStory(document, story => Rewrite(story, byName, usable));
     }
 
-    private static void Rewrite(Range story, IReadOnlyCollection<(string Old, string New)> renames)
+    private static void Rewrite(Range story, Dictionary<string, ReferenceChange> changes, bool usable)
     {
-        var spans = new List<(int Start, int End, string Name)>();
-        var fields = story.Fields;
-        try
+        var spans = new List<(int Start, int End, ReferenceChange Change)>();
+        void Look(Fields fields)
         {
-            for (var index = 1; index <= fields.Count; index++)
+            foreach (Field field in fields)
             {
-                var field = fields[index];
-                var code = field.Code;
+                Range? code = null;
+                Range? result = null;
                 try
                 {
-                    if (field.Type != WdFieldType.wdFieldGoToButton) continue;
-                    var match = Regex.Match(code.Text ?? string.Empty, @"^\s*GOTOBUTTON\s+(\S+)");
-                    if (!match.Success) continue;
-                    foreach (var (old, renamed) in renames)
-                        if (match.Groups[1].Value == old) spans.Add((code.Start - 1, code.End + 1, renamed));
+                    var type = field.Type;
+                    if (type is not (WdFieldType.wdFieldGoToButton or WdFieldType.wdFieldRef)) continue;
+                    code = field.Code;
+                    var name = Regex.Match(code.Text ?? string.Empty, @"^\s*(?:GOTOBUTTON|REF)\s+(\S+)", RegexOptions.IgnoreCase).Groups[1].Value;
+                    // (the REF inside MathType's reference is not one of its own)
+                    if (!changes.TryGetValue(name, out var change) || change.NewName is not null != (type == WdFieldType.wdFieldGoToButton)) continue;
+                    if (type == WdFieldType.wdFieldRef) result = field.Result;
+                    spans.Add((code.Start - 1, (result ?? code).End + 1, change));
                 }
                 finally
                 {
+                    ComObjects.Release(result);
                     ComObjects.Release(code);
                     ComObjects.Release(field);
                 }
             }
         }
-        finally
+        // Word: the paragraphs whose field codes name a bookmark of the kind (a thesis has more than a thousand fields)
+        foreach (var prefix in changes.Values.Select(change => change.NewName is null ? Product.WordBookmarkPrefix : MathTypePrefix).Distinct())
         {
-            ComObjects.Release(fields);
+            if (!usable) break;
+            foreach (var paragraph in FieldSearch.ParagraphsWith(story, story.Start, story.End, prefix))
+            {
+                var fields = FieldSearch.Local(paragraph);
+                try { Look(fields); }
+                finally
+                {
+                    ComObjects.Release(fields);
+                    ComObjects.Release(paragraph);
+                }
+            }
+        }
+        if (!usable)
+        {
+            var all = story.Fields;
+            try { Look(all); }
+            finally { ComObjects.Release(all); }
         }
         // from the end backwards: earlier positions stay where they were read
-        foreach (var (start, end, name) in spans.OrderByDescending(span => span.Start))
+        foreach (var (start, end, change) in spans.Distinct().OrderByDescending(span => span.Start))
         {
-            var at = RangeQueries.At(story, start, end);
-            try
-            {
-                using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(WordReference(name, "1").ToArray())))
-                    XmlImport.Finish(at, pending);
-                UpdateParagraphAt(at, start);
-            }
-            finally
-            {
-                ComObjects.Release(at);
-            }
+            if (change.NewName is { } renamed) WriteWordReference(story, start, end, renamed, change.After);
+            else if (change.Before is { } before) Reframe(story, start, end, before, change.After);
         }
     }
 
-    // "(" REF ")": \* CHARFORMAT, the result takes the code's formatting; without it Word copies the number as math (an
-    // equation inside the text; Word 16, measured)
-    private static List<XElement> WordReference(string bookmark, string number)
+    // A Word reference to <bookmark> over MathType's.
+    private static void WriteWordReference(Range story, int start, int end, string bookmark, NumberFrame frame)
     {
-        var runs = new List<XElement> { Text("(") };
+        var at = RangeQueries.At(story, start, end);
+        try
+        {
+            using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(WordReference(bookmark, "1", frame).ToArray())))
+                XmlImport.Finish(at, pending);
+            UpdateParagraphAt(at, start);
+        }
+        finally
+        {
+            ComObjects.Release(at);
+        }
+    }
+
+    // The text around the REF field from <start> to <end>, when it is the number's former frame.
+    private static void Reframe(Range story, int start, int end, NumberFrame before, NumberFrame after)
+    {
+        var (first, last) = (start - before.Opening.Length, end + before.Closing.Length);
+        if (first < 0 || last > story.End || RangeQueries.TextAt(story, first, start) != before.Opening
+            || RangeQueries.TextAt(story, end, last) != before.Closing) return;
+        // the closing text first: the opening one moves the field
+        foreach (var (from, to, text) in new[] { (end, last, after.Closing), (first, start, after.Opening) })
+        {
+            var at = RangeQueries.At(story, from, to);
+            try { at.Text = text; }
+            finally { ComObjects.Release(at); }
+        }
+    }
+
+    // The frame as text around a REF: \* CHARFORMAT, the result takes the code's formatting; without it Word copies the
+    // number as math (an equation inside the text; Word 16, measured)
+    private static List<XElement> WordReference(string bookmark, string number, NumberFrame frame)
+    {
+        var runs = new List<XElement>();
+        if (frame.Opening.Length > 0) runs.Add(Text(frame.Opening));
         runs.AddRange(Field($@" REF {bookmark} \h \* CHARFORMAT ", number));
-        runs.Add(Text(")"));
+        if (frame.Closing.Length > 0) runs.Add(Text(frame.Closing));
         return runs;
     }
 
-    // A Word equation's number as shown: the text after its "#", in brackets.
-    private static string? WordNumber(Range equation)
+    // A Word equation's number as shown, for a list: the text after its "#". Word's brackets are line marks in it (and the
+    // equation array's end one more): the ones the document's format has there, else round ones.
+    private static string? WordNumber(Range equation, NumberPattern format)
     {
         var text = equation.Text ?? string.Empty;
         if (!text.Contains("#") || DocumentNumbering.SeriesIn(equation) is null) return null;
-        return "(" + Clean(text.Substring(text.LastIndexOf('#') + 1)) + ")";
-    }
-
-    // A MathType number as shown: its visible SEQ results joined as its code joins them.
-    private static string? MathTypeNumber(Range shape)
-    {
-        var paragraph = RangeQueries.ParagraphOf(shape);
-        var fields = paragraph.Fields;
-        try
-        {
-            string? code = null;
-            var parts = new List<string>();
-            for (var index = 1; index <= fields.Count; index++)
-            {
-                var field = fields[index];
-                var fieldCode = field.Code;
-                try
-                {
-                    var text = fieldCode.Text ?? string.Empty;
-                    if (text.Contains("MTPlaceRef")) code = text;
-                    else if (code is not null && Regex.IsMatch(text, @"^\s*SEQ\s+MT(Chap|Sec|Eqn)\b") && !text.Contains(@"\h"))
-                    {
-                        var result = field.Result;
-                        try { parts.Add(result.Text ?? string.Empty); }
-                        finally { ComObjects.Release(result); }
-                    }
-                }
-                finally
-                {
-                    ComObjects.Release(fieldCode);
-                    ComObjects.Release(field);
-                }
-            }
-            if (code is null || parts.Count == 0) return null;
-            var last = Regex.IsMatch(code, @"-\s*\S*\s*SEQ\s+MTEqn\s+\\c") ? "-" : ".";
-            return "(" + (parts.Count == 1 ? parts[0] : string.Join(".", parts.Take(parts.Count - 1)) + last + parts[parts.Count - 1]) + ")";
-        }
-        finally
-        {
-            ComObjects.Release(fields);
-            ComObjects.Release(paragraph);
-        }
+        var pieces = text.Substring(text.LastIndexOf('#') + 1).TrimEnd('\r').Split('\r');
+        if (pieces.Length == 1) return Clean(pieces[0]);
+        var at = pieces[0].Length;
+        var kind = at < format.Opening.Length ? Math.Max(0, "([{".IndexOf(format.Opening[at])) : 0;
+        return Clean(pieces[0] + "([{"[kind] + pieces[1] + ")]}"[kind] + string.Concat(pieces.Skip(2)));
     }
 
     // The fields of a Word equation's number: from the first SEQ field's start to the last one's end. A display equation

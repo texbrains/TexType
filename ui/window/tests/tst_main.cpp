@@ -178,13 +178,13 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         window.openAt(settings::Section::Formulas);
         // what another writer put in the file after the window opened stays
-        file.settings.insert(QStringLiteral("numberFormat"), QStringLiteral("sectionDash"));
+        file.settings.insert(QStringLiteral("numberPattern"), QStringLiteral("(#C1.#S1-#E1)"));
         controls::Button *mathType = choice(window, Texts::insertAs(), Texts::mathType());
         QVERIFY(mathType);
         mathType->click();
         QCOMPARE(file.writes, 1);
         QCOMPARE(file.settings.value(QStringLiteral("insertFormat")).toString(), QStringLiteral("mathType"));
-        QCOMPARE(file.settings.value(QStringLiteral("numberFormat")).toString(), QStringLiteral("sectionDash"));
+        QCOMPARE(file.settings.value(QStringLiteral("numberPattern")).toString(), QStringLiteral("(#C1.#S1-#E1)"));
         choice(window, Texts::chineseFont(), Texts::kaiti())->click();
         QCOMPARE(file.settings.value(QStringLiteral("style")).toObject().value(QStringLiteral("cjkFont")).toString(), QStringLiteral("kaiti"));
 
@@ -199,6 +199,20 @@ private slots:
         choice(window, Texts::language(), Texts::englishName())->click();
         QCOMPARE(file.settings.value(QStringLiteral("language")).toString(), QStringLiteral("en"));
         QCOMPARE(window.message(), Texts::languageAfterRestart());
+    }
+
+    void aNumberFormatOfTheUsersOwnIsAmongTheChoices()
+    {
+        FakeFile file;
+        file.settings = {{QStringLiteral("numberPattern"), QStringLiteral("【附#CA-#E1】")}};
+        recognition::Recognizer recognizer;
+        settings::SettingsView window(file.store(), {}, &recognizer);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.openAt(settings::Section::Formulas);
+        QVERIFY(choice(window, Texts::numberFormat(), QStringLiteral("【附A-1】")));
+        choice(window, Texts::numberFormat(), QStringLiteral("(1.1.1)"))->click();
+        QCOMPARE(file.settings.value(QStringLiteral("numberPattern")).toString(), QStringLiteral("(#C1.#S1.#E1)"));
     }
 
     void theSettingsShowInTheMainWindowsFormulaPlace()
