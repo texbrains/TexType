@@ -9,9 +9,9 @@ import {
 } from "./harness.mjs";
 import { types, places, paste } from "./level2.mjs";
 import { budgets } from "./budgets.mjs";
-import { formats } from "./numbers.mjs";
+import { breaks, formats } from "./numbers.mjs";
 
-const MODES = ["full", "inserts", "issues", "edge", "source", "file-undo", "mathtype", "convert", "numbering", "formats", "types", "places", "paste", "budgets"];
+const MODES = ["full", "inserts", "issues", "edge", "source", "file-undo", "mathtype", "convert", "numbering", "formats", "breaks", "types", "places", "paste", "budgets"];
 if (!["word", "wps"].includes(HOST) || !MODES.includes(MODE)) {
   console.error(`usage: node hosts/windows/tests/Office/e2e.mjs <word|wps> [${MODES.join("|")}]`);
   process.exit(2);
@@ -837,7 +837,7 @@ try {
   // every mode starts inserting Word equations: the app keeps the format chosen last, also by a run cut short
   if (WPS || !(await menu("插入为")).endsWith("Word 公式")) await insertFormat("Word 公式");
 
-  await { full, inserts, issues, edge, source, "file-undo": fileUndo, mathtype, convert, numbering, formats, types, places, paste, budgets }[MODE]();
+  await { full, inserts, issues, edge, source, "file-undo": fileUndo, mathtype, convert, numbering, formats, breaks, types, places, paste, budgets }[MODE]();
 } catch (error) {
   failed = error;
   log("FAILED", error.message);

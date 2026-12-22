@@ -73,7 +73,7 @@ internal sealed class NewEquation : IEquationEdit
         {
             caret = selection.Range;
             caret.Collapse(WdCollapseDirection.wdCollapseEnd);
-            if (numbering is not null) EquationBreaks.SkipFollowing(caret);
+            EquationBreaks.SkipBreaks(caret, display);
             var number = numbering is { InsertFormat: EquationFormat.WordEquation }
                 ? new EquationNumbering(numbering.Series, numbering.Format.Parts)
                 : null;

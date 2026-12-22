@@ -9,7 +9,8 @@ using TexType.Word;
 
 // Equation number formats against MathType 6.9's own (testing/corpus/mathtype/numbers.jsonl): the field the add-in writes
 // for a format is the one MathType's Insert Number writes, its numbers read the same, and what MathType's dialog shows for
-// the format is known. Then what the user may not enter, Word's counting styles, and the frame of a Word equation's number.
+// the format is known. Then what the user may not enter, Word's counting styles, the frame
+// of a Word equation's number, and which chapter / section breaks a document lacks.
 // Usage: Numbering <testing/corpus/mathtype/numbers.jsonl>. Exits with 1 when a check failed.
 
 if (args.Length != 1)
@@ -86,6 +87,49 @@ foreach (var (number, opening, closing) in new[]
         + string.Format(number, counters) + "</m:e></m:eqArr></m:oMath>";
     var frame = NumberFrame.InEquation(XElement.Parse(equation));
     Check(frame == new NumberFrame(opening, closing), $"the frame {opening} {closing} reads as {frame.Opening} {frame.Closing}");
+}
+
+// Which breaks a document lacks. C a chapter heading, S a section heading, t text, c a chapter break, s a section break;
+// a break text has pushed away from its heading is put back under it.
+foreach (var (format, document, expected) in new[]
+{
+    // chapter 1 begins at the document's start, every further chapter after its heading
+    ("(#C1.#E1)", "CtCt", "cCtCct"),
+    ("(#C1.#E1)", "tCtCt", "ctCtCct"),
+    ("(#C1.#E1)", "t", "ct"),
+    ("(#C1.#E1)", "cCtCctCct", "cCtCctCct"),
+    // the user's break before a heading or in it (a heading of its own here), an empty chapter
+    ("(#C1.#E1)", "cCtcCt", "cCtcCt"),
+    ("(#C1.#E1)", "cCtCcCt", "cCtCcCct"),
+    // text typed between a heading and its break, and a break of MathType's below the heading's first paragraph
+    ("(#C1.#E1)", "cCtCttctCct", "cCtCctttCct"),
+    ("(#C1.#E1)", "CtctCt", "CtctCct"),
+    // a chapter break in a chapter whose heading has its own stays the user's
+    ("(#C1.#E1)", "cCtCctct", "cCtCctct"),
+    // sections: every one but the first of its chapter
+    ("(#C1.#S1.#E1)", "CStStCSt", "cCStSstCcSt"),
+    ("(#C1.#S1.#E1)", "cCStStstCcStSst", "cCStSsttCcStSst"),
+    // by section alone the user places the breaks; without a chapter or section none are needed
+    ("(#S1.#E1)", "CtCt", "cCtCt"),
+    ("(#S1.#E1)", "CtsCt", "CtsCt"),
+})
+{
+    const int width = 10;
+    var breaks = new List<Break>();
+    var headings = new List<Heading>();
+    for (var k = 0; k < document.Length; k++)
+    {
+        var (start, end) = (k * width, (k + 1) * width);
+        if (document[k] is 'c' or 's') breaks.Add(new Break(start, end, document[k] == 'c'));
+        else if (document[k] is 'C' or 'S') headings.Add(new Heading(start, end, Math.Max(0, start - width), document[k] == 'C'));
+    }
+    var made = document.Select(letter => letter.ToString()).ToList();
+    foreach (var place in BreakPlaces.Missing(breaks, headings, NumberPattern.Of(format)!).OrderByDescending(place => place.Position))
+    {
+        if (place.Astray is { } astray) made.RemoveAt(astray.Start / width);
+        made.Insert(place.Position / width, place.Kind == BreakKind.Section ? "s" : "c");
+    }
+    Same(string.Concat(made), expected, $"the breaks of {document} for {format}");
 }
 
 Console.WriteLine(failures == 0 ? "numbering: ok" : $"numbering: {failures} failure(s)");

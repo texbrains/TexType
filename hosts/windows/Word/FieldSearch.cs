@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -7,19 +8,20 @@ using TexType.Shared;
 namespace TexType.Word;
 
 /// <summary>
-/// Finding fields, chapter breaks and headings in a long document without visiting all of them (Word only; the method
-/// of an earlier add-in, docs/SOURCES.md): Word's Find over the field codes or a paragraph format, then the fields of the paragraph it found. <c>Document.Fields</c> and <c>Document.Paragraphs</c>
-/// walk the whole document (a thesis of 1,256 paragraphs and 1,585 fields: the outline level of every paragraph 2.9 s,
-/// Find by outline level 0.15 to 0.26 s, both out of process; measured). Not in WPS, whose Find does not search the field
-/// codes inside equations. A document with tracked changes is not searched this way either: a field with a revised
-/// result can be missing from Find.
+/// Finding fields and chapter breaks in a long document without visiting all of its fields (Word only; the method of an
+/// earlier add-in, docs/SOURCES.md): Word's Find over the field codes, then the fields of the paragraph it found. A thesis
+/// of 1,585 fields and MathType objects: 0.1 s, all its fields read 0.4 s (Word 16, in the add-in, measured). Not where
+/// that misses a field (<see cref="Usable"/>).
 /// </summary>
 internal static class FieldSearch
 {
-    /// <summary>Whether the document can be searched this way (Word, and no tracked change in it).</summary>
+    /// <summary>
+    /// Whether the document is searched this way. Not in WPS, whose Find does not search the field codes inside equations;
+    /// not with tracked changes, as Find can miss a field with a revised result.
+    /// </summary>
     public static bool Usable(Document document) => !OfficeHost.IsWps && !HasRevisions(document);
 
-    public static bool HasRevisions(Document document)
+    private static bool HasRevisions(Document document)
     {
         Revisions? revisions = null;
         try
@@ -108,81 +110,52 @@ internal static class FieldSearch
     }
 
     /// <summary>
-    /// The paragraphs of the main text at outline level <paramref name="level"/>, in order: start, end, and where the
-    /// paragraph before starts (its own start for the first one).
+    /// The paragraphs of the main text at outline levels 1 to <paramref name="deepest"/>, in order: start, end, where the
+    /// paragraph before starts (its own start for the first one), and the level.
     /// </summary>
-    public static List<(int Start, int End, int Before)> Headings(Document document, WdOutlineLevel level)
+    public static List<(int Start, int End, int Before, WdOutlineLevel Level)> Headings(Document document, WdOutlineLevel deepest)
     {
-        var found = new List<(int Start, int End, int Before)>();
+        var found = new List<(int Start, int End, int Before, WdOutlineLevel Level)>();
         var content = document.Content;
-        var end = content.End;
-        var search = content.Duplicate;
-        Find? find = null;
-        ParagraphFormat? format = null;
+        Paragraphs? all = null;
+        Paragraph? before = null;
         try
         {
-            find = search.Find;
-            find.ClearFormatting();
-            find.Text = string.Empty;
-            find.Forward = true;
-            find.Wrap = WdFindWrap.wdFindStop;
-            find.Format = true;
-            find.MatchWildcards = false;
-            format = find.ParagraphFormat;
-            format.OutlineLevel = level;
-            var last = -1;
-            while (find.Execute())
+            using (RangeQueries.WithHidden(content))
             {
-                if (search.End <= last) throw new InvalidOperationException("Word's search for headings made no progress.");
-                last = search.End;
-                // one hit holds every paragraph in a row with the format
-                var paragraphs = search.Paragraphs;
-                try
+                all = content.Paragraphs;
+                foreach (Paragraph paragraph in all)
                 {
-                    foreach (Paragraph paragraph in paragraphs)
+                    // the paragraph format's level: Paragraph.OutlineLevel takes a hundred times as long (Word 16, measured:
+                    // 141 paragraphs 9 ms and 820 ms)
+                    var format = paragraph.Format;
+                    WdOutlineLevel level;
+                    try { level = format.OutlineLevel; }
+                    finally { ComObjects.Release(format); }
+                    if (level <= deepest)
                     {
-                        var range = paragraph.Range;
-                        try { found.Add((range.Start, range.End, Before(document, range.Start))); }
-                        finally
-                        {
-                            ComObjects.Release(range);
-                            ComObjects.Release(paragraph);
-                        }
+                        var (start, end) = Place(paragraph);
+                        found.Add((start, end, before is null ? start : Place(before).Start, level));
                     }
+                    ComObjects.Release(before);
+                    before = paragraph;
                 }
-                finally
-                {
-                    ComObjects.Release(paragraphs);
-                }
-                if (last >= end) break;
-                search.SetRange(last, end);
             }
             return found;
         }
         finally
         {
-            ComObjects.Release(format);
-            ComObjects.Release(find);
-            ComObjects.Release(search);
+            ComObjects.Release(before);
+            ComObjects.Release(all);
             ComObjects.Release(content);
         }
     }
 
-    // Where the paragraph before the one starting at <start> starts.
-    private static int Before(Document document, int start)
+    private static (int Start, int End) Place(Paragraph paragraph)
     {
-        if (start == 0) return 0;
-        var point = document.Range(start - 1, start - 1);
-        try
-        {
-            var paragraph = RangeQueries.ParagraphOf(point);
-            try { return paragraph.Start; }
-            finally { ComObjects.Release(paragraph); }
-        }
-        finally
-        {
-            ComObjects.Release(point);
-        }
+        var range = paragraph.Range;
+        try { return (range.Start, range.End); }
+        finally { ComObjects.Release(range); }
     }
 
     /// <summary>

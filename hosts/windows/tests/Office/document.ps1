@@ -11,7 +11,7 @@
 #                                   revisions (Word, COM)
 #   xstate                          the same read from the saved file (out-of-process COM sees no equations in WPS)
 #   caret -Where end|after-omath|past-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
-#   caret-cell | caret-last | caret-link-start -Index n | select-omath -Index n | select-object -Index n
+#   caret-cell | caret-last | caret-home | hidden-text -Where shown|hidden | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
 #   object-size -Index n            JSON: object n's width and height (pt), proportions locked
 #   scale-object -Index n -Where corner|side -Offset <per cent>   resize object n as its handles do
@@ -331,6 +331,20 @@ switch ($Action) {
     $r.Select()
     'caret in the last paragraph: ' + $r.Start
   }
+  'caret-home' {
+    # the caret at the start of its line, as the Home key puts it (after a hidden break before the text)
+    $d = Get-Doc
+    $d.Activate()
+    $d.Application.Selection.HomeKey(5) | Out-Null
+    'caret at ' + $d.Application.Selection.Start
+  }
+  'hidden-text' {
+    # hidden text (the chapter / section breaks) -Where shown or hidden (the usual view)
+    $view = (Get-Doc).ActiveWindow.View
+    $view.ShowAll = $false
+    $view.ShowHiddenText = ($Where -eq 'shown')
+    'hidden text ' + $Where
+  }
   'caret-link-start' {
     # the start of hyperlink n's text
     $d = Get-Doc
@@ -392,6 +406,12 @@ switch ($Action) {
     $texts = @(); foreach ($m in $d.OMaths) { $texts += $m.Range.Text }
     $d.Undo(1) | Out-Null
     ($texts -join '|') + '#' + $look
+  }
+  'type-keep' {
+    # types the text where the caret is, as a user does (a return for each LF), and leaves it there
+    $s = (Get-Doc).Application.Selection
+    foreach ($line in $Name.Split([char]10)) { if ($n) { $s.TypeParagraph() }; $n = $true; if ($line) { $s.TypeText($line) } }
+    'typed ' + $Name.Length + ' characters'
   }
   'type-after-object' {
     # types the text after object n as a user does (Word's typing format, from the character before) and says how far
