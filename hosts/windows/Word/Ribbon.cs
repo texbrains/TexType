@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Xml.Linq;
 using TexType.Shared;
 using static TexType.Shared.RibbonXml;
@@ -49,18 +51,11 @@ internal static class Ribbon
             ConversionsGroup(Texts.HostEquationFormat(wps), Texts.WholeDocument, wps));
 
     /// <summary>The number format a toggle of the numbering menu stands for.</summary>
-    public static NumberFormat? NumberFormatOf(string controlId) =>
+    public static NumberPattern? NumberFormatOf(string controlId) =>
         controlId.StartsWith(NumberFormatPrefix, StringComparison.Ordinal)
-        && Enum.TryParse<NumberFormat>(controlId.Substring(NumberFormatPrefix.Length), out var format)
-            ? format
+            ? NumberPattern.Presets[int.Parse(controlId.Substring(NumberFormatPrefix.Length), CultureInfo.InvariantCulture)]
             : null;
 
     private static XElement[] NumberFormatToggles() =>
-    [
-        Toggle(NumberFormatPrefix + NumberFormat.Continuous, "(1)"),
-        Toggle(NumberFormatPrefix + NumberFormat.ChapterDot, "(1.1)"),
-        Toggle(NumberFormatPrefix + NumberFormat.ChapterDash, "(1-1)"),
-        Toggle(NumberFormatPrefix + NumberFormat.SectionDot, "(1.1.1)"),
-        Toggle(NumberFormatPrefix + NumberFormat.SectionDash, "(1.1-1)"),
-    ];
+        NumberPattern.Presets.Select((format, index) => Toggle($"{NumberFormatPrefix}{index}", format.Format(1, 1, 1))).ToArray();
 }

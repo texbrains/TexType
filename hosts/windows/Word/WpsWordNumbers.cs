@@ -65,20 +65,21 @@ internal static class WpsWordNumbers
             // broke the document.
             using (new DocumentWrite(word, Texts.UndoUpdateNumbers, live[last].Range))
             {
-                var renames = new List<(string Old, string New)>();
+                var changes = new List<ReferenceChange>();
                 for (var index = last; index >= 0; index--)
                 {
                     if (repaired[index] is not { } equation) continue;
-                    var bookmarks = EquationReferences.BookmarksIn(live[index].Range);
+                    var frame = NumberFrame.InEquation(equation);
+                    var marks = new NumberMarks(EquationReferences.BookmarksIn(live[index].Range), frame);
                     // the bookmarks over its number are set again by Rebind
                     equation.Descendants().Where(element => element.Name == EquationXml.W + "bookmarkStart" || element.Name == EquationXml.W + "bookmarkEnd").Remove();
                     var written = EquationWriter.Write(live[index].Range, equation,
                         live[index].Display ? WdOMathType.wdOMathDisplay : WdOMathType.wdOMathInline);
-                    try { renames.AddRange(EquationReferences.Rebind(document, bookmarks, written, mathType: false)); }
+                    try { changes.AddRange(EquationReferences.Rebind(document, marks, written, mathType: false, frame)); }
                     finally { ComObjects.Release(written); }
                     count++;
                 }
-                EquationReferences.Rewrite(document, renames);
+                EquationReferences.Rewrite(document, changes);
                 // the numbers only: a table of contents is not rebuilt when a document opens
                 NumberUpdate.Numbers(document);
             }

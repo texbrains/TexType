@@ -145,7 +145,6 @@ const LARGE_FILES = {
   'core/convert/src/omml/write/prep/xlinq.rs': 'the System.Xml.Linq reader and writer the MathML passes rely on, kept in its shape',
   'core/convert/src/omml/write/prep/prepasses.rs': 'port of the MathML passes before the projection, kept in their shape',
   'core/convert/src/omml/read/omml_mathml/projection.rs': 'port of the OMML -> MathML projection class, kept in its shape',
-  'core/convert/src/omml/read/omml_mathml/transform.rs': 'port of the OMML -> MathML recovery passes, kept in their shape',
   'core/convert/src/omml/read/mathml_latex/converter.rs': 'port of the MathML -> LaTeX converter class, kept in its shape',
   'core/convert/src/omml/read/mathml_latex/unit_tests.rs': 'the C# converter\'s unit tests, ported one to one',
   'core/convert/src/omml/dotnet/unicode_tables.rs': 'generated Unicode 15.0 data tables',

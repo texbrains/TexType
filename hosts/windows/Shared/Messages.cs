@@ -81,25 +81,44 @@ public sealed record WriteFormula(string Latex, EditEquation Equation) : Request
 
 /// <summary>
 /// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, or the one the
-/// document uses) and the document's number format. A MathType object's number is fields the add-in writes itself.
+/// document uses) and the number's parts, in order (<see cref="NumberPattern.Parts"/> of the document's number format). A
+/// MathType object's number is fields the add-in writes itself.
 /// </summary>
-public sealed record EquationNumbering(string Label, NumberFormat Format);
+public sealed record EquationNumbering(string Label, NumberPart[] Parts);
 
-/// <summary>(1), (1.1), (1-1), (1.1.1), (1.1-1); chapter and section come from the document's chapter / section breaks.</summary>
-public enum NumberFormat
+/// <summary>A part of a number: text, or a counter's value.</summary>
+public abstract record NumberPart;
+
+public sealed record NumberText(string Text) : NumberPart;
+
+public sealed record NumberCounter(Counter Counter, CounterStyle Style) : NumberPart;
+
+/// <summary>The chapter and the section come from the document's chapter / section breaks, the equation counts in its series.</summary>
+public enum Counter
 {
-    Continuous,
-    ChapterDot,
-    ChapterDash,
-    SectionDot,
-    SectionDash,
+    Chapter,
+    Section,
+    Equation,
+}
+
+/// <summary>1, I, i, A or a.</summary>
+public enum CounterStyle
+{
+    Arabic,
+    UpperRoman,
+    LowerRoman,
+    UpperLetter,
+    LowerLetter,
 }
 
 /// <summary>Sets the format new equations are inserted in; answered with the settings.</summary>
 public sealed record SetInsertFormat(EquationFormat Format) : RequestBody;
 
-/// <summary>Remembers the number format the user chose last (a document without numbers starts with it); answered with the settings.</summary>
-public sealed record SetNumberFormat(NumberFormat Format) : RequestBody;
+/// <summary>
+/// Remembers the number format the user chose last, in MathType's notation (<see cref="NumberPattern"/>): a document
+/// without numbers starts with it. Answered with the settings.
+/// </summary>
+public sealed record SetNumberPattern(string Pattern) : RequestBody;
 
 public enum EquationFormat
 {
@@ -132,13 +151,13 @@ public enum ConvertTarget
 public sealed record LatexToEquations(TextParagraph[] Paragraphs, string MathFont) : RequestBody;
 
 /// <summary>
-/// Numbers Word equations again from their own OMML (never through LaTeX): each gets <paramref name="Number"/>, or loses
-/// its number when it is null. Answered with one result per equation, in order (<see cref="EquationsConverted"/>).
+/// Numbers Word equations again from their own OMML (never through LaTeX). Answered with one result per equation, in
+/// order (<see cref="EquationsConverted"/>).
 /// </summary>
-public sealed record NumberEquations(NumberEquation[] Equations, EquationNumbering? Number, string MathFont) : RequestBody;
+public sealed record NumberEquations(NumberEquation[] Equations, string MathFont) : RequestBody;
 
-/// <summary>One Word equation to number: its export and its size.</summary>
-public sealed record NumberEquation(string WordOpenXml, double FontSizePt);
+/// <summary>One Word equation to number: its export, its size, and the number it gets (null: it loses the one it has).</summary>
+public sealed record NumberEquation(string WordOpenXml, double FontSizePt, EquationNumbering? Number);
 
 /// <summary>One paragraph's text (its Range.Text) and the size of its text.</summary>
 public sealed record TextParagraph(string Text, double FontSizePt);

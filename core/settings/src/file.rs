@@ -113,6 +113,17 @@ fn validate(settings: &UserSettings) -> Result<(), Error> {
             });
         }
     }
+    // the rest of the format is read by the add-ins, which write the numbers
+    let equation_counter = ["#E1", "#EI", "#Ei", "#EA", "#Ea"];
+    if !equation_counter
+        .iter()
+        .any(|counter| settings.number_pattern.contains(counter))
+    {
+        return Err(Error::Invalid {
+            field: "numberPattern",
+            reason: "has no equation number (#E1, #EI, #Ei, #EA or #Ea)".into(),
+        });
+    }
     // The text size only fills in for sizes that follow the text; any positive value checks the rest.
     style
         .style_for(false, 1.0)

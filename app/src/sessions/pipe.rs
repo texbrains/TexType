@@ -5,7 +5,7 @@
 //! with the test door open (`--test-door`, for the Office runs) a test client drives the formula panel.
 
 use super::{
-    convert_equations, latex_to_equations, number_equations, set_insert_format, set_number_format,
+    convert_equations, latex_to_equations, number_equations, set_insert_format, set_number_pattern,
     settings, show_panel, write_formula,
 };
 use crate::panel::{self, Connection};
@@ -165,7 +165,7 @@ async fn connection(mut pipe: NamedPipeServer, test_door: bool) -> io::Result<()
             }
             RequestBody::GetSettings => settings(),
             RequestBody::SetInsertFormat { format } => set_insert_format(format),
-            RequestBody::SetNumberFormat { format } => set_number_format(format),
+            RequestBody::SetNumberPattern { pattern } => set_number_pattern(pattern),
             RequestBody::ConvertEquations(request) => convert_equations(host, request).await,
             RequestBody::LatexToEquations(request) => latex_to_equations(host, request).await,
             RequestBody::NumberEquations(request) => number_equations(request).await,

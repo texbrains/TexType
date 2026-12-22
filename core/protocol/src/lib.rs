@@ -40,10 +40,10 @@ pub fn frame(message: &[u8]) -> Vec<u8> {
 
 pub use messages::{
     decode_request, encode_response, welcome, ConvertEquation, ConvertEquations, ConvertTarget,
-    Converted, EditEquation, EditorState, EditorTest, EquationFormat, EquationNumbering, ErrorCode,
-    Formula, FoundLatex, Hello, Host, LatexToEquations, NumberEquation, NumberEquations,
-    NumberFormat, Panel, PanelAfter, PanelMark, PanelPlace, Request, RequestBody, Response,
-    ResponseBody, ScreenRect, TextParagraph, WriteFormula, PROTOCOL_VERSION,
+    Converted, Counter, CounterStyle, EditEquation, EditorState, EditorTest, EquationFormat,
+    EquationNumbering, ErrorCode, Formula, FoundLatex, Hello, Host, LatexToEquations,
+    NumberEquation, NumberEquations, NumberPart, Panel, PanelAfter, PanelMark, PanelPlace, Request,
+    RequestBody, Response, ResponseBody, ScreenRect, TextParagraph, WriteFormula, PROTOCOL_VERSION,
 };
 
 #[cfg(test)]

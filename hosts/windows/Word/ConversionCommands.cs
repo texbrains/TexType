@@ -43,14 +43,14 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         string[] originals;
         try
         {
-            numbered = ReadNumbers(equations, settings);
             var exports = equations.Select(equation => equation.Export()).ToArray();
+            numbered = ReadNumbers(equations, exports, settings);
             originals = equations.Select((equation, index) => numbered.Has[index] && equation.Format == EquationFormat.MathType
                 ? NumberedExport(equation.Range)
                 : exports[index]).ToArray();
             request = new ConvertEquations(
                 equations.Select((equation, index) => equation.Request(exports[index],
-                    numbered.Has[index] && target == ConvertTarget.WordEquation ? numbered.Numbering : null)).ToArray(),
+                    numbered.Has[index] && target == ConvertTarget.WordEquation ? new EquationNumbering(numbered.Series, numbered.Format.Parts) : null)).ToArray(),
                 target, EquationLayout.MathFont(equations[0].Range));
         }
         catch
@@ -83,32 +83,27 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         return range;
     }
 
-    // Which equations are numbered display equations, with the reference bookmarks on their numbers; the document's
-    // numbering when there are any.
-    private sealed class Numbered(bool[] has, List<string>[] bookmarks, EquationNumbering? numbering)
+    // Which equations are numbered display equations, with the reference bookmarks on their numbers, and the document's
+    // numbering: its series and its number format.
+    private sealed class Numbered(bool[] has, NumberMarks[] marks, string series, NumberPattern format)
     {
         public bool[] Has { get; } = has;
-        public List<string>[] Bookmarks { get; } = bookmarks;
-        public EquationNumbering? Numbering { get; } = numbering;
+        public NumberMarks[] Marks { get; } = marks;
+        public string Series { get; } = series;
+        public NumberPattern Format { get; } = format;
     }
 
-    private Numbered ReadNumbers(List<FoundEquation> equations, SettingsView settings)
+    private Numbered ReadNumbers(List<FoundEquation> equations, string[] exports, SettingsView settings)
     {
         var has = equations.Select(equation => equation.Display && DocumentNumbering.IsNumbered(equation)).ToArray();
-        var bookmarks = equations.Select((equation, index) =>
-        {
-            if (!has[index]) return new List<string>();
-            if (equation.Format == EquationFormat.WordEquation) return EquationReferences.BookmarksIn(equation.Range);
-            var paragraph = RangeQueries.ParagraphOf(equation.Range);
-            try { return EquationReferences.BookmarksIn(paragraph); }
-            finally { ComObjects.Release(paragraph); }
-        }).ToArray();
-        if (!has.Contains(true)) return new Numbered(has, bookmarks, null);
+        var marks = equations.Select((equation, index) => !has[index] ? NumberMarks.None
+            : equation.Format == EquationFormat.WordEquation ? EquationReferences.MarksOnEquation(equation.Range, exports[index])
+            : EquationReferences.MarksOnMathType(equation.Range)).ToArray();
         var document = word.ActiveDocument;
         try
         {
-            return new Numbered(has, bookmarks, new EquationNumbering(
-                DocumentNumbering.Label(word, document), DocumentNumbering.Format(document, settings.NumberFormat)));
+            return new Numbered(has, marks, DocumentNumbering.Label(word, document),
+                DocumentNumbering.Format(document, settings.NumberFormat));
         }
         finally
         {
@@ -206,7 +201,7 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
     private void WriteConversions(List<FoundEquation> equations, string[] originals, Converted[] converted, Numbered numbered)
     {
         using var batch = new FormulaBatch(word, Texts.UndoConvert);
-        var bookmarks = new List<(List<string> Names, bool MathType)>();
+        var marks = new List<(NumberMarks Marks, bool MathType)>();
         for (var index = 0; index < equations.Count; index++)
         {
             var (equation, result) = (equations[index], converted[index]);
@@ -222,13 +217,13 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
             }
             var fromMathType = equation.Format == EquationFormat.MathType;
             var shape = equation.Display ? Shape.Display : fromMathType ? Shape.Inline : Shape.Auto;
-            var item = Item(result, numbered.Has[index] ? numbered.Numbering?.Format : null);
+            var item = Item(result, numbered.Has[index] ? numbered.Format : null);
             var target = numbered.Has[index] && fromMathType ? WithNumber(equation.Range) : equation.Range.Duplicate;
-            bookmarks.Add((item is TextItem ? new List<string>() : numbered.Bookmarks[index], item is MathTypeItem));
+            marks.Add((item is TextItem ? NumberMarks.None : numbered.Marks[index], item is MathTypeItem));
             batch.Add(target, item, new Placement(shape, leavesMathTypeDisplay: equation.Display && fromMathType),
                 originalPackage: originals[index]);
         }
-        if (numbered.Numbering is not { } numbering)
+        if (!numbered.Has.Contains(true))
         {
             batch.Run();
             return;
@@ -236,15 +231,15 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         var document = equations[0].Range.Document;
         try
         {
-            var renames = new List<(string Old, string New)>();
+            var changes = new List<ReferenceChange>();
             batch.Run(after: () =>
             {
-                EquationReferences.Rewrite(document, renames);
-                EquationBreaks.Ensure(document, numbering.Format, numbering.Label);
-                NumberUpdate.Numbers(document, numbering.Label);
-            }, each: (index, written) =>
-                renames.AddRange(EquationReferences.Rebind(document, bookmarks[index].Names, written, bookmarks[index].MathType)),
-                restart: renames.Clear);
+                EquationReferences.Rewrite(document, changes);
+                EquationBreaks.Ensure(document, numbered.Format, numbered.Series);
+                NumberUpdate.Numbers(document, numbered.Series);
+            }, each: (index, written) => changes.AddRange(EquationReferences.Rebind(document,
+                    marks[index].Marks, written, marks[index].MathType, NumberFrame.Of(numbered.Format))),
+                restart: changes.Clear);
         }
         finally
         {
@@ -252,7 +247,7 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
         }
     }
 
-    private static WriteItem Item(Converted result, NumberFormat? number) => result switch
+    private static WriteItem Item(Converted result, NumberPattern? number) => result switch
     {
         ConvertedFormula formula => WriteItem.Of(formula.Formula, number),
         ConvertedLatex latex => new TextItem(latex.Text),

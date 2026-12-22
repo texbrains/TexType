@@ -142,8 +142,8 @@ public:
     static QString englishName();
     // A message with its detail: "Download failed: ...".
     static QString withDetail(const QString &text, const QString &detail);
-    // An equation number format's sample, in the order of the settings file's (0 continuous to 4 section-dash).
-    static QString numberSample(int index);
+    // The first number in an equation number format (the settings file's numberPattern): (1.1) for "(#C1.#E1)".
+    static QString numberSample(const QString &format);
     // The download's progress: model `model` of `count`, megabytes so far of its total (0: unknown).
     static QString downloadProgress(int model, int count, qint64 done, qint64 total);
     // An add-in by its app ("Word", "PowerPoint") and Office's bitness.

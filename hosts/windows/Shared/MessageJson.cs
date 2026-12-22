@@ -14,13 +14,20 @@ namespace TexType.Shared;
 /// </summary>
 internal static class MessageJson
 {
-    private static readonly (NumberFormat Value, string Name)[] NumberFormats =
+    private static readonly (Counter Value, string Name)[] Counters =
     [
-        (NumberFormat.Continuous, "continuous"),
-        (NumberFormat.ChapterDot, "chapterDot"),
-        (NumberFormat.ChapterDash, "chapterDash"),
-        (NumberFormat.SectionDot, "sectionDot"),
-        (NumberFormat.SectionDash, "sectionDash"),
+        (Counter.Chapter, "chapter"),
+        (Counter.Section, "section"),
+        (Counter.Equation, "equation"),
+    ];
+
+    private static readonly (CounterStyle Value, string Name)[] CounterStyles =
+    [
+        (CounterStyle.Arabic, "arabic"),
+        (CounterStyle.UpperRoman, "upperRoman"),
+        (CounterStyle.LowerRoman, "lowerRoman"),
+        (CounterStyle.UpperLetter, "upperLetter"),
+        (CounterStyle.LowerLetter, "lowerLetter"),
     ];
 
     private static readonly (EquationFormat Value, string Name)[] EquationFormats =
@@ -108,8 +115,8 @@ internal static class MessageJson
             case SetInsertFormat set:
                 Type(json, "setInsertFormat").Name("format").String(Name(set.Format, EquationFormats));
                 break;
-            case SetNumberFormat set:
-                Type(json, "setNumberFormat").Name("format").String(Name(set.Format, NumberFormats));
+            case SetNumberPattern set:
+                Type(json, "setNumberPattern").Name("pattern").String(set.Pattern);
                 break;
             case ConvertEquations convert:
                 Type(json, "convertEquations").Name("equations").StartArray();
@@ -132,9 +139,11 @@ internal static class MessageJson
             case NumberEquations number:
                 Type(json, "numberEquations").Name("equations").StartArray();
                 foreach (var equation in number.Equations)
-                    json.StartObject().Name("wordOpenXml").String(equation.WordOpenXml).Name("fontSizePt").Number(equation.FontSizePt).EndObject();
-                json.EndArray().Name("number");
-                Numbering(json, number.Number).Name("mathFont").String(number.MathFont);
+                {
+                    json.StartObject().Name("wordOpenXml").String(equation.WordOpenXml).Name("fontSizePt").Number(equation.FontSizePt).Name("number");
+                    Numbering(json, equation.Number).EndObject();
+                }
+                json.EndArray().Name("mathFont").String(number.MathFont);
                 break;
             default:
                 throw new ArgumentException($"no JSON form for {request.Body.GetType().Name}");
@@ -154,7 +163,7 @@ internal static class MessageJson
             "panelWait" => new PanelWait(Field(body, "after") is null ? null : ReadAfter(Object(body, "after"))),
             "writeFormula" => new WriteFormula(String(body, "latex"), ReadEquation(Object(body, "equation"))),
             "setInsertFormat" => new SetInsertFormat(Enum(body, "format", EquationFormats)),
-            "setNumberFormat" => new SetNumberFormat(Enum(body, "format", NumberFormats)),
+            "setNumberPattern" => new SetNumberPattern(String(body, "pattern")),
             "convertEquations" => new ConvertEquations(
                 Items(body, "equations", item =>
                 {
@@ -177,9 +186,9 @@ internal static class MessageJson
                 Items(body, "equations", item =>
                 {
                     var e = AsObject(item, "an equation");
-                    return new NumberEquation(String(e, "wordOpenXml"), Double(e, "fontSizePt"));
+                    return new NumberEquation(String(e, "wordOpenXml"), Double(e, "fontSizePt"), NumberingOrNull(e, "number"));
                 }),
-                NumberingOrNull(body, "number"), String(body, "mathFont")),
+                String(body, "mathFont")),
             var other => throw new FormatException($"an unknown request '{other}'"),
         };
         return new Request(ULong(message, "id"), read);
@@ -272,8 +281,6 @@ internal static class MessageJson
 
     /// <summary>A setting's value as one of the protocol's enums (core/settings writes them with the same names).</summary>
     public static EquationFormat EquationFormatOf(object? value, string name) => EnumOf(value, name, EquationFormats);
-
-    public static NumberFormat NumberFormatOf(object? value, string name) => EnumOf(value, name, NumberFormats);
 
     private static FoundLatex ReadFound(JsonObject found) =>
         new(UInt(found, "start"), UInt(found, "end"), String(found, "source"), Bool(found, "display"), ReadConverted(Object(found, "result")));
@@ -376,17 +383,40 @@ internal static class MessageJson
             : json.StartObject().Name("left").Integer((long)rect.Left).Name("top").Integer((long)rect.Top)
                 .Name("right").Integer((long)rect.Right).Name("bottom").Integer((long)rect.Bottom).EndObject();
 
-    private static JsonWriter Numbering(JsonWriter json, EquationNumbering? number) =>
-        number is null
-            ? json.Null()
-            : json.StartObject().Name("label").String(number.Label).Name("format").String(Name(number.Format, NumberFormats)).EndObject();
+    private static JsonWriter Numbering(JsonWriter json, EquationNumbering? number)
+    {
+        if (number is null) return json.Null();
+        json.StartObject().Name("label").String(number.Label).Name("parts").StartArray();
+        foreach (var part in number.Parts)
+        {
+            json.StartObject().Name("kind");
+            switch (part)
+            {
+                case NumberText text: json.String("text").Name("text").String(text.Text); break;
+                case NumberCounter counter:
+                    json.String("counter").Name("counter").String(Name(counter.Counter, Counters))
+                        .Name("style").String(Name(counter.Style, CounterStyles));
+                    break;
+                default: throw new ArgumentException($"no JSON form for {part.GetType().Name}");
+            }
+            json.EndObject();
+        }
+        return json.EndArray().EndObject();
+    }
 
     private static EquationNumbering? NumberingOrNull(JsonObject obj, string name)
     {
         if (Field(obj, name) is null) return null;
         var number = Object(obj, name);
-        return new EquationNumbering(String(number, "label"), Enum(number, "format", NumberFormats));
+        return new EquationNumbering(String(number, "label"), Items(number, "parts", item => ReadPart(AsObject(item, "a part"))));
     }
+
+    private static NumberPart ReadPart(JsonObject part) => String(part, "kind") switch
+    {
+        "text" => new NumberText(String(part, "text")),
+        "counter" => new NumberCounter(Enum(part, "counter", Counters), Enum(part, "style", CounterStyles)),
+        var other => throw new FormatException($"an unknown part of a number '{other}'"),
+    };
 
     private static string Name<T>(T value, (T Value, string Name)[] names) where T : struct, System.Enum
     {

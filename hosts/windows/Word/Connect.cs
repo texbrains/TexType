@@ -151,7 +151,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case RibbonXml.EditButton: EditSelected(); break;
                 case Ribbon.NumberedButton: panel!.Open(numberedFormula: true); break;
                 case Ribbon.UpdateNumbersButton: numbering!.UpdateNumbers(settings!.Current); break;
-                case Ribbon.InsertReferenceButton: numbering!.InsertReference(); break;
+                case Ribbon.InsertReferenceButton: numbering!.InsertReference(settings!.Current); break;
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
                 case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
                 case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
@@ -183,7 +183,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             try { if (documents.Count == 0) return false; }
             finally { ComObjects.Release(documents); }
             var document = word.ActiveDocument;
-            try { return DocumentNumbering.Format(document, settings?.Current.NumberFormat ?? SettingsView.Default.NumberFormat) == numberFormat; }
+            try { return DocumentNumbering.Format(document, (settings?.Current ?? SettingsView.Default).NumberFormat).Text == numberFormat.Text; }
             finally { ComObjects.Release(document); }
         }
         catch (Exception)

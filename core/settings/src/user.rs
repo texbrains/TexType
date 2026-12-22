@@ -17,9 +17,10 @@ pub struct UserSettings {
     /// Double-clicking a MathType equation opens our editor; when false, MathType opens it while MathType is
     /// installed (without MathType our editor always opens).
     pub mathtype_double_click_opens_editor: bool,
-    /// The number format the user chose last (the add-in's numbering menu): a document gets it with its first numbered
-    /// equation (a document with numbers keeps its own).
-    pub number_format: NumberFormat,
+    /// The number format the user chose last (the add-in's numbering menu), in MathType's notation, as a document keeps
+    /// it: `#C`, `#S` and `#E` followed by `1`, `I`, `i`, `A` or `a` are the chapter, section and equation numbers, all
+    /// else is text. A document gets it with its first numbered equation (a document with numbers keeps its own).
+    pub number_pattern: String,
     /// Each window's layout by the window's name ("editor"): where the user put its modules. Not written while no
     /// window has one, so the file and the add-ins' settings message stay as they were.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -44,6 +45,9 @@ pub struct UserSettings {
 /// The panel's key unless the user chose another (decided 2026-12-09: the left thumb and the right index finger where
 /// they rest while typing; Alt+Shift+Z before it switched the input language, Alt+Shift being Windows' own key for that).
 pub const DEFAULT_PANEL_SHORTCUT: &str = "Alt+J";
+
+/// The number format unless the user chose another: (1.1), by chapter.
+const DEFAULT_NUMBER_PATTERN: &str = "(#C1.#E1)";
 
 /// Recognition: whether a recognised display formula keeps its equation number (as `\tag`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,19 +105,6 @@ impl InputSettings {
     }
 }
 
-/// How equations are numbered: (1), (1.1), (1-1), (1.1.1) or (1.1-1); the chapter and section numbers come from the
-/// document's chapter / section breaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NumberFormat {
-    Continuous,
-    #[default]
-    ChapterDot,
-    ChapterDash,
-    SectionDot,
-    SectionDash,
-}
-
 /// A format of a Word or WPS Writer equation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,7 +135,7 @@ impl Default for UserSettings {
             style: StyleDefaults::default(),
             insert_format: EquationFormat::WordEquation,
             mathtype_double_click_opens_editor: true,
-            number_format: NumberFormat::ChapterDot,
+            number_pattern: DEFAULT_NUMBER_PATTERN.into(),
             layouts: BTreeMap::new(),
             language: Language::System,
             ocr: OcrSettings::default(),

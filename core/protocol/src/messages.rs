@@ -2,12 +2,12 @@
 //! AppleScriptTask with files, loopback HTTP) carries exactly these.
 
 use serde::{Deserialize, Serialize};
+pub use settings::EquationFormat;
 use settings::UserSettings;
-pub use settings::{EquationFormat, NumberFormat};
 
 /// Version of the app <-> add-in protocol. A peer with another version is refused with a clear message instead of
 /// being half understood.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -36,17 +36,17 @@ pub enum RequestBody {
     WriteFormula(WriteFormula),
     /// Sets the format new Word and WPS Writer equations are inserted in. Answered with the settings.
     SetInsertFormat { format: EquationFormat },
-    /// Remembers the equation number format the user chose last: a document without numbers starts with it. Answered
-    /// with the settings.
-    SetNumberFormat { format: NumberFormat },
+    /// Remembers the equation number format the user chose last (`numberPattern` in the settings, in MathType's
+    /// notation): a document without numbers starts with it. Answered with the settings.
+    SetNumberPattern { pattern: String },
     /// Converts equations of a document to another format: answered with `equationsConverted`, one result per
     /// equation, in order.
     ConvertEquations(ConvertEquations),
     /// Turns LaTeX written in a document's text into equations of the format the user inserts in: answered with
     /// `latexConverted`, the formulas found in each paragraph and their equations.
     LatexToEquations(LatexToEquations),
-    /// Numbers Word equations again from their own OMML, never through LaTeX: each gets `number`, or loses its number
-    /// when it is none. Answered with `equationsConverted`, one result per equation, in order.
+    /// Numbers Word equations again from their own OMML, never through LaTeX: each gets its `number`, or loses the one
+    /// it has when that is none. Answered with `equationsConverted`, one result per equation, in order.
     NumberEquations(NumberEquations),
     /// From another copy of the app (host `app`), started while this one runs: shows the main window. Answered with
     /// `shown`. Not an add-in message.
@@ -171,16 +171,17 @@ pub struct WriteFormula {
 #[serde(rename_all = "camelCase")]
 pub struct NumberEquations {
     pub equations: Vec<NumberEquation>,
-    pub number: Option<EquationNumbering>,
     pub math_font: String,
 }
 
-/// One Word equation to number: its export (as `EditEquation` holds it) and its size.
+/// One Word equation to number: its export (as `EditEquation` holds it), its size and the number it gets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NumberEquation {
     pub word_open_xml: String,
     pub font_size_pt: f64,
+    #[serde(default)]
+    pub number: Option<EquationNumbering>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,12 +314,45 @@ pub struct EditEquation {
 }
 
 /// How a Word equation is numbered: the series its number counts in (Word's caption label for equations, 公式 /
-/// Equation, or the one the document already uses) and the document's number format.
+/// Equation, or the one the document already uses) and the number's parts, in order (the add-in reads them from the
+/// document's number format).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EquationNumbering {
     pub label: String,
-    pub format: NumberFormat,
+    pub parts: Vec<NumberPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NumberPart {
+    /// Text, as it is.
+    Text { text: String },
+    /// A counter's value.
+    Counter {
+        counter: Counter,
+        style: CounterStyle,
+    },
+}
+
+/// The chapter and the section come from the document's chapter / section breaks, the equation counts in the series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Counter {
+    Chapter,
+    Section,
+    Equation,
+}
+
+/// 1, I, i, A or a.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CounterStyle {
+    Arabic,
+    UpperRoman,
+    LowerRoman,
+    UpperLetter,
+    LowerLetter,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

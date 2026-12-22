@@ -49,6 +49,14 @@ public static class Texts
     public static string NumberAll => Pick("为全文行间公式编号", "Number All Display Equations");
     public static string RemoveNumbers => Pick("删除所选编号", "Remove Selected Numbers");
     public static string NumberFormatTitle => Pick("编号格式", "Number Format");
+    // why a number format cannot be used
+    public static string PatternToken => Pick("# 只能写成 #C、#S 或 #E，后接 1、I、i、A 或 a。", "# must be #C, #S or #E followed by 1, I, i, A or a.");
+    public static string PatternNeedsEquation => Pick("还缺公式序号 #E。", "The equation number #E is missing.");
+    public static string PatternCounterTwice => Pick("章、节、序号各只能用一次。", "Chapter, section and equation number can each be used once.");
+    public static string PatternEdgeSpace => Pick("开头和结尾不能是空格。", "The format cannot start or end with a space.");
+    public static string PatternCharacter => Pick("不能含有 \\ 或制表符。", "The format cannot contain \\ or a tab.");
+    public static string PatternMathTypeShows(string shown) =>
+        Pick($"MathType 会把这个格式显示为 {shown}。", $"MathType would show this format as {shown}.");
     public static string BreaksTitle => Pick("章节", "Chapters");
     public static string ChapterBreak => Pick("插入章分隔符", "Insert Chapter Break");
     public static string SectionBreak => Pick("插入节分隔符", "Insert Section Break");

@@ -244,7 +244,7 @@ internal static class NumberUpdate
                 if (SeriesReset.IsMatch(text)) series.Add(name);
                 var counted = Count(text, counters);
                 if (counted is null) unknown.Add(name);
-                if (counted is { Hidden: true } || counted is { } shown && !unknown.Contains(name) && Shows(field, shown.Value))
+                if (counted is { Hidden: true } || counted is { } shown && !unknown.Contains(name) && Shows(field, shown.Text))
                     return false;
                 sequences.Add((field, name));
                 return true;
@@ -323,9 +323,9 @@ internal static class NumberUpdate
     }
 
     /// <summary>
-    /// Whether every number of the main text shows what an update would give it: each SEQ field's value counted by Word's
-    /// rules (<c>\r n</c> restarts, <c>\c</c> repeats, <c>\h</c> hides, Arabic numbers) against what it shows, and each of
-    /// TexType's references against the text of its bookmark. A field in any other form counts as not right.
+    /// Whether every number of the main text shows what an update would give it: each SEQ field counted by Word's rules
+    /// (<see cref="Count"/>) against what it shows, and each of TexType's references against the text of its bookmark. A
+    /// field in any other form counts as not right.
     /// </summary>
     public static bool NumbersRight(Document document)
     {
@@ -351,7 +351,7 @@ internal static class NumberUpdate
                     if (type != WdFieldType.wdFieldSequence) continue;
                     code = field.Code;
                     if (Count(code.Text ?? string.Empty, counters) is not { } counted) return false;
-                    if (!counted.Hidden && !Shows(field, counted.Value)) return false;
+                    if (!counted.Hidden && !Shows(field, counted.Text)) return false;
                 }
                 finally
                 {
@@ -370,16 +370,17 @@ internal static class NumberUpdate
     }
 
     /// <summary>
-    /// A SEQ field counted by Word's rules (<c>\r n</c> restarts, <c>\c</c> repeats, <c>\h</c> hides, Arabic numbers),
-    /// <paramref name="counters"/> holding each series' count so far: its series, its value and whether it shows it; null
-    /// for a field in any other form.
+    /// A SEQ field counted by Word's rules (<c>\r n</c> restarts, <c>\c</c> repeats, <c>\h</c> hides, <c>\*</c> names the
+    /// style: numbers, roman numerals or letters), <paramref name="counters"/> holding each series' count so far: what it
+    /// shows, or that it is hidden; null for a field in any other form.
     /// </summary>
-    private static (string Name, int Value, bool Hidden)? Count(string code, Dictionary<string, int> counters)
+    private static (string Text, bool Hidden)? Count(string code, Dictionary<string, int> counters)
     {
         var match = Sequence.Match(code);
         if (!match.Success) return null;
         var name = match.Groups["name"].Value.Trim('"');
         counters.TryGetValue(name, out var value);
+        var style = CounterStyle.Arabic;
         var hidden = false;
         var restart = (int?)null;
         var repeat = false;
@@ -393,20 +394,21 @@ internal static class NumberUpdate
                 case "\\n": break;
                 // MathType writes "\r" with no number before "\h": a restart from 0
                 case "\\r": restart = parts.Length > 1 && int.TryParse(parts[1], out var to) ? to : 0; break;
-                case "\\*" when parts.Length > 1 && parts[1].ToUpperInvariant() is "ARABIC" or "MERGEFORMAT" or "CHARFORMAT": break;
+                case "\\*" when parts.Length > 1 && parts[1].ToUpperInvariant() is "MERGEFORMAT" or "CHARFORMAT": break;
+                case "\\*" when parts.Length > 1 && NumberPattern.StyleOf(parts[1]) is { } named: style = named; break;
                 default: return null;
             }
         }
         value = restart ?? (repeat ? value : value + 1);
         counters[name] = value;
-        return (name, value, hidden);
+        return (NumberPattern.Written(value, style), hidden);
     }
 
     // Whether the field's result reads the number.
-    private static bool Shows(Field field, int value)
+    private static bool Shows(Field field, string number)
     {
         var result = field.Result;
-        try { return Plain(result.Text) == value.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        try { return Plain(result.Text) == number; }
         finally { ComObjects.Release(result); }
     }
 
