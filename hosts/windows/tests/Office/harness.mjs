@@ -21,7 +21,9 @@ const PROCESS = WPP ? "wpp" : SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
 const WPS_BUTTONS = { "公式": 1, "编辑公式": 2, "编号公式": 4, "插入引用": 5, "更新编号": 6 };
 const WPS_MENUS = {
   "插入为": [3, "Word 公式", "MathType"],
-  "编号": [7, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "自定义编号格式…", "插入章分隔符", "插入节分隔符"],
+  "编号": [7, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "自定义编号格式…", "附录从这里开始", "附录编号格式", "取消附录", "插入章分隔符", "插入节分隔符"],
+  // (a menu in the numbering menu: its items alone)
+  "附录编号格式": ["(A1)", "(A.1)", "(A-1)", "(A.1.1)", "(A.1-1)", "自定义…"],
   "转换": [8, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
   "LaTeX": [9, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
@@ -76,14 +78,17 @@ export async function press(button) {
   if (!WPS_RIBBON.test(result)) throw new Error(`the click did not reach the Ribbon: ${result}`);
   return result;
 }
-// a TexType Ribbon menu: with an item, clicks it; without, its label (Word only: WPS's label cannot be read)
+// a TexType Ribbon menu: with an item ("<menu> > <item>": of a menu in it), clicks it; without, its label (Word only:
+// WPS's label cannot be read)
 export async function menu(prefix, item) {
   if (!WPS && !WPP) return ps("ribbon.ps1", ["-Menu", b64(prefix), ...(item ? ["-Item", b64(item)] : []), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
   if (!item) return null;
   const [nth, ...items] = (WPP ? WPP_MENUS : WPS_MENUS)[prefix];
-  const down = items.indexOf(item) + 1;
-  if (!down) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
-  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down)]);
+  const [outer, inner] = item.split(" > ");
+  const down = items.indexOf(outer) + 1;
+  const sub = inner ? (WPS_MENUS[outer] ?? []).indexOf(inner) + 1 : 0;
+  if (!down || (inner && !sub)) throw new Error(`no item ${item} in the WPS menu ${prefix}`);
+  const result = await ps("ribbon.ps1", ["-Wps", "-Nth", String(nth), "-Down", String(down), "-Sub", String(sub)]);
   if (!/menu item/.test(result)) throw new Error(`the menu item was not chosen: ${result}`);
   return result;
 }

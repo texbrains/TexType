@@ -19,7 +19,8 @@ namespace TexType.Word;
 /// {MACROBUTTON MTEditEquationSection2 Equation Section (Next) {SEQ MTEqn \r \h}{SEQ MTSec \h}}
 /// </code>
 /// followed by <c>{SEQ series \r 0 \h}</c>, which restarts the Word-equation series where MathType's counter restarts.
-/// Which breaks a document needs, and where: <see cref="BreakPlaces"/>. A break someone else placed is kept.
+/// Which breaks a document needs, and where: <see cref="BreakPlaces"/>. A break someone else placed is kept. The appendix
+/// begins with a break to chapter 1 that carries its mark (<see cref="NumberFormats"/>).
 /// </summary>
 internal static class EquationBreaks
 {
@@ -30,18 +31,21 @@ internal static class EquationBreaks
     private sealed record Placed(Break Break, int AfterMacro, bool HasSeries);
 
     /// <summary>
-    /// Places the breaks <paramref name="format"/> needs that are missing, and gives a break MathType placed the reset of
-    /// the Word-equation series it lacks; inside the caller's undo record. A break that text typed under its heading has pushed down is put back under the heading when
+    /// Places the breaks the document's formats need that are missing (<paramref name="fallback"/>: the main text's when the
+    /// document has none), and gives a break MathType placed the reset of the Word-equation series it lacks; inside the
+    /// caller's undo record. A break that text typed under its heading has pushed down is put back under the heading when
     /// a number stands between them (it would count in the chapter before). Returns where the first change was made (the
     /// numbers from there to the end may change), or null when nothing changed.
     /// </summary>
-    public static int? Ensure(Document document, NumberPattern format, string series)
+    public static int? Ensure(Document document, NumberPattern fallback, string series)
     {
-        if (!format.Uses(Counter.Chapter) && !format.Uses(Counter.Section)) return null;
+        var formats = NumberFormats.Of(document, fallback);
+        var parts = formats.AppendixStart is null ? new[] { formats.Main } : [formats.Main, formats.Appendix];
+        if (parts.Length == 1 && !formats.Main.Uses(Counter.Chapter) && !formats.Main.Uses(Counter.Section)) return null;
         var placed = Placings(document, series);
-        var headings = format.Uses(Counter.Chapter) ? Headings(document, format.Uses(Counter.Section)) : [];
+        var headings = parts.Any(format => format.Uses(Counter.Chapter)) ? Headings(document, parts.Any(format => format.Uses(Counter.Section))) : [];
         var changes = new List<(int Position, Action Write)>();
-        foreach (var place in BreakPlaces.Missing(placed.Select(item => item.Break).ToList(), headings, format))
+        foreach (var place in BreakPlaces.Missing(placed.Select(item => item.Break).ToList(), headings, formats))
         {
             if (place.Astray is { } astray)
             {
@@ -60,7 +64,7 @@ internal static class EquationBreaks
         foreach (var (_, write) in changes.OrderByDescending(change => change.Position)) write();
         if (resets.Count > 0)
         {
-            Retarget(document, format);
+            Retarget(document, fallback);
             return 0;
         }
         return changes.Count > 0 ? changes.Min(change => change.Position) : null;
@@ -314,11 +318,50 @@ internal static class EquationBreaks
         Insert(document, start, chapter ? BreakKind.Chapter : BreakKind.Section, series);
     }
 
-    // The break whose paragraph begins at <start> taken out with the paragraph; its fields alone when the user has typed
-    // text into the paragraph or joined it with one of text.
-    private static void Remove(Document document, int start)
+    /// <summary>
+    /// Where the appendix's break goes to begin the appendix at <paramref name="paragraph"/>: before it, or after the break
+    /// it has as a heading (in it or right after it), which would count one chapter more.
+    /// </summary>
+    public static int AppendixPlace(Range paragraph)
     {
-        var at = document.Range(start, start);
+        var after = AfterBreaks(paragraph);
+        return after > paragraph.End || IsBreak(paragraph) ? after : paragraph.Start;
+    }
+
+    /// <summary>
+    /// The appendix's break, before the paragraph starting at <paramref name="start"/>, with the format the user
+    /// <paramref name="chose"/> for the appendix (null: it follows the main text's).
+    /// </summary>
+    public static void BeginAppendix(Document document, int start, NumberPattern? chosen, string series)
+    {
+        EnsureStyle(document);
+        Insert(document, start, BreakKind.Appendix, series, chosen);
+    }
+
+    /// <summary>The end of the break <paramref name="place"/> is in.</summary>
+    public static int EndOf(Document document, int place)
+    {
+        var at = document.Range(place, place);
+        Range? paragraph = null;
+        try
+        {
+            paragraph = RangeQueries.ParagraphOf(at);
+            return paragraph.End;
+        }
+        finally
+        {
+            ComObjects.Release(paragraph);
+            ComObjects.Release(at);
+        }
+    }
+
+    /// <summary>
+    /// The break <paramref name="place"/> is in taken out with its paragraph; its fields alone when the user has typed text
+    /// into the paragraph or joined it with one of text.
+    /// </summary>
+    public static void Remove(Document document, int place)
+    {
+        var at = document.Range(place, place);
         var tracking = document.TrackRevisions;
         Range? paragraph = null;
         Fields? fields = null;
@@ -333,7 +376,7 @@ internal static class EquationBreaks
                 return;
             }
             fields = paragraph.Fields;
-            // from the last: a break's fields are MathType's with three in it, and the series' reset
+            // from the last: a break's fields are MathType's with three in it, the series' reset and the appendix's mark
             for (var index = fields.Count; index >= 1; index--)
             {
                 var field = fields[index];
@@ -342,7 +385,7 @@ internal static class EquationBreaks
                 {
                     code = field.Code;
                     var text = code.Text ?? string.Empty;
-                    if (text.Contains(Macro) || IsSeriesReset(text)) field.Delete();
+                    if (text.Contains(Macro) || text.Contains(Product.AppendixMark) || IsSeriesReset(text)) field.Delete();
                 }
                 finally
                 {
@@ -371,17 +414,29 @@ internal static class EquationBreaks
     }
 
     /// <summary>
-    /// Sets where the equation counters restart for <paramref name="format"/>: at a chapter break when the format numbers
-    /// by chapter or section (a chapter begins with section 1), at a section break when it numbers by section (MTEqn \r
-    /// and the Word-series \r 0); elsewhere they go on (\c). Nothing else of a break changes.
+    /// Sets where the equation counters restart for the document's formats (<paramref name="fallback"/>: the main text's
+    /// when it has none): at a chapter break when the format there numbers by chapter or section (a chapter begins with
+    /// section 1), at a section break when it numbers by section, at the appendix's always (MTEqn \r and the Word-series
+    /// \r 0); elsewhere they go on (\c). Nothing else of a break changes.
     /// </summary>
-    public static void Retarget(Document document, NumberPattern format) =>
+    public static void Retarget(Document document, NumberPattern fallback)
+    {
+        var formats = NumberFormats.Of(document, fallback);
         EachBreak(document, code =>
         {
             var paragraph = RangeQueries.ParagraphOf(code);
-            try { RetargetParagraph(paragraph, format.Uses(Counter.Section) || CountsChapter(code) && format.Uses(Counter.Chapter)); }
-            finally { ComObjects.Release(paragraph); }
+            try
+            {
+                var format = formats.At(code);
+                RetargetParagraph(paragraph, restart: paragraph.Start <= formats.AppendixStart && formats.AppendixStart < paragraph.End
+                    || format.Uses(Counter.Section) || CountsChapter(code) && format.Uses(Counter.Chapter));
+            }
+            finally
+            {
+                ComObjects.Release(paragraph);
+            }
         });
+    }
 
     // The break's MTEqn field and the Word-series field after it: restarting (\r) or going on (\c).
     private static void RetargetParagraph(Range paragraph, bool restart)
@@ -458,8 +513,9 @@ internal static class EquationBreaks
         }
     }
 
-    // A break paragraph before the paragraph starting at <position> (at the story's end: after the last paragraph).
-    private static void Insert(Document document, int position, BreakKind kind, string series)
+    // A break paragraph before the paragraph starting at <position> (at the story's end: after the last paragraph); the
+    // appendix's with its mark.
+    private static void Insert(Document document, int position, BreakKind kind, string series, NumberPattern? chosen = null)
     {
         var content = document.Content;
         int start;
@@ -495,13 +551,15 @@ internal static class EquationBreaks
             {
                 ComObjects.Release(paragraph);
             }
-            using (var pending = XmlImport.ReplaceRange(empty, EquationXml.SingleParagraphPackage(Fields(kind, series))))
+            var fields = Fields(kind, series).Concat(kind == BreakKind.Appendix ? HiddenMark(chosen) : []);
+            using (var pending = XmlImport.ReplaceRange(empty, EquationXml.SingleParagraphPackage(fields.ToArray())))
                 XmlImport.Finish(empty, pending);
             var written = RangeQueries.ParagraphOf(empty);
             try
             {
                 object style = Style;
                 written.set_Style(ref style);
+                if (kind == BreakKind.Appendix) NumberFormats.SetBookmark(document, written);
             }
             finally
             {
@@ -534,6 +592,9 @@ internal static class EquationBreaks
         runs.AddRange(SeriesReset(series));
         return runs.ToArray();
     }
+
+    private static XElement[] HiddenMark(NumberPattern? chosen) =>
+        [FieldChar("begin"), Instruction(NumberFormats.MarkCode(chosen)), FieldChar("end")];
 
     private static XElement[] SeriesReset(string series)
     {

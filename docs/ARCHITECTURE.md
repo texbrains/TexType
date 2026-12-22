@@ -161,7 +161,8 @@ One file, defined in `core/settings`, edited in the app, read by the add-ins thr
 1. User defaults: the settings file. Exportable as presets. Includes the inline and display formula sizes (VisualTeX
    keeps these per user today).
 2. Document preferences: stored in the document: the equation number format, in MathType's custom document property
-   `MTEquationNumber2` (so MathType's Insert Number follows it); the user's setting only for a document without it.
+   `MTEquationNumber2` (so MathType's Insert Number follows it); the user's setting only for a document without it. The
+   appendix's own number format is in the mark of the chapter break it begins with.
 3. One formula's own style: stored with the formula (OLE payload, picture tags). Word's native equations follow
    the document.
 
@@ -186,6 +187,8 @@ dropped there, and a new module goes to its default place.
   MTEqnNumsOnRight. The number format is MathType's notation (`(#C1.#E1)`), read in one place
   (`hosts/windows/Shared/NumberPattern.cs`); the app gets a number's parts. A Word equation's number is Word's own
   numbered form whose chapter and section are MathType's counters (requirement A13).
+  An appendix begins with a chapter break to 1 that carries TexType's mark, an ADDIN field with the appendix's number
+  format under a bookmark; from there to the end numbers are written in that format (`hosts/windows/Word/NumberFormats.cs`).
   Two limits come from Word itself: a reference made with Word's own Cross-reference dialog to a Word equation's
   number shows the whole equation, as the number is inside the equation (TexType's Insert Reference shows the number
   alone); and Word's Insert Caption numbers without the chapter, as its "include chapter number" reads only

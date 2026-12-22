@@ -32,7 +32,7 @@ internal static class MathTypeNumber
         };
         foreach (var part in format.Parts)
         {
-            if (part is NumberCounter counter) runs.AddRange(Visible(counter));
+            if (part is NumberCounter counter) runs.AddRange(CounterField(counter));
             else runs.Add(Instruction(((NumberText)part).Text));
         }
         runs.Add(FieldChar("end"));
@@ -85,6 +85,47 @@ internal static class MathTypeNumber
             ComObjects.Release(paragraph);
         }
     }
+
+    /// <summary>
+    /// The format the number of a MathType object is written in, in MathType's notation (from its field's code); null when
+    /// it has no number or one that counts in another way.
+    /// </summary>
+    public static string? FormatOf(Range shape)
+    {
+        var field = FieldOf(shape);
+        if (field is null) return null;
+        var code = field.Code;
+        try
+        {
+            var text = code.Text ?? string.Empty;
+            var (texts, fields) = (Nested.Split(text), Nested.Matches(text));
+            if (fields.Count < 2) return null;
+            // (the first field in it is the hidden count)
+            var format = texts[1];
+            for (var index = 1; index < fields.Count; index++)
+            {
+                if (Visible.Match(fields[index].Value) is not { Success: true } counter
+                    || NumberPattern.StyleOf(counter.Groups["style"].Value) is not { } style) return null;
+                format += NumberPattern.Token(CounterOf(counter.Groups["name"].Value), style) + texts[index + 1];
+            }
+            return format;
+        }
+        finally
+        {
+            ComObjects.Release(code);
+            ComObjects.Release(field);
+        }
+    }
+
+    private static readonly Regex Visible = new(@"^\x13\s*SEQ\s+(?<name>MT(?:Chap|Sec|Eqn))\s+\\c\s+\\\*\s+(?<style>\w+)");
+
+    /// <summary>The counter MathType's series <paramref name="name"/> holds.</summary>
+    public static Counter CounterOf(string name) => name switch
+    {
+        "MTChap" => Counter.Chapter,
+        "MTSec" => Counter.Section,
+        _ => Counter.Equation,
+    };
 
     // a counter's field, and a field in another one's code (between Word's marks for its begin and end)
     private static readonly Regex Counted = new(@"^\s*SEQ\s+MT(Chap|Sec|Eqn)\b");
@@ -169,7 +210,7 @@ internal static class MathTypeNumber
         }
     }
 
-    private static IEnumerable<XElement> Visible(NumberCounter counter)
+    private static IEnumerable<XElement> CounterField(NumberCounter counter)
     {
         var series = counter.Counter switch
         {

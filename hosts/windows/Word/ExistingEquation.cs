@@ -94,13 +94,13 @@ internal sealed class ExistingEquation : IEquationEdit
             after: updateNumber);
     }
 
-    // A numbered equation's series and the document's number format (the user's when the document has none); none for
-    // an equation without a number.
+    // A numbered equation's series and the number format of its place (the user's when the document has none); none for an
+    // equation without a number.
     private static (string Series, NumberPattern Format)? Numbering(Range equation, NumberPattern fallback)
     {
         if (!(equation.Text ?? string.Empty).Contains("#") || DocumentNumbering.SeriesIn(equation) is not { } series) return null;
         var document = equation.Document;
-        try { return (series, DocumentNumbering.Format(document, fallback)); }
+        try { return (series, NumberFormats.Of(document, fallback).At(equation)); }
         finally { ComObjects.Release(document); }
     }
 

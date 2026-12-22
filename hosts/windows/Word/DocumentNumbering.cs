@@ -105,6 +105,59 @@ internal static class DocumentNumbering
         ? (equation.Range.Text ?? string.Empty).Contains("#") && SeriesIn(equation.Range) is not null
         : MathTypeNumber.EndOf(equation.Range) is not null;
 
+    /// <summary>
+    /// Whether the number of a numbered <paramref name="equation"/> is written in <paramref name="format"/>: the same
+    /// counters in the same styles, with the same text around and between them.
+    /// </summary>
+    public static bool WrittenIn(FoundEquation equation, NumberPattern format)
+    {
+        if (equation.Format == EquationFormat.MathType) return MathTypeNumber.FormatOf(equation.Range) == format.Text;
+        // (each of Word's brackets is a line mark in the equation's text, whichever it is)
+        return FormatOf(equation.Range) is { } written && written.Length == format.Text.Length
+            && written.Zip(format.Text, (found, wanted) => found == wanted || found == '\r' && "()[]{}".Contains(wanted)).All(same => same);
+    }
+
+    // The format a Word equation's number is written in, in MathType's notation; null when it counts in another way.
+    private static string? FormatOf(Range equation)
+    {
+        var format = string.Empty;
+        var from = equation.Start;
+        var fields = equation.Fields;
+        try
+        {
+            for (var index = 1; index <= fields.Count; index++)
+            {
+                var field = fields[index];
+                var code = field.Code;
+                var result = field.Result;
+                try
+                {
+                    if (Counted.Match(code.Text ?? string.Empty) is not { Success: true } counted
+                        || NumberPattern.StyleOf(counted.Groups["style"].Value) is not { } style) return null;
+                    var before = RangeQueries.TextAt(equation, from, code.Start - 1);
+                    format += (index == 1 ? before.Substring(before.LastIndexOf('#') + 1) : before)
+                        + NumberPattern.Token(MathTypeNumber.CounterOf(counted.Groups["name"].Value), style);
+                    from = result.End + 1;
+                }
+                finally
+                {
+                    ComObjects.Release(result);
+                    ComObjects.Release(code);
+                    ComObjects.Release(field);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(fields);
+        }
+        // the last mark is the end of the equation array
+        var after = RangeQueries.TextAt(equation, from, equation.End);
+        return format + after.Substring(0, Math.Max(0, after.Length - 1));
+    }
+
+    private static readonly Regex Counted = new(@"^\s*SEQ\s+(?:""(?<name>[^""]+)""|(?<name>\S+))\s+(?:\\c\s+)?\\\*\s+(?<style>\w+)");
+
     /// <summary>The series a numbered Word equation's number counts in (none when it has no TexType or Word number).</summary>
     public static string? SeriesIn(Range equation) => SeriesNames(equation).FirstOrDefault();
 

@@ -74,6 +74,22 @@ public sealed class NumberPattern
         return shown == text ? null : Texts.PatternMathTypeShows(shown);
     }
 
+    /// <summary>A counter as the notation writes it: #CA.</summary>
+    public static string Token(Counter counter, CounterStyle style) => $"#{Counters[(int)counter]}{Styles[(int)style]}";
+
+    /// <summary>
+    /// The format of an appendix until the user chooses one: this one with the chapter as a letter, (A.1) for (1.1) and
+    /// (A-1) for (1-1); a format by section alone counts chapters there, and (1), which counts neither, gives (A1).
+    /// </summary>
+    public NumberPattern ForAppendix()
+    {
+        var letter = new NumberCounter(Counter.Chapter, CounterStyle.UpperLetter);
+        var first = Uses(Counter.Chapter) ? Counter.Chapter : Uses(Counter.Section) ? Counter.Section : Counter.Equation;
+        var parts = Parts.SelectMany(part => part is not NumberCounter counter || counter.Counter != first ? [part]
+            : first == Counter.Equation ? new[] { letter, part } : [letter]);
+        return Of(string.Concat(parts.Select(part => part is NumberCounter counter ? Token(counter.Counter, counter.Style) : ((NumberText)part).Text)))!;
+    }
+
     /// <summary>The number for these values of the counters, as the host shows it.</summary>
     public string Format(int chapter, int section, int equation) => string.Concat(Parts.Select(part => part switch
     {

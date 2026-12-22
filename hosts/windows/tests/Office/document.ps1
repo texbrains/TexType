@@ -11,7 +11,7 @@
 #                                   revisions (Word, COM)
 #   xstate                          the same read from the saved file (out-of-process COM sees no equations in WPS)
 #   caret -Where end|after-omath|past-omath [-Index n] | caret-at -Index p -Offset n | caret-after-text -Index p -Name text
-#   caret-cell | caret-last | caret-home | hidden-text -Where shown|hidden | caret-link-start -Index n | select-omath -Index n | select-object -Index n
+#   caret-cell | caret-last | caret-home | hidden-text -Where shown|hidden | caret-box | caret-link-start -Index n | select-omath -Index n | select-object -Index n
 #   caret-after-object -Index n
 #   object-size -Index n            JSON: object n's width and height (pt), proportions locked
 #   scale-object -Index n -Where corner|side -Offset <per cent>   resize object n as its handles do
@@ -19,7 +19,7 @@
 #   setup-edge | add-table | track -Where on|off | set-text -Name <text, paragraphs split by LF>
 #   select-paragraph -Index n | lock-text -Name <text>
 #   heading -Index n -Where <level> | caret-end-of -Name <paragraph text start> | delete-paragraph -Name <text start>
-#   delete-omath -Index n           deletes the paragraph of equation n
+#   delete-omath -Index n           deletes the paragraph of equation n | move-omath -Index n -Name <paragraph start>
 #   select-math -Index n | delete-math -Index n   the same for WPS: equation n's paragraph found in the saved file,
 #                                   selected without its mark | deleted
 #   numbers                         JSON: each numbered equation (Word equation or MathType number): its kind and the
@@ -345,6 +345,17 @@ switch ($Action) {
     $view.ShowHiddenText = ($Where -eq 'shown')
     'hidden text ' + $Where
   }
+  'caret-box' {
+    # a new text box with the caret in it
+    $d = Get-Doc
+    $d.Activate()
+    $box = $d.Shapes.AddTextbox(1, 320, 60, 120, 40)
+    $box.TextFrame.TextRange.Text = 'A box.'
+    $box.TextFrame.TextRange.Select()
+    $s = $d.Application.Selection
+    $s.Collapse(1)
+    'caret in a text box: story ' + $s.StoryType
+  }
   'caret-link-start' {
     # the start of hyperlink n's text
     $d = Get-Doc
@@ -545,6 +556,18 @@ switch ($Action) {
     $d = Get-Doc
     $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range.Delete() | Out-Null
     'deleted the paragraph of equation ' + $Index
+  }
+  'move-omath' {
+    # the paragraph of equation n (WPS: found in the saved file) moved before the paragraph that starts with the text, not
+    # through the clipboard
+    $d = Get-Doc
+    $from = if ($Wps) { $d.Paragraphs.Item((Math-Paragraphs $d)[$Index - 1]).Range } else { $d.OMaths.Item($Index).Range.Paragraphs.Item(1).Range }
+    $to = $null
+    foreach ($p in $d.Paragraphs) { $r = $p.Range; if ($r.Text -and $r.Text.StartsWith($Name)) { $to = $d.Range($r.Start, $r.Start) } }
+    if (-not $to) { throw ('no paragraph starts with ' + $Name) }
+    $to.FormattedText = $from.FormattedText
+    [void]$from.Delete()
+    'moved equation ' + $Index + ' before ' + $Name
   }
   'append' {
     # a new last paragraph with the text, in the body style

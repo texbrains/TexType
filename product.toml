@@ -21,6 +21,8 @@ wps_presentation_addin_progid = "TexType.WpsPresentationAddIn"
 wps_presentation_addin_clsid = "3E97DA53-EC29-4713-BB78-7FC6FA6F1770"
 # Word equation numbers: the prefix of the bookmark a reference points at.
 word_bookmark_prefix = "TexTypeEq_"
+# The mark of a document's appendix, in the chapter break it begins with: a bookmark over an ADDIN field, both of this name.
+appendix_mark = "TexTypeAppendix"
 # The formula format (docs/FORMULA-FORMAT.md): the record's format name and the OLE object's streams.
 formula_format = "textype.formula"
 ole_stream_record = "TexType.Formula"
