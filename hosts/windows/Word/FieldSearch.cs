@@ -41,8 +41,13 @@ internal static class FieldSearch
 
     /// <summary>
     /// The paragraphs of <paramref name="scope"/>'s story from <paramref name="start"/> to <paramref name="end"/> whose
-    /// text or field codes (hidden text included) hold <paramref name="text"/>, in order; each once. The caller owns them.
+    /// field codes (hidden text included) hold <paramref name="text"/>, in order; each once. The caller owns them.
     /// </summary>
+    /// <remarks>
+    /// Find in the main text alone. After a search of the field codes there, one in another story (notes, headers, text
+    /// boxes) makes Word keep field codes and hidden text shown when it quits: every document opened from then on shows
+    /// them (Word 16, measured). Those stories hold few fields: they are read.
+    /// </remarks>
     public static List<Range> ParagraphsWith(Range scope, int start, int end, string text, bool matchCase = false) =>
         Search(scope, start, end, text, matchCase, int.MaxValue);
 
@@ -54,6 +59,7 @@ internal static class FieldSearch
     // each in a thesis).
     private static List<Range> Search(Range scope, int start, int end, string text, bool matchCase, int most)
     {
+        if (scope.StoryType != WdStoryType.wdMainTextStory) return Read(scope, start, end, text, matchCase, most);
         var found = new List<Range>();
         var search = RangeQueries.At(scope, start, end);
         var retrieval = search.TextRetrievalMode;
@@ -107,6 +113,31 @@ internal static class FieldSearch
             ComObjects.Release(retrieval);
             ComObjects.Release(search);
         }
+    }
+
+    // The same from the fields themselves.
+    private static List<Range> Read(Range story, int start, int end, string text, bool matchCase, int most)
+    {
+        var found = new List<Range>();
+        EachField(story, start, end, field =>
+        {
+            var code = field.Code;
+            try
+            {
+                var holds = (code.Text ?? string.Empty).IndexOf(text, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) >= 0;
+                // (one paragraph may hold several such fields, and a field another one)
+                if (!holds || found.Count == most || found.Count > 0 && code.Start < found[found.Count - 1].End) return false;
+                var paragraph = code.Duplicate;
+                paragraph.Expand(WdUnits.wdParagraph);
+                found.Add(paragraph);
+                return false;
+            }
+            finally
+            {
+                ComObjects.Release(code);
+            }
+        });
+        return found;
     }
 
     /// <summary>

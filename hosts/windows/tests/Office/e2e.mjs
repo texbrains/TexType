@@ -5,7 +5,7 @@
 import path from "node:path";
 import {
   run, HOST, MODE, WPS, root, work, sleep, log, ps, word, state, eqs, popupList, press, menu, insertFormat,
-  selectEq, reopen, waitFor, page, startApp, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
+  selectEq, reopen, keptView, waitFor, page, startApp, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
 } from "./harness.mjs";
 import { types, places, paste } from "./level2.mjs";
 import { budgets } from "./budgets.mjs";
@@ -809,6 +809,7 @@ async function numbering() {
 // ---------- the run ----------
 let app = null;
 let failed = null;
+const view = WPS ? null : await keptView();
 try {
   log("work folder", work);
   log(await word("newdoc", MODE === "file-undo" ? { Where: "equation" } : {}));
@@ -864,6 +865,10 @@ try {
   // KEEP_OPEN=1 leaves the host and the document open after a failure, for a look at it
   if (failed && process.env.KEEP_OPEN) log("the host stays open (KEEP_OPEN)");
   else try { log(await word("quit")); } catch (error) { log("quit:", error.message); }
+  if (!WPS && !failed && (await keptView()) !== view) {
+    failed = new Error(`Word's view for its next start was "${view}" and is "${await keptView()}"`);
+    log("FAILED", failed.message);
+  }
   if (WPS) {
     // a normal exit (WM_CLOSE to its main window) instead of dying with this run
     try {
