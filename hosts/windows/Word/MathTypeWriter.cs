@@ -18,13 +18,12 @@ internal static class MathTypeWriter
     /// </summary>
     public static Range Write(Range at, MathTypeFormula edited, MathTypeLayout.Plan? display, NumberPattern? number = null)
     {
-        var start = at.Start;
         using var pending = XmlImport.ReplaceRange(at, MathTypePackage.Build(edited, displayTab: display is not null, number));
-        var range = MathTypeObjects.Imported(at, start);
+        var range = MathTypeObjects.Imported(at, pending.Start);
         if (XmlImport.Finish(range, pending))
         {
             ComObjects.Release(range);
-            range = MathTypeObjects.Imported(at, start);
+            range = MathTypeObjects.Imported(at, pending.Start);
         }
         if (display is not null) MathTypeLayout.ApplyDisplayParagraph(range, display);
         Lower(range, edited.DepthPt);

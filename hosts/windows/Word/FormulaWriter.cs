@@ -227,9 +227,8 @@ internal static class TextWriter
 {
     public static Range Write(Range target, string text)
     {
-        var start = target.Start;
         using var pending = XmlImport.ReplaceRange(target, EquationXml.SingleTextPackage(text));
-        var range = RangeQueries.At(target, start, start + text.Length);
+        var range = RangeQueries.At(target, pending.Start, pending.Start + text.Length);
         if (range.Text != text)
         {
             ComObjects.Release(range);

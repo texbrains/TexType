@@ -44,30 +44,44 @@ internal static class EquationBreaks
         if (parts.Length == 1 && !formats.Main.Uses(Counter.Chapter) && !formats.Main.Uses(Counter.Section)) return null;
         var placed = Placings(document, series);
         var headings = parts.Any(format => format.Uses(Counter.Chapter)) ? Headings(document, parts.Any(format => format.Uses(Counter.Section))) : [];
-        var changes = new List<(int Position, Action Write)>();
+        var changes = new List<(int Position, Action<int> Write)>();
         foreach (var place in BreakPlaces.Missing(placed.Select(item => item.Break).ToList(), headings, formats))
         {
             if (place.Astray is { } astray)
             {
                 if (!Numbered(document, place.Position, astray.Start)) continue;
-                changes.Add((astray.Start, () => Remove(document, astray.Start)));
+                changes.Add((astray.Start, at => Remove(document, at)));
             }
-            changes.Add((place.Position, () => Insert(document, place.Position, place.Kind, series)));
+            changes.Add((place.Position, at => Insert(document, at, place.Kind, series)));
         }
         if (changes.Count > 0) EnsureStyle(document);
         // After every break without a field of the Word-equation series (MathType's own break, or one made when the
         // document's Word equations counted in another series, such as Word's caption label in another language): the
         // reset ours have, restarting; Retarget then sets it as the format needs.
         var resets = placed.Where(item => !item.HasSeries).ToList();
-        changes.AddRange(resets.Select(item => (item.AfterMacro, (Action)(() => AddSeriesReset(document, item.AfterMacro, series)))));
-        // everything from the end backwards: earlier positions stay where they were read
-        foreach (var (_, write) in changes.OrderByDescending(change => change.Position)) write();
+        changes.AddRange(resets.Select(item => (item.AfterMacro, (Action<int>)(at => AddSeriesReset(document, at, series)))));
+        Write(document, changes);
         if (resets.Count > 0)
         {
             Retarget(document, fallback);
             return 0;
         }
         return changes.Count > 0 ? changes.Min(change => change.Position) : null;
+    }
+
+    // Each change at its place, from the end backwards: earlier places stay where they were read, except in WPS, which
+    // counts the document's numbers again when a break goes or comes and writes their results also before it (12.1.0.28022,
+    // measured: one character more in the first break). A range moves with that. (There is none at the document's end,
+    // whose change comes first.)
+    private static void Write(Document document, List<(int Position, Action<int> Write)> changes)
+    {
+        var content = document.Content;
+        var end = content.End;
+        ComObjects.Release(content);
+        var places = changes.OrderByDescending(change => change.Position)
+            .Select(change => (change.Position, At: change.Position < end ? document.Range(change.Position, change.Position) : null, change.Write)).ToList();
+        try { places.ForEach(place => place.Write(place.At?.Start ?? place.Position)); }
+        finally { places.ForEach(place => ComObjects.Release(place.At)); }
     }
 
     // Whether an equation's number (its fields that show) stands between the two places.

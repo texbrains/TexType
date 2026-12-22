@@ -18,15 +18,15 @@ internal sealed class ExistingEquation : IEquationEdit
     // The equation's range; Word moves it along with edits elsewhere while the app makes the formula.
     private readonly Range range;
     private readonly bool display;
-    // the format its number is written in again (null: it has none)
-    private readonly NumberPattern? numberFormat;
+    // the series its number counts in and the format it is written in again (null: it has none)
+    private readonly (string Series, NumberPattern Format)? number;
 
-    private ExistingEquation(WordApplication word, Range range, bool display, NumberPattern? numberFormat, EditEquation request)
+    private ExistingEquation(WordApplication word, Range range, bool display, (string Series, NumberPattern Format)? number, EditEquation request)
     {
         this.word = word;
         this.range = range;
         this.display = display;
-        this.numberFormat = numberFormat;
+        this.number = number;
         Request = request;
     }
 
@@ -54,7 +54,7 @@ internal sealed class ExistingEquation : IEquationEdit
                 number is { } numbered ? new EquationNumbering(numbered.Series, numbered.Format.Parts) : null,
                 EquationLayout.MathFont(range),
                 EquationLayout.EquationSize(range));
-            var equation = new ExistingEquation(word, range, display, number?.Format, request);
+            var equation = new ExistingEquation(word, range, display, number, request);
             range = null;
             return equation;
         }
@@ -71,18 +71,19 @@ internal sealed class ExistingEquation : IEquationEdit
         if (formula is not WordEquationFormula)
             throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
-        var marks = numberFormat is null ? NumberMarks.None : EquationReferences.MarksOnEquation(range, () => Request.WordOpenXml!);
-        Action<Range>? updateNumber = numberFormat is null ? null : written =>
+        var marks = number is null ? NumberMarks.None : EquationReferences.MarksOnEquation(range, () => Request.WordOpenXml!);
+        Action<Range>? updateNumber = number is not var (series, format) ? null : written =>
         {
             var document = written.Document;
             try
             {
+                // (the bookmarks back first: a reference updated without one shows the host's error)
+                var changes = EquationReferences.Rebind(document, marks, written, mathType: false, NumberFrame.Of(format));
                 // WPS left other equations' numbers wrong after rewriting one (12.1.0.29690: the next chapter's
                 // number on an equation of chapter 1); an update of every number puts them right
-                if (OfficeHost.IsWps) NumberUpdate.Numbers(document);
+                if (OfficeHost.IsWps) NumberUpdate.Numbers(document, series);
                 else NumberUpdate.Fields(written);
-                EquationReferences.Rewrite(document,
-                    EquationReferences.Rebind(document, marks, written, mathType: false, NumberFrame.Of(numberFormat)));
+                EquationReferences.Rewrite(document, changes);
             }
             finally
             {

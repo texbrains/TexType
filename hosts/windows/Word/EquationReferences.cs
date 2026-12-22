@@ -97,12 +97,11 @@ internal static class EquationReferences
             ? Field($" GOTOBUTTON {bookmark} ", Field($@" REF {bookmark} \* CHARFORMAT \! ", target.Number))
             : WordReference(bookmark, Clean(RangeQueries.TextAt(target.Equation.Range, start, end)), frame);
         var at = caret.Duplicate;
-        var startAt = at.Start;
         try
         {
-            using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(runs.ToArray())))
-                XmlImport.Finish(at, pending);
-            UpdateParagraphAt(at, startAt);
+            using var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(runs.ToArray()));
+            XmlImport.Finish(at, pending);
+            UpdateParagraphAt(at, pending.Start);
         }
         finally
         {
@@ -296,9 +295,9 @@ internal static class EquationReferences
         var at = RangeQueries.At(story, start, end);
         try
         {
-            using (var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(WordReference(bookmark, "1", frame).ToArray())))
-                XmlImport.Finish(at, pending);
-            UpdateParagraphAt(at, start);
+            using var pending = XmlImport.ReplaceRange(at, EquationXml.SingleParagraphPackage(WordReference(bookmark, "1", frame).ToArray()));
+            XmlImport.Finish(at, pending);
+            UpdateParagraphAt(at, pending.Start);
         }
         finally
         {
