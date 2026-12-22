@@ -10,7 +10,8 @@ namespace TexType.Word;
 /// <summary>
 /// The TexType tab in Word and WPS Writer: the equations group and the conversions group (<see cref="RibbonXml"/>)
 /// with numbering between them (a numbered display equation, insert reference, update numbers, and a menu with
-/// numbering the selection or the document, removing a number, the five formats and the chapter / section breaks).
+/// numbering the selection or the document, removing a number, the five usual formats and the user's own, and the chapter
+/// / section breaks).
 /// WPS draws only its own icons for captions, cross-references and lists.
 /// </summary>
 internal static class Ribbon
@@ -23,6 +24,8 @@ internal static class Ribbon
     public const string RemoveNumbersButton = "RemoveNumbers";
     public const string ChapterBreakButton = "ChapterBreak";
     public const string SectionBreakButton = "SectionBreak";
+    /// <summary>The user's own number format; pressed while the document's is none of the five.</summary>
+    public const string CustomFormatToggle = "CustomNumberFormat";
     private const string NumberFormatPrefix = "NumberFormat.";
 
     public static XElement Xml(bool wps) =>
@@ -45,12 +48,13 @@ internal static class Ribbon
                     Item(RemoveNumbersButton, Texts.RemoveNumbers),
                     new XElement(Ui + "menuSeparator", new XAttribute("id", "NumberFormatTitle"), new XAttribute("title", Texts.NumberFormatTitle)),
                     NumberFormatToggles(),
+                    Toggle(CustomFormatToggle, Texts.CustomNumberFormat),
                     new XElement(Ui + "menuSeparator", new XAttribute("id", "BreaksTitle"), new XAttribute("title", Texts.BreaksTitle)),
                     Item(ChapterBreakButton, Texts.ChapterBreak),
                     Item(SectionBreakButton, Texts.SectionBreak))),
             ConversionsGroup(Texts.HostEquationFormat(wps), Texts.WholeDocument, wps));
 
-    /// <summary>The number format a toggle of the numbering menu stands for.</summary>
+    /// <summary>The number format a toggle of the numbering menu stands for (none: another control, or the user's own).</summary>
     public static NumberPattern? NumberFormatOf(string controlId) =>
         controlId.StartsWith(NumberFormatPrefix, StringComparison.Ordinal)
             ? NumberPattern.Presets[int.Parse(controlId.Substring(NumberFormatPrefix.Length), CultureInfo.InvariantCulture)]

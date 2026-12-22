@@ -49,6 +49,12 @@ public static class Texts
     public static string NumberAll => Pick("为全文行间公式编号", "Number All Display Equations");
     public static string RemoveNumbers => Pick("删除所选编号", "Remove Selected Numbers");
     public static string NumberFormatTitle => Pick("编号格式", "Number Format");
+    public static string CustomNumberFormat => Pick("自定义编号格式…", "Custom Number Format…");
+    public static string ChapterCounter => Pick("章", "Chapter");
+    public static string SectionCounter => Pick("节", "Section");
+    public static string EquationCounter => Pick("序号", "Number");
+    public static string NumberPreview(string first, string later) => Pick($"预览：{first}   {later}", $"Preview: {first}   {later}");
+    public static string OkButton => Pick("确定", "OK");
     // why a number format cannot be used
     public static string PatternToken => Pick("# 只能写成 #C、#S 或 #E，后接 1、I、i、A 或 a。", "# must be #C, #S or #E followed by 1, I, i, A or a.");
     public static string PatternNeedsEquation => Pick("还缺公式序号 #E。", "The equation number #E is missing.");

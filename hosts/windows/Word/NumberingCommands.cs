@@ -104,6 +104,14 @@ internal sealed class NumberingCommands(WordApplication word, OfficeDispatcher u
             update: () => NumberUpdate.From(document, first, series, through: pick.Max(equation => equation.Range.Start)));
     }
 
+    /// <summary>A number format of the user's own, entered over the document's; null when the user cancelled.</summary>
+    public NumberPattern? AskFormat(SettingsView settings)
+    {
+        var document = word.ActiveDocument;
+        try { return NumberFormatDialog.Ask(Feedback.Owner(word), Texts.NumberFormatTitle, DocumentNumbering.Format(document, settings.NumberFormat)); }
+        finally { ComObjects.Release(document); }
+    }
+
     /// <summary>The document's number format changed to <paramref name="format"/>: every number of it, and its breaks and references, follow.</summary>
     public void ChangeFormat(NumberPattern format, SettingsView settings)
     {
