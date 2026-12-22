@@ -71,7 +71,7 @@ internal sealed class ExistingEquation : IEquationEdit
         if (formula is not WordEquationFormula)
             throw new ProtocolException($"the app answered a Word equation edit with a {formula.GetType().Name}");
         EnsureStillThere();
-        var marks = numberFormat is null ? NumberMarks.None : EquationReferences.MarksOnEquation(range, Request.WordOpenXml!);
+        var marks = numberFormat is null ? NumberMarks.None : EquationReferences.MarksOnEquation(range, () => Request.WordOpenXml!);
         Action<Range>? updateNumber = numberFormat is null ? null : written =>
         {
             var document = written.Document;

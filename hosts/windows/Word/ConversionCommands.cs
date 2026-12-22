@@ -102,7 +102,7 @@ internal sealed class ConversionCommands(WordApplication word, OfficeDispatcher 
             var written = equations.Select(equation =>
                 equation.Display && DocumentNumbering.IsNumbered(equation) ? formats.At(equation.Range) : null).ToArray();
             var marks = equations.Select((equation, index) => written[index] is null ? NumberMarks.None
-                : equation.Format == EquationFormat.WordEquation ? EquationReferences.MarksOnEquation(equation.Range, exports[index])
+                : equation.Format == EquationFormat.WordEquation ? EquationReferences.MarksOnEquation(equation.Range, () => exports[index])
                 : EquationReferences.MarksOnMathType(equation.Range)).ToArray();
             return new Numbered(written, marks, DocumentNumbering.Label(word, document), formats.Main);
         }

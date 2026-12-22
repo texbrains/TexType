@@ -48,8 +48,8 @@ internal static class DocumentEquations
     /// <summary>
     /// The numbered equations of the main text and maybe others, in document order: every Word equation (a number is
     /// inside it), and the MathType objects of the paragraphs whose field codes hold MathType's number field, found with
-    /// Word's Find (the objects of a thesis are not read one by one). In WPS and in a document with
-    /// tracked changes every MathType object.
+    /// Word's Find (the objects of a thesis are not read one by one). In a document that is not searched
+    /// (<see cref="FieldSearch.Usable"/>) every MathType object.
     /// </summary>
     public static List<FoundEquation> NumberedCandidates(Document document)
     {

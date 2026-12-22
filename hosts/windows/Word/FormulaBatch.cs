@@ -195,6 +195,8 @@ internal sealed class FormulaBatch(WordApplication word, string undoName) : IDis
             var end = entry.Start + entry.Length + (entry.Target.StoryLength - storyBefore);
             region = RangeQueries.At(entry.Target, entry.Start, end);
             if ((region.Text ?? string.Empty) == entry.OriginalText) return true;
+            // (a number's copy: the equation was not exported)
+            if (entry.Item is NumberItem) return false;
             if (entry.OriginalPackage is { } package)
             {
                 using var pending = XmlImport.ReplaceRange(region, EquationXml.ParsePackage(package));

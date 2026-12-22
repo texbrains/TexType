@@ -150,6 +150,7 @@ public static class Texts
     public static string CaretOutsideText => Pick("请先把光标放到正文里（现在在文本框、脚注或页眉页脚里）。", "Put the caret in the document's text first (it is in a text box, a note or a header).");
     public static string NoAppendix => Pick("文档还没有附录。请把光标放在附录的开头，再选“附录从这里开始”。", "The document has no appendix. Put the caret where it begins and choose Begin Appendix Here.");
     public static string AppendixHere => Pick("附录已经从这里开始。", "The appendix begins here already.");
+    public static string NumberNotCopied => Pick("编号没有写入：用来复制的编号没有写成。", "The number was not written: the one it is copied from was not.");
     public static string NumbersUpdated => Pick("编号已更新。", "Numbers updated.");
     public static string WpsNumbersRepaired(int count) =>
         Pick($"已为 WPS 修正 Word 写入的 {count} 个公式编号。", $"{count} equation number(s) written by Word corrected for WPS.");

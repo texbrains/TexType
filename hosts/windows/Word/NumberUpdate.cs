@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
 using TexType.Shared;
@@ -42,7 +43,8 @@ internal static class NumberUpdate
     /// </summary>
     /// <remarks>
     /// <paramref name="series"/>: the Word-equation series, also when no chapter break restarts it (a continuous format).
-    /// In Word a story's fields are read 32 paragraphs at a time (<see cref="FieldSearch.EachField"/>).
+    /// In a document that is searched (<see cref="FieldSearch.Usable"/>) a story's fields are read 32 paragraphs at a time
+    /// (<see cref="FieldSearch.EachField"/>).
     /// </remarks>
     public static void Numbers(Document document, string? series = null)
     {
@@ -59,14 +61,14 @@ internal static class NumberUpdate
     /// Word's update of a range leaves fields out). Then the references to the numbers in that part, found by
     /// their bookmarks' names in every story. Changes from <paramref name="position"/> to <paramref name="through"/>: to
     /// the first restart after <paramref name="through"/>. With <paramref name="toEnd"/> (a break was placed or changed:
-    /// the chapter or section of everything after it changes) to the end. In WPS and in a document with tracked changes:
+    /// the chapter or section of everything after it changes) to the end. In a document that is not searched:
     /// <see cref="Numbers"/>.
     /// </summary>
     public static void From(Document document, int position, string series, bool toEnd = false, int? through = null)
     {
         if (!FieldSearch.Usable(document))
         {
-            Numbers(document);
+            Numbers(document, series);
             return;
         }
         var content = document.Content;
@@ -222,7 +224,8 @@ internal static class NumberUpdate
     {
         var document = range.Document;
         Fields? fields = null;
-        var sequences = new List<(Field Field, string Name)>();
+        // each number to put right: its series, and what Word would count for it, when that is known
+        var sequences = new List<(Field Field, string Name, string? Number)>();
         var references = new List<Field>();
         var series = new HashSet<string>(MathTypeCounters, StringComparer.OrdinalIgnoreCase);
         if (wordSeries is not null) series.Add(wordSeries);
@@ -246,7 +249,7 @@ internal static class NumberUpdate
                 if (counted is null) unknown.Add(name);
                 if (counted is { Hidden: true } || counted is { } shown && !unknown.Contains(name) && Shows(field, shown.Text))
                     return false;
-                sequences.Add((field, name));
+                sequences.Add((field, name, unknown.Contains(name) ? null : counted?.Text));
                 return true;
             }
             if (type == WdFieldType.wdFieldRef && NumberReference(document, text))
@@ -265,11 +268,13 @@ internal static class NumberUpdate
                 foreach (Field field in fields)
                     if (!Visit(field)) ComObjects.Release(field);
             }
-            foreach (var (field, name) in sequences)
-                if (series.Contains(name)) field.Update();
+            PutRight(sequences.Where(item => series.Contains(item.Name)).ToList(),
+                // in the main text, whose fields Count counts as Word does; not with Track Changes on, where the old number
+                // stays beside a new one: Word's own update knows how
+                write: !OfficeHost.IsWps && range.StoryType == WdStoryType.wdMainTextStory && !document.TrackRevisions);
             foreach (var reference in references)
             {
-                if (OfficeHost.IsWps && AsText(document, reference)) continue;
+                if (OfficeHost.IsWps ? AsText(document, reference) : ShowsNumber(document, reference)) continue;
                 reference.Update();
                 if (OfficeHost.IsWps) PlainReference(reference);
             }
@@ -280,6 +285,52 @@ internal static class NumberUpdate
             references.ForEach(ComObjects.Release);
             ComObjects.Release(fields);
             ComObjects.Release(document);
+        }
+    }
+
+    // Each number made what Word counts for it: with <write> the ones in Word equations written, the others updated by Word.
+    // Word counts the last one written of each series itself: were it another number, Word updates them all.
+    private static void PutRight(List<(Field Field, string Name, string? Number)> numbers, bool write)
+    {
+        var last = new Dictionary<string, (Field Field, string Number)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (field, name, number) in numbers)
+        {
+            if (write && number is not null && Written(field, number)) last[name] = (field, number);
+            else field.Update();
+        }
+        var right = true;
+        foreach (var (field, number) in last.Values)
+        {
+            field.Update();
+            right &= Shows(field, number);
+        }
+        if (!right) numbers.ForEach(item => item.Field.Update());
+    }
+
+    // A number inside a Word equation written as Word's update of its field leaves it (the same document, measured): the
+    // update takes Word 14 to 80 ms, as it counts through the equations before it again, a write 1 ms. False for a field
+    // elsewhere.
+    private static bool Written(Field field, string number)
+    {
+        var result = field.Result;
+        OMaths? maths = null;
+        try
+        {
+            maths = result.OMaths;
+            // (an empty result has no formatting the number could take)
+            if (maths.Count == 0 || string.IsNullOrEmpty(result.Text)) return false;
+            result.Text = number;
+            return true;
+        }
+        catch (COMException)
+        {
+            // text the user has locked: left to Word's update
+            return false;
+        }
+        finally
+        {
+            ComObjects.Release(maths);
+            ComObjects.Release(result);
         }
     }
 
@@ -416,7 +467,23 @@ internal static class NumberUpdate
     private static readonly Regex Sequence = new(
         @"^\s*SEQ\s+(?<name>""[^""]+""|[^\s\\]+)(?<switch>\s+\\(?:\*\s+\S+|[A-Za-z](?:\s+[^\s\\]+)?))*\s*$", RegexOptions.IgnoreCase);
 
-    private static bool ReferenceRight(Document document, Field field, string name)
+    // Whether one of TexType's references to a Word equation's number shows it already (an update takes Word as long as a
+    // number's). A reference whose number is gone does not: Word's update says so.
+    private static bool ShowsNumber(Document document, Field field)
+    {
+        var code = field.Code;
+        try
+        {
+            return OwnReference.Match(code.Text ?? string.Empty) is { Success: true } reference
+                && ReferenceRight(document, field, reference.Groups["name"].Value, withoutBookmark: false);
+        }
+        finally
+        {
+            ComObjects.Release(code);
+        }
+    }
+
+    private static bool ReferenceRight(Document document, Field field, string name, bool withoutBookmark = true)
     {
         Bookmarks? bookmarks = null;
         Bookmark? bookmark = null;
@@ -425,7 +492,7 @@ internal static class NumberUpdate
         try
         {
             bookmarks = document.Bookmarks;
-            if (!bookmarks.Exists(name)) return true;
+            if (!bookmarks.Exists(name)) return withoutBookmark;
             object key = name;
             bookmark = bookmarks[ref key];
             marked = bookmark.Range;

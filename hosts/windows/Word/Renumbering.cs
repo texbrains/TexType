@@ -14,8 +14,10 @@ internal sealed record Renumbered(FoundEquation Equation, NumberPattern? Format)
 
 /// <summary>
 /// Numbers written, written again or taken off, as one undo entry that ends with every number updated. A Word equation's
-/// number is changed by the app from the equation's own OMML (numberEquations, never through LaTeX); a MathType number is
-/// MathType's field, written here. The references to a number keep pointing at it and follow its brackets.
+/// number is changed by the app from the equation's own OMML (numberEquations, never through LaTeX); of several equations
+/// in Word whose numbers are written again in one format the app makes one, and the others get a copy of its number
+/// (<see cref="NumberCopy"/>). A MathType number is MathType's field, written here. The references to a number keep
+/// pointing at it and follow its brackets.
 /// </summary>
 internal sealed class Renumbering(WordApplication word, OfficeDispatcher ui, Hello hello, Action changed)
 {
@@ -41,7 +43,9 @@ internal sealed class Renumbering(WordApplication word, OfficeDispatcher ui, Hel
             ComObjects.Release(document);
         }
 
-        void Write(Converted[] converted, List<string> exports)
+        // <made>: what the app answered for the equations it was sent, with their exports; <sources>: the equations whose
+        // number is copied into each of the others
+        void Write(Dictionary<Renumbered, (Converted Result, string Export)> made, Dictionary<Renumbered, NumberSource> sources)
         {
             // the layout of every object that gets its first number, read before the write
             List<MathTypeLayout.Plan?> Plans()
@@ -56,21 +60,22 @@ internal sealed class Renumbering(WordApplication word, OfficeDispatcher ui, Hel
             foreach (var number in mathTypes) batch.Hold(number.Equation.Range);
             if (held is not null) batch.Hold(held);
             // the bookmarks references point at, put back over each rewritten number (none when the number is removed)
-            var written = new List<(NumberMarks Marks, NumberPattern? Format)>();
+            var written = new List<(Renumbered Number, NumberMarks Marks)>();
             var changes = new List<ReferenceChange>();
-            for (var index = 0; index < equations.Count; index++)
+            foreach (var number in equations)
             {
-                var (equation, format) = equations[index];
-                switch (converted[index])
+                var range = number.Equation.Range;
+                var copied = !made.TryGetValue(number, out var answer);
+                if (answer.Result is ConversionFailed failed) batch.Skip(failed.Message);
+                else if (number.Equation.Changed) batch.Skip(Texts.ChangedMeanwhile);
+                else
                 {
-                    case ConversionFailed failed: batch.Skip(failed.Message); break;
-                    case ConvertedFormula when equation.Changed: batch.Skip(Texts.ChangedMeanwhile); break;
-                    case ConvertedFormula formula:
-                        batch.Add(equation.Range.Duplicate, WriteItem.Of(formula.Formula), new Placement(Shape.Display),
-                            originalPackage: exports[index]);
-                        written.Add((format is null ? NumberMarks.None : EquationReferences.MarksOnEquation(equation.Range, exports[index]), format));
-                        break;
-                    default: throw new ProtocolException($"the app's result is {converted[index].GetType().Name}");
+                    var item = copied ? new NumberItem(sources[number]) : answer.Result is ConvertedFormula formula
+                        ? WriteItem.Of(formula.Formula)
+                        : throw new ProtocolException($"the app's result is {answer.Result.GetType().Name}");
+                    written.Add((number, number.Format is null ? NumberMarks.None
+                        : EquationReferences.MarksOnEquation(range, () => copied ? number.Equation.Export() : answer.Export)));
+                    batch.Add(range.Duplicate, item, new Placement(Shape.Display), originalPackage: answer.Export);
                 }
             }
             batch.Run(before: before, after: () =>
@@ -82,46 +87,84 @@ internal sealed class Renumbering(WordApplication word, OfficeDispatcher ui, Hel
                 update();
             }, each: (index, range) =>
             {
-                if (written[index] is (var marks, { } format))
+                var (number, marks) = written[index];
+                if (made.ContainsKey(number) && sources.TryGetValue(number, out var source)) source.Set(range);
+                if (number.Format is { } format)
                     changes.AddRange(EquationReferences.Rebind(document, marks, range, mathType: false, NumberFrame.Of(format)));
             }, restart: () =>
             {
                 changes.Clear();
                 plans = Plans();
             });
+            foreach (var source in sources.Values) source.Dispose();
             changed();
         }
 
-        if (equations.Count == 0)
+        // the equations sent to the app: all, or with <copying> the ones whose number is not copied from another
+        void Start(bool copying)
         {
-            try { Write([], []); }
-            finally { Release(); }
-            return;
-        }
-        List<string> exports;
-        NumberEquations request;
-        try
-        {
-            exports = equations.Select(number => number.Equation.Export()).ToList();
-            request = new NumberEquations(
-                equations.Select((number, index) => new NumberEquation(EquationXml.ForApp(exports[index]),
+            Dictionary<Renumbered, NumberSource> sources = copying ? Sources(document, equations) : [];
+            var sent = equations.Where(number => !sources.TryGetValue(number, out var source) || source.Of == number).ToList();
+            var exports = sent.Select(number => number.Equation.Export()).ToList();
+            var request = new NumberEquations(
+                sent.Select((number, index) => new NumberEquation(EquationXml.ForApp(exports[index]),
                     EquationLayout.EquationSize(number.Equation.Range),
                     number.Format is { } format ? new EquationNumbering(series, format.Parts) : null)).ToArray(),
-                EquationLayout.MathFont(equations[0].Equation.Range));
+                EquationLayout.MathFont(sent[0].Equation.Range));
+            var again = false;
+            _ = RunAsync(request, answer =>
+            {
+                var converted = (answer as EquationsConverted)?.Equations
+                    ?? throw new ProtocolException($"the app answered numberEquations with {answer.GetType().Name}");
+                if (converted.Length != sent.Count)
+                    throw new ProtocolException($"the app numbered {converted.Length} of {sent.Count} equations");
+                // an equation the others wait for that the app cannot number, or that the user has changed: each on its own
+                if (sent.Where((number, index) => sources.ContainsKey(number) && (converted[index] is ConversionFailed || number.Equation.Changed)).Any())
+                {
+                    Start(copying: false);
+                    again = true;
+                    return;
+                }
+                Write(sent.Select((number, index) => (number, index)).ToDictionary(item => item.number, item => (converted[item.index], exports[item.index])), sources);
+            }, () => { if (!again) Release(); });
+        }
+
+        try
+        {
+            if (equations.Count > 0)
+            {
+                Start(copying: true);
+                return;
+            }
+            Write([], []);
         }
         catch
         {
             Release();
             throw;
         }
-        _ = RunAsync(request, answer =>
+        Release();
+    }
+
+    // For each equation whose number is copied, and for the one it is copied from, that one: in Word, when the numbers of
+    // several equations are written again in one format. It is the last of them, which the batch writes first; not one in a
+    // content control, which may refuse the write. Not with Track Changes on, which would keep the old number in the
+    // equation beside the new one.
+    private static Dictionary<Renumbered, NumberSource> Sources(Document document, List<Renumbered> equations)
+    {
+        var sources = new Dictionary<Renumbered, NumberSource>();
+        if (OfficeHost.IsWps || document.TrackRevisions) return sources;
+        foreach (var group in equations.Where(number => number.Format is not null && DocumentNumbering.IsNumbered(number.Equation))
+                     .GroupBy(number => number.Format!.Text).Where(group => group.Count() > 1))
         {
-            var converted = (answer as EquationsConverted)?.Equations
-                ?? throw new ProtocolException($"the app answered numberEquations with {answer.GetType().Name}");
-            if (converted.Length != equations.Count)
-                throw new ProtocolException($"the app numbered {converted.Length} of {equations.Count} equations");
-            Write(converted, exports);
-        }, Release);
+            var last = group.Last();
+            var control = last.Equation.Range.ParentContentControl;
+            ComObjects.Release(control);
+            if (control is not null) continue;
+            var source = new NumberSource(last);
+            foreach (var number in group) sources.Add(number, source);
+        }
+        return sources;
     }
 
     private async Task RunAsync(RequestBody request, Action<ResponseBody> write, Action release)
