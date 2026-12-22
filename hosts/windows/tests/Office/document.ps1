@@ -994,8 +994,12 @@ switch ($Action) {
     Start-Sleep -Milliseconds 500
     if ($Wps) {
       # WPS's Word-compatible object goes with its last document: WPS opens the file again itself
-      Start-Process -FilePath (Get-Exe) -ArgumentList ('"' + $Path + '"')
-      for ($i = 0; $i -lt 40 -and -not [Rot]::Find($Path); $i++) { Start-Sleep -Milliseconds 500 }
+      # (up to a minute, as its document program starts anew; asked again every 20 s, as WPS can lose the request while its
+      # start page loads)
+      for ($i = 0; $i -lt 120 -and -not [Rot]::Find($Path); $i++) {
+        if ($i % 40 -eq 0) { Start-Process -FilePath (Get-Exe) -ArgumentList ('"' + $Path + '"') }
+        Start-Sleep -Milliseconds 500
+      }
       Start-Sleep -Seconds 2
       return 'reopened ' + (Get-Doc).Name
     }

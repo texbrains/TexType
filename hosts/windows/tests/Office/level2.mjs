@@ -111,14 +111,15 @@ export async function places() {
       await write("before a heading", () => word("caret-end-of", { Name: "Before the heading." }));
       if (kind !== "numbered") await write("in a table cell", () => word("caret-cell"));
       else if (!tracked && (!only || only.test(`${format} numbered in a table cell`))) {
-        // display equations in table cells are never numbered: the button says so and writes nothing
+        // display equations in table cells are never numbered: the panel says so, keeps the formula and writes nothing
         log(await word("caret-cell"));
         const before = await snapshot();
-        log(await press(button));
-        const told = await waitFor("the message", async () => (await popupList()).find((p) => /表格/.test(p.text)), 20000);
-        log(JSON.stringify(await popupList("确定")));
-        await sleep(800);
-        check((await snapshot()) === before, `${format} numbered in a table cell: refused (${told.text}), nothing written`);
+        await openEditor(button);
+        await setLatex("\\frac{a}{b}");
+        check(await page.button(INSERT), "pressed insert");
+        const told = await waitFor("the refusal shown", async () => (await page.state()).message);
+        await finish(CANCEL);
+        check(/表格/.test(told) && (await snapshot()) === before, `${format} numbered in a table cell: refused (${told}), nothing written`);
       }
       if (tracked) {
         log(await word("track", { Where: "on" }));

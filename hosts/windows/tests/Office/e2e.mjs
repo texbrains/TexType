@@ -5,7 +5,7 @@
 import path from "node:path";
 import {
   run, HOST, MODE, WPS, root, work, sleep, log, ps, word, state, eqs, popupList, press, menu, insertFormat,
-  selectEq, reopen, keptView, waitFor, page, startApp, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
+  selectEq, reopen, wpsPrompt, keptView, waitFor, page, startApp, popups, check, openEditor, finish, INSERT, CANCEL, undoableCase, b64,
 } from "./harness.mjs";
 import { types, places, paste } from "./level2.mjs";
 import { budgets } from "./budgets.mjs";
@@ -795,7 +795,7 @@ async function numbering() {
       ps("document.ps1", ["-Action", action, "-Path", other, ...Object.entries(opts).flatMap(([k, v]) => [`-${k}`, b64(v)]), "-Wps"]);
     log(await on("newdoc", { Where: "word-numbered" }));
     log(await on("start"));
-    await waitFor("the Word document open", async () => { try { await on("statusbar"); return true; } catch { return false; } }, 30000);
+    await waitFor("the Word document open", async () => { try { await wpsPrompt(); await on("statusbar"); return true; } catch { return false; } }, 30000);
     await sleep(4000);
     check(/False/.test(await on("undo")), "the repair left nothing to undo");
     const repaired = list(JSON.parse(await on("xnumbers"))).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
@@ -830,6 +830,7 @@ try {
     // a start prompt (WPS: the file association question) is answered with No
     const seen = await popupList("否");
     if (seen.length) log("start prompt", JSON.stringify(seen));
+    if (WPS) await wpsPrompt();
     if (i >= 4 && (await word("caret-at", { Index: 1, Offset: 0 }).then(() => true).catch(() => false))) break;
   }
   // WPS does not connect a newly registered add-in by itself

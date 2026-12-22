@@ -103,3 +103,5 @@ and sets it back to Word equations at its end.
   `ribbon.ps1` walks the control view to find the tab and its buttons (`WPP_BUTTONS` and `WPP_MENUS` in
   `harness.mjs`); the clicks are posted to the frame.
 - Word: quitting can ask about Document Recovery files; `word-recovery-keep.ps1` keeps them.
+- WPS: at its start it asks to be made the default office program and refuses every call until that window is gone;
+  `wps-start-prompt.ps1` closes it, unanswered.
