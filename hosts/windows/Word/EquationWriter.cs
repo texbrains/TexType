@@ -22,7 +22,6 @@ internal static class EquationWriter
     /// </summary>
     public static Range Write(Range at, XElement equation, WdOMathType? type)
     {
-        var start = at.Start;
         // Alone in its package paragraph, WPS makes every imported equation display: the separator undoes that
         // where the equation is not alone in the document's paragraph either.
         var wpsInline = OfficeHost.IsWps
@@ -31,7 +30,7 @@ internal static class EquationWriter
         using var pending = XmlImport.ReplaceRange(
             at, EquationXml.SingleEquationPackage(equation, wpsInline ? WpsInlineSeparator : null));
 
-        OMath? math = Imported(at, ref start);
+        OMath? math = EquationLocator.Imported(at, pending.Start);
         try
         {
             if (wpsInline)
@@ -39,7 +38,7 @@ internal static class EquationWriter
                 RemoveAfter(math, WpsInlineSeparator);
                 ComObjects.Release(math);
                 math = null;
-                math = EquationLocator.Imported(at, start);
+                math = EquationLocator.Imported(at, pending.Start);
             }
             // First the paragraph is whole again: alone in a paragraph broken by the import, the equation is display,
             // and forcing it inline there makes Word add a space after it.
@@ -47,7 +46,7 @@ internal static class EquationWriter
             {
                 ComObjects.Release(math);
                 math = null;
-                math = EquationLocator.Imported(at, start);
+                math = EquationLocator.Imported(at, pending.Start);
             }
             // WPS makes an inline equation alone in its paragraph display and adds a space when it is forced back;
             // that is left to WPS, as Word's own choice is.
@@ -58,22 +57,6 @@ internal static class EquationWriter
         finally
         {
             ComObjects.Release(math);
-        }
-    }
-
-    // The equation the import made at `start`. WPS recounts the document's SEQ fields when an import brings new ones,
-    // which can change the text before the place (MathType numbers written again; 12.1.0.29690, measured: 47 characters
-    // in a 200-formula document); the target range moved with it, so its place is the import's then.
-    private static OMath Imported(Range at, ref int start)
-    {
-        try
-        {
-            return EquationLocator.Imported(at, start);
-        }
-        catch (InvalidOperationException) when (OfficeHost.IsWps && at.Start != start)
-        {
-            start = at.Start;
-            return EquationLocator.Imported(at, start);
         }
     }
 

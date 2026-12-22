@@ -12,7 +12,10 @@ namespace TexType.Word;
 /// Writer: the paragraph stays one paragraph, with its own formatting.
 /// <list type="bullet">
 /// <item>WPS (measured on 12.1.0.28488) imports the package's last paragraph mark unless the package paragraph
-/// carries w:doNotImportParagraphEnd, which WPS writes into its own partial exports.</item>
+/// carries w:doNotImportParagraphEnd, which WPS writes into its own partial exports. When the package brings SEQ fields WPS
+/// also counts the document's numbers again, so text before the place and after it changes too (12.1.0.28022, measured: one
+/// character more in the hidden break of the chapter after it): the range moves with it, and the text after the paragraph
+/// says nothing about the import there.</item>
 /// <item>Word drops that mark at a paragraph's end, but imports it in some other places (before text, at the end of
 /// a table cell, before a field: there after the field's hidden start; Word 16, measured) by no rule that can be
 /// read beforehand. So the import's result is read: it changes only the target's paragraph, so the characters
@@ -33,11 +36,15 @@ namespace TexType.Word;
 /// </summary>
 internal static class XmlImport
 {
-    /// <summary>What an import needs to finish: what followed the target's paragraph, and its formatting.</summary>
+    /// <summary>
+    /// What an import needs to finish: what followed the target's paragraph, and its formatting (neither in WPS);
+    /// <see cref="Start"/>: where the imported content begins.
+    /// </summary>
     public sealed class Pending(int afterParagraph, ParagraphFormat? format) : IDisposable
     {
         public int AfterParagraph { get; } = afterParagraph;
         public ParagraphFormat? Format { get; } = format;
+        public int Start { get; set; }
 
         public void Dispose() => ComObjects.Release(Format);
     }
@@ -63,7 +70,9 @@ internal static class XmlImport
             properties.Add(new XElement(EquationXml.W + "doNotImportParagraphEnd"));
             InstructionsAsMathText(EquationXml.MainBody(package));
         }
+        pending.Start = range.Start;
         range.InsertXML(EquationXml.Write(package));
+        if (OfficeHost.IsWps) pending.Start = range.Start;
         return pending;
     }
 
@@ -73,7 +82,8 @@ internal static class XmlImport
     /// </summary>
     public static bool Finish(Range imported, Pending pending)
     {
-        if (!OfficeHost.IsWps) KeepTrackedMark(imported);
+        if (OfficeHost.IsWps) return false;
+        KeepTrackedMark(imported);
         var rejoined = RejoinParagraph(imported, pending.AfterParagraph);
         if (pending.Format is not null)
         {

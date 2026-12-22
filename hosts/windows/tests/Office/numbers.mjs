@@ -3,7 +3,7 @@
 import { copyFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  root, work, doc, sleep, log, word, state, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen, keptView,
+  WPS, root, work, doc, sleep, log, word, state, eqs, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen, keptView,
   INSERT, popupList, popups, list,
 } from "./harness.mjs";
 
@@ -22,6 +22,8 @@ const breakLines = async () => list(JSON.parse((await word("breaks")) || "[]")).
 const paragraph = async (start) => ((await state()).paragraphs.find((p) => p.startsWith(start)) ?? "").replace(/[\r\u0007]/g, "");
 // the results of the reference fields in the paragraph (what MathType's GOTOBUTTON shows is not in its text)
 const references = async (start) => list(JSON.parse(await word("ref-results", { Name: start })));
+// each Word equation's formula, without its number
+const contents = async () => (await eqs()).map((e) => e.text.split("#")[0].replace(/[\r\n]/g, ""));
 const snapshot = async () => JSON.stringify([(await state()).paragraphs, await shown(), await breakLines()]);
 const settle = (what, expected) => waitFor(what, async () => (await shown()).join() === expected.join(), 30000);
 
@@ -93,6 +95,7 @@ export async function formats() {
   await sleep(1000);
   same(await paragraph("See "), "See (1.1)", "the reference to the Word equation has the new brackets");
   same(await references("Also "), ["(2.1)"], "and the one to the MathType number");
+  same(await contents(), ["a=b", "e=f"], "the formulas are whole");
   same(await format(), "(#C1.#E1)", "MathType's property has the new format");
   await undoRedo("format change", before);
   log(await word("undo"));
@@ -104,6 +107,7 @@ export async function formats() {
   await page.set("a=b+1");
   await finish(INSERT);
   same(await shown(), numbers, "the edited equation keeps its number");
+  same(await contents(), ["a=b+1", "e=f"], "and has its new content, the other its own");
   same(await paragraph("See "), "See 【附A-1】", "and its reference");
 
   before = await snapshot();
@@ -156,7 +160,8 @@ export async function formats() {
   log(await word("heading", { Index: 1, Where: "1" }));
   for (const latex of ["\\sqrt{x}", "\\int_0^1\\frac{\\sqrt{x}}{y^2}dx", "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}\\hat{x}"])
     await numbered("Body one.", latex);
-  const formulas = async () => JSON.stringify((await state()).equations.map((e) => [e.xml.split("#")[0], e.size]));
+  // (WPS: their text; the equations are written again there, the math font named in more places than before)
+  const formulas = async () => JSON.stringify(WPS ? await contents() : (await state()).equations.map((e) => [e.xml.split("#")[0], e.size]));
   before = await formulas();
   const three = await snapshot();
   log(await menu("编号", "(1-1)"));
