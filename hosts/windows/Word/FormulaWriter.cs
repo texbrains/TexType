@@ -44,6 +44,12 @@ internal sealed class TextItem(string text) : WriteItem
     public string Text { get; } = text;
 }
 
+/// <summary>A numbered Word equation gets a copy of another one's number (<see cref="NumberCopy"/>); its formula stays as it is.</summary>
+internal sealed class NumberItem(NumberSource source) : WriteItem
+{
+    public NumberSource Source { get; } = source;
+}
+
 /// <summary>
 /// How a written equation is placed. <see cref="Auto"/>: as the host places an equation typed there (inline among text,
 /// display alone in its paragraph); <see cref="Keep"/>: the target's paragraph stays as it is (an edited MathType object).
@@ -191,6 +197,7 @@ internal static class FormulaWriter
     /// </summary>
     public static Range Write(Range target, WriteItem item, Placement placement, MathTypeLayout.Plan? plan)
     {
+        if (item is NumberItem number) return NumberCopy.Write(target, number.Source);
         if (placement.OwnParagraph)
         {
             if (target.Start != target.End) target.Text = string.Empty;

@@ -12,7 +12,8 @@ import { writeParts } from "./fixtures.mjs";
 import { setLatex } from "./level2.mjs";
 
 // milliseconds per command and host: about twice the time measured on the development PC (Word 16.0.14334, 2026-11-30;
-// see README.md), so a slower day passes and a command that became much slower does not
+// the number format, the update and a numbered insert in the 200-formula document 2026-12-21; see README.md), so a slower
+// day passes and a command that became much slower does not
 const BUDGETS = {
   word: {
     "thesis: LaTeX to MathType (631)": 150000, "thesis: number all (31)": 25000, "thesis: inline Word equation": 1000,
@@ -20,8 +21,8 @@ const BUDGETS = {
     "thesis: display MathType at the end": 1000, "thesis: edit a MathType object": 1000, "thesis: update numbers": 3000,
     "thesis: reference dialog": 3000, "thesis: insert reference": 1000, "thesis: number format": 15000,
     "thesis: all to Word equations (631)": 180000,
-    "200: LaTeX to Word equations": 12000, "200: number all (60)": 32000, "200: number format": 35000,
-    "200: update numbers": 4000, "200: numbered at the start": 4500, "200: edit an equation in the middle": 1000,
+    "200: LaTeX to Word equations": 12000, "200: number all (60)": 32000, "200: number format": 5000,
+    "200: update numbers": 1500, "200: numbered at the start": 1500, "200: edit an equation in the middle": 1000,
     "200: all to MathType": 45000, "200: all to Word equations": 80000, "200: all to LaTeX": 25000,
   },
 };

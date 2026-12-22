@@ -123,11 +123,14 @@ internal static class EquationReferences
         }
     }
 
-    /// <summary>The reference bookmarks on the number of a Word equation, before it is written again; <paramref name="export"/> is the equation's.</summary>
-    public static NumberMarks MarksOnEquation(Range equation, string export)
+    /// <summary>
+    /// The reference bookmarks on the number of a Word equation, before it is written again; <paramref name="export"/> gives
+    /// the equation's export (Word takes long to make one, and it is needed only for a number with a bookmark).
+    /// </summary>
+    public static NumberMarks MarksOnEquation(Range equation, Func<string> export)
     {
         var names = BookmarksIn(equation);
-        return names.Count == 0 ? NumberMarks.None : new NumberMarks(names, FrameIn(export));
+        return names.Count == 0 ? NumberMarks.None : new NumberMarks(names, FrameIn(export()));
     }
 
     /// <summary>The same for the number of a MathType object.</summary>

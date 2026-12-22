@@ -150,6 +150,20 @@ export async function formats() {
   log(await menu("编号", "(1.1)"));
   await settle("format (1.1)", ["word (1.1)", "word (2.1)"]);
   same(await word("property", { Name: ADVANCED }), "(none)", "a simple format is no advanced one");
+
+  // several Word equations whose numbers change together: each formula stays as it is, whatever stands before the number
+  log(await word("set-text", { Name: "One\nBody one." }));
+  log(await word("heading", { Index: 1, Where: "1" }));
+  for (const latex of ["\\sqrt{x}", "\\int_0^1\\frac{\\sqrt{x}}{y^2}dx", "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}\\hat{x}"])
+    await numbered("Body one.", latex);
+  const formulas = async () => JSON.stringify((await state()).equations.map((e) => [e.xml.split("#")[0], e.size]));
+  before = await formulas();
+  const three = await snapshot();
+  log(await menu("编号", "(1-1)"));
+  await settle("three numbers at once", ["word (1-1)", "word (1-2)", "word (1-3)"]);
+  await sleep(1000);
+  check((await formulas()) === before, "the formulas and their sizes are as before");
+  await undoRedo("three numbers at once", three);
   log(await word("save"));
 }
 

@@ -11,15 +11,36 @@ namespace TexType.Word;
 /// Finding fields and chapter breaks in a long document without visiting all of its fields (Word only; the method of an
 /// earlier add-in, docs/SOURCES.md): Word's Find over the field codes, then the fields of the paragraph it found. A thesis
 /// of 1,585 fields and MathType objects: 0.1 s, all its fields read 0.4 s (Word 16, in the add-in, measured). Not where
-/// that misses a field (<see cref="Usable"/>).
+/// that is the slower way or misses a field (<see cref="Usable"/>).
 /// </summary>
 internal static class FieldSearch
 {
     /// <summary>
     /// Whether the document is searched this way. Not in WPS, whose Find does not search the field codes inside equations;
-    /// not with tracked changes, as Find can miss a field with a revised result.
+    /// not with tracked changes, as Find can miss a field with a revised result; and not when Word equations outweigh the
+    /// fields: Find takes 1 to 12 ms for each it passes (the more has been written since the document was opened, the
+    /// longer), a field is read in 0.25 ms (Word 16, measured: 200 equations and 172 fields 0.2 to 2.5 s by Find, 0.03 to
+    /// 0.09 s by the fields).
     /// </summary>
-    public static bool Usable(Document document) => !OfficeHost.IsWps && !HasRevisions(document);
+    public static bool Usable(Document document) => !OfficeHost.IsWps && !ManyEquations(document) && !HasRevisions(document);
+
+    private static bool ManyEquations(Document document)
+    {
+        var maths = document.OMaths;
+        Fields? fields = null;
+        try
+        {
+            var count = maths.Count;
+            if (count == 0) return false;
+            fields = document.Fields;
+            return count * 4 > fields.Count;
+        }
+        finally
+        {
+            ComObjects.Release(fields);
+            ComObjects.Release(maths);
+        }
+    }
 
     private static bool HasRevisions(Document document)
     {

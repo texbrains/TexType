@@ -178,9 +178,9 @@ internal static class EquationBreaks
         }
     }
 
-    // The code of every break's MACROBUTTON in the main text, in order. In Word the paragraphs whose field codes name the
-    // macro, found with Find (a thesis: 8 breaks among 1,585 fields in 0.17 s out of process, measured); in WPS one pass
-    // over the fields, a code read only for a MACROBUTTON (reading every code made the pass take most of an update).
+    // The code of every break's MACROBUTTON in the main text, in order: of the paragraphs whose field codes name the macro,
+    // found with Find, or in a document that is not searched (FieldSearch.Usable) in one pass over the fields, a code read
+    // only for a MACROBUTTON (reading every code made the pass take most of an update).
     private static void EachBreak(Document document, Action<Range> visit)
     {
         var content = document.Content;
