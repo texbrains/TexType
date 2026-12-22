@@ -115,9 +115,25 @@ export async function keptView() {
 
 // closes the document and opens it again (WPS: closing the last document ends the add-in's connection)
 export async function reopen() {
-  log(await word("reopen"));
+  const opened = word("reopen");
+  if (WPS) {
+    // (the prompt can come before the document is there)
+    let done = false;
+    opened.catch(() => {}).then(() => { done = true; });
+    while (!done) { await wpsPrompt(); await sleep(500); }
+  }
+  log(await opened);
   await sleep(1500);
-  if (WPS) { log(await word("connect")); await sleep(1500); }
+  if (WPS) {
+    log(await waitFor("WPS answering", async () => { await wpsPrompt(); return word("connect"); }, 30000));
+    await sleep(1500);
+  }
+}
+// WPS asks to be made the default office program when its document window starts (12.1.0.28022), and refuses every call until
+// that window is gone: it is closed, unanswered.
+export async function wpsPrompt() {
+  const closed = await ps("wps-start-prompt.ps1", []);
+  if (!closed.endsWith(": 0")) log("WPS start:", closed);
 }
 
 export async function waitFor(what, test, timeout = 20000, every = 300) {
