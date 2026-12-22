@@ -54,17 +54,17 @@ internal static class EquationReferences
     private static readonly Random Names = new();
 
     /// <summary>
-    /// Every numbered display equation of the document, in order; <paramref name="format"/> (the document's) says which
+    /// Every numbered display equation of the document, in order; <paramref name="formats"/> (the document's) say which
     /// brackets a Word equation's number shows.
     /// </summary>
-    public static List<ReferenceTarget> Targets(Document document, NumberPattern format)
+    public static List<ReferenceTarget> Targets(Document document, NumberFormats formats)
     {
         var found = DocumentEquations.NumberedCandidates(document);
         var targets = new List<ReferenceTarget>();
         foreach (var equation in found)
         {
             var number = equation.Format == EquationFormat.WordEquation
-                ? WordNumber(equation.Range, format)
+                ? WordNumber(equation.Range, formats.At(equation.Range))
                 : MathTypeNumber.Shown(equation.Range) is { } shown ? shown.Frame.Opening + shown.Counters + shown.Frame.Closing : null;
             if (number is null)
             {

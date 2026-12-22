@@ -1,12 +1,17 @@
-// The equation number modes of e2e.mjs besides `numbering`: formats of the user's own, in MathType's notation.
+// The equation number modes of e2e.mjs besides `numbering`: formats of the user's own, in MathType's notation, formulas
+// beside the hidden chapter breaks, and the appendix.
+import { copyFileSync, readFileSync } from "node:fs";
+import path from "node:path";
 import {
-  sleep, log, word, state, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen, keptView,
+  root, work, doc, sleep, log, word, state, insertFormat, menu, press, pick, waitFor, page, check, same, openEditor, finish, reopen, keptView,
   INSERT, popupList, popups, list,
 } from "./harness.mjs";
 
 // MathType's document property for the format
 const FORMAT = "MTEquationNumber2";
 const ADVANCED = "MTCustomEquationNumber";
+// the mark in the break the appendix begins with (product.toml names it)
+const APPENDIX = /^appendix_mark\s*=\s*"([^"]+)"/m.exec(readFileSync(path.join(root, "product.toml"), "utf8"))[1];
 const format = () => word("property", { Name: FORMAT });
 const setFormat = (text) => word("property", { Name: FORMAT, Where: text, Times: 2 });
 // each number as a reader sees it, in order ("word 【1-1】", "mathtype (1.1)")
@@ -217,4 +222,123 @@ export async function breaks() {
   }
   // as the user has it
   log(await word("hidden-text", { Where: (await keptView()).startsWith("hidden text 1") ? "shown" : "hidden" }));
+}
+
+// The appendix, begun at its heading: from there on Word equations and MathType numbers count from A in the appendix's
+// format, which follows the main text's until the user chooses one; references, edits, conversions, a new equation and a
+// new chapter there; an equation moved into it and one numbered with the other part's format put right by Update Numbers,
+// a third format left alone; begun elsewhere instead, and cancelled.
+export async function appendix() {
+  const begin = "附录从这里开始", form = (item) => menu("编号", `附录编号格式 > ${item}`);
+  const mark = async () => (await breakLines()).filter((line) => line.includes("ADDIN"));
+  await insertFormat("Word 公式");
+  log(await word("set-text", { Name: "Intro\nBody one.\nMethod\nBody two.\nProof\nBody proof.\nSee \nData\nBody data.\nEnd." }));
+  for (const heading of [1, 3, 5, 8]) log(await word("heading", { Index: heading, Where: "1" }));
+  log(await menu("编号", "(1.1)"));
+  await sleep(1500);
+  await numbered("Body one.", "a");
+  await numbered("Body two.", "b");
+  await insertFormat("MathType");
+  await numbered("Body proof.", "m");
+  await insertFormat("Word 公式");
+  await numbered("Body proof.", "c");
+  await refer("See ");
+  await numbered("Body data.", "d");
+  const plain = ["word (1.1)", "word (2.1)", "word (3.1)", "mathtype (3.1)", "word (4.1)"];
+  same(await shown(), plain, "four chapters without an appendix");
+  await refer("End.");
+  same([await references("See "), await paragraph("End.")], [["(3.1)"], "End.(4.1)"], "references to the MathType number of the third and the Word equation of the fourth");
+
+  let before = await snapshot();
+  log(await word("caret-end-of", { Name: "Proof" }));
+  log(await menu("编号", begin));
+  const lettered = ["word (1.1)", "word (2.1)", "word (A.1)", "mathtype (A.1)", "word (B.1)"];
+  await settle("the appendix", lettered);
+  await sleep(800);
+  const refs = async () => [...await references("See "), await paragraph("End.")];
+  same(await refs(), ["(A.1)", "End.(B.1)"], "the references follow their numbers");
+  same(await mark(), [`${START} | ADDIN ${APPENDIX}`], "the appendix's break has its mark, without a format of its own");
+  await undoRedo("the appendix begun", before);
+  log(await word("caret-end-of", { Name: "Proof" }));
+  log(await menu("编号", begin));
+  await waitFor("the message", async () => (await popupList("确定")).some((p) => p.text.includes("附录已经从这里开始")));
+
+  // the format: the appendix's follows the main text's until it has its own
+  log(await menu("编号", "(1-1)"));
+  await settle("(1-1) and (A-1)", ["word (1-1)", "word (2-1)", "word (A-1)", "mathtype (A-1)", "word (B-1)"]);
+  before = await snapshot();
+  log(await form("(A1)"));
+  const own = ["word (1-1)", "word (2-1)", "word (A1)", "mathtype (A1)", "word (B1)"];
+  await settle("the appendix's own (A1)", own);
+  await sleep(800);
+  same([await refs(), await format()], [["(A1)", "End.(B1)"], "(#C1-#E1)"], "the references have it, MathType's property the main text's");
+  await undoRedo("the appendix's format", before);
+  log(await menu("编号", "(1.1)"));
+  await settle("the main text's alone", ["word (1.1)", "word (2.1)", "word (A1)", "mathtype (A1)", "word (B1)"]);
+
+  // a format of the user's own for the appendix; what a new equation and one edited there get
+  log(await form("自定义…"));
+  await waitFor("the appendix's format box", async () => (await popupList()).some((p) => p.title === "附录编号格式"));
+  log(JSON.stringify(await popupList("确定", "【附#CA-#E1】")));
+  await settle("the user's own for the appendix", ["word (1.1)", "word (2.1)", "word 【附A-1】", "mathtype 【附A-1】", "word 【附B-1】"]);
+  await sleep(800);
+  same(await mark(), [`${START} | ADDIN ${APPENDIX} 【附#CA-#E1】`], "the mark holds it");
+  same(await refs(), ["【附A-1】", "End.【附B-1】"], "and the references have its brackets");
+  await numbered("Body data.", "e");
+  same(await shown(), ["word (1.1)", "word (2.1)", "word 【附A-1】", "mathtype 【附A-1】", "word 【附B-1】", "word 【附B-2】"], "a new equation in the appendix's second chapter");
+  log(await pick(3));
+  check((await openEditor("编辑公式")) === "c", "an equation of the appendix");
+  await page.set("c+1");
+  await finish(INSERT);
+  same((await shown())[2], "word 【附A-1】", "keeps its number when edited");
+
+  // (a copy as it is here, with both kinds of number in both parts: for a look at it, or for MathType's own commands)
+  log(await word("save"));
+  copyFileSync(doc, path.join(work, "both-kinds.docx"));
+
+  // everything to MathType and back: each number in its part's format
+  before = await snapshot();
+  await convertAll("全部转为 MathType", ["mathtype (1.1)", "mathtype (2.1)", "mathtype 【附A-1】", "mathtype 【附A-2】", "mathtype 【附B-1】", "mathtype 【附B-2】"]);
+  await undoRedo("the document to MathType", before);
+  await convertAll("全部转为 Word 公式", ["word (1.1)", "word (2.1)", "word 【附A-1】", "word 【附A-2】", "word 【附B-1】", "word 【附B-2】"]);
+
+  // an equation moved from the main text into the appendix: Update Numbers gives it the appendix's format
+  log(await word("move-omath", { Index: 1, Name: "End." }));
+  log(await press("更新编号"));
+  await settle("the moved equation", ["word (2.1)", "word 【附A-1】", "word 【附A-2】", "word 【附B-1】", "word 【附B-2】", "word 【附B-3】"]);
+
+  // numbers in neither part's format (here the main text's before MathType's dialog changed the property) stay
+  const moved = await shown();
+  log(await setFormat("[#C1.#E1]"));
+  log(await press("更新编号"));
+  await sleep(2500);
+  same(await shown(), moved, "numbers in a third format stay");
+  log(await setFormat("(#C1.#E1)"));
+
+  // a third chapter of the appendix, then the appendix begun at its second instead, and cancelled
+  log(await word("append", { Name: "More" }));
+  log(await word("heading-of", { Name: "More", Where: "1" }));
+  log(await word("append", { Name: "Body more." }));
+  await numbered("Body more.", "f");
+  same((await shown()).at(-1), "word 【附C-1】", "the appendix's third chapter");
+  log(await word("save"));
+  before = await snapshot();
+  await reopen();
+  same(await snapshot(), before, "the same after save and reopen");
+  log(await word("caret-end-of", { Name: "Data" }));
+  log(await menu("编号", begin));
+  await settle("the appendix begins later", ["word (2.1)", "word (3.1)", "word (3.2)", "word 【附A-1】", "word 【附A-2】", "word 【附A-3】", "word 【附B-1】"]);
+  same((await mark()).length, 1, "with one mark");
+  before = await snapshot();
+  log(await menu("编号", "取消附录"));
+  await settle("no appendix", ["word (2.1)", "word (3.1)", "word (3.2)", "word (4.1)", "word (4.2)", "word (4.3)", "word (5.1)"]);
+  same(await mark(), [], "and no mark");
+  await undoRedo("the appendix cancelled", before);
+
+  // in a text box: the appendix begins in the document's text alone
+  log(await word("caret-box"));
+  log(await menu("编号", begin));
+  await waitFor("the message", async () => (await popupList("确定")).some((p) => p.text.includes("光标放到正文里")));
+  same(await mark(), [], "a caret in a text box begins no appendix");
+  log(await word("save"));
 }

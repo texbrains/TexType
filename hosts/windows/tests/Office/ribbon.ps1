@@ -1,18 +1,21 @@
 # Presses a button of the TexType Ribbon tab without global input. ASCII only; names may be passed as b64:<utf-8>.
 #   ribbon.ps1 -Name <button>              Word: the tab is selected and the button invoked through UI Automation
 #   ribbon.ps1 -Menu <prefix> [-Item <n>]  Word: prints the label of the menu whose label starts with <prefix>; with
-#                                          -Item, opens the menu and clicks its item <n>
+#                                          -Item, opens the menu and clicks its item <n> ("<menu> > <item>": the item
+#                                          of a menu in it)
 #   ribbon.ps1 -Wps -Nth <n>               WPS (Writer, Presentation): its large Ribbon buttons have no UI Automation name, so the
 #                                          tab is selected through UI Automation and a click is posted to the
 #                                          window under the centre of the tab's n-th button or menu (KToolButton,
 #                                          KMenuButton, left to right; the groups are centred, so no fixed place)
-#   ribbon.ps1 -Wps -Nth <n> -Down <k>     WPS: the n-th control is a menu; its items have no UI Automation
+#   ribbon.ps1 -Wps -Nth <n> -Down <k> [-Sub <m>]
+#                                          WPS: the n-th control is a menu; its items have no UI Automation
 #                                          name either, so item k is chosen with k arrow keys and Enter posted to
-#                                          the open menu's window (separators are skipped)
+#                                          the open menu's window (separators are skipped); -Sub: item k is a menu,
+#                                          its item m is chosen
 #   ribbon.ps1 -Wps -Count                 WPS: the number of the tab's large buttons and menus (the tab selected)
 #   ribbon.ps1 -Wps -X <x> -Y <y>          WPS: the same at a point (physical pixels relative to the window)
 #   -App PowerPoint                        the Office forms in PowerPoint instead of Word
-param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [switch]$Count, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0,
+param([string]$Name = '', [string]$Menu = '', [string]$Item = '', [switch]$Wps, [switch]$Count, [int]$X = 0, [int]$Y = 0, [int]$Nth = 0, [int]$Down = 0, [int]$Sub = 0,
   [ValidateSet('Word', 'PowerPoint')] [string]$App = 'Word')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -24,6 +27,34 @@ $TS = [Windows.Automation.TreeScope]
 $tabName = 'TexType'
 # the time of a click (Unix milliseconds), printed as "at <ms>" for the timed runs
 function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+
+# A menu in an open menu of Word, opened as a user does: UI Automation's Expand leaves it closed (Word 16, measured), so
+# a click is posted to the open menu's window, at the item.
+function Open-Inner($element) {
+  Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class MenuClick {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+  [void][MenuClick]::SetProcessDPIAware()
+  $box = $element.Current.BoundingRectangle
+  $window = $element
+  while ($window.Current.NativeWindowHandle -eq 0) { $window = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($window) }
+  if ($window.Current.ProcessId -ne $p.Id) { throw 'the menu is not the host''s' }
+  $h = [IntPtr]$window.Current.NativeWindowHandle
+  $at = New-Object MenuClick+POINT; $at.X = [int]($box.Left + $box.Width / 2); $at.Y = [int]($box.Top + $box.Height / 2)
+  [void][MenuClick]::ScreenToClient($h, [ref]$at)
+  $place = [IntPtr](($at.Y -shl 16) -bor ($at.X -band 0xFFFF))
+  [void][MenuClick]::PostMessage($h, 0x0200, [IntPtr]0, $place)   # WM_MOUSEMOVE
+  Start-Sleep -Milliseconds 60
+  [void][MenuClick]::PostMessage($h, 0x0201, [IntPtr]1, $place)   # WM_LBUTTONDOWN
+  Start-Sleep -Milliseconds 80
+  [void][MenuClick]::PostMessage($h, 0x0202, [IntPtr]0, $place)   # WM_LBUTTONUP
+}
 
 if (-not $Wps) {
   # the host's frame window (Word: OpusApp, PowerPoint: PPTFrameClass): the process's "main window" may be a tooltip
@@ -62,18 +93,28 @@ if (-not $Wps) {
     for ($try = 1; $try -le 3; $try++) {
       $found.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
       Start-Sleep -Milliseconds 800
-      # the open menu is a window of its own under the desktop
+      # the open menu is a window of its own under the desktop, a menu in it another
       # the item that can be clicked (other elements may carry the same name: the text inside it, other tabs' controls)
-      $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $Item)
-      $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
-      foreach ($w in $roots) {
-        # a window that closes while it is searched (a tooltip, the Ribbon redrawn) is skipped; the next try looks again
-        $hits = try { @($w.FindAll($TS::Descendants, $itemCond)) } catch [Windows.Automation.ElementNotAvailableException] { @() }
-        foreach ($hit in $hits) {
-          $pattern = $null
-          if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Toggle(); return 'toggled menu item ' + $Item + ' at ' + $at }
-          if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Invoke(); return 'invoked menu item ' + $Item + ' at ' + $at }
+      $names = @($Item -split ' > ')
+      for ($level = 0; $level -lt $names.Count; $level++) {
+        $itemCond = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $names[$level])
+        $opened = $false
+        $roots = @($AE::RootElement.FindAll($TS::Children, (New-Object Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) + @($main)
+        foreach ($w in $roots) {
+          # a window that closes while it is searched (a tooltip, the Ribbon redrawn) is skipped; the next try looks again
+          $hits = try { @($w.FindAll($TS::Descendants, $itemCond)) } catch [Windows.Automation.ElementNotAvailableException] { @() }
+          foreach ($hit in $hits) {
+            $pattern = $null
+            if ($level -lt $names.Count - 1) {
+              if (-not $opened -and $hit.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) { Open-Inner $hit; $opened = $true }
+              continue
+            }
+            if ($hit.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Toggle(); return 'toggled menu item ' + $Item + ' at ' + $at }
+            if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $at = Now-Ms; $pattern.Invoke(); return 'invoked menu item ' + $Item + ' at ' + $at }
+          }
         }
+        if (-not $opened) { break }
+        Start-Sleep -Milliseconds 800
       }
       Start-Sleep -Milliseconds 700
     }
@@ -209,6 +250,12 @@ function Key($vk, $extended) {
   Start-Sleep -Milliseconds 120
 }
 for ($i = 0; $i -lt $Down; $i++) { Key 0x28 $true }   # Down
+if ($Sub -gt 0) {
+  # Right opens the menu with its first item chosen; WPS gives the open menu's keys to the innermost one
+  Key 0x27 $true
+  Start-Sleep -Milliseconds 700
+  for ($i = 1; $i -lt $Sub; $i++) { Key 0x28 $true }
+}
 $at = Now-Ms
 Key 0x0D $false                                       # Enter
-$clicked + '; menu item ' + $Down + ' at ' + $at
+$clicked + '; menu item ' + $Down + $(if ($Sub) { '.' + $Sub }) + ' at ' + $at

@@ -69,6 +69,13 @@ foreach (var (value, roman, letter) in new[] { (0, "0", "0"), (1, "I", "A"), (4,
     Same(NumberPattern.Written(value, CounterStyle.UpperLetter), letter, $"{value} as a letter");
     Same(NumberPattern.Written(value, CounterStyle.LowerLetter), letter.ToLowerInvariant(), $"{value} as a lower letter");
 }
+// the appendix's format until the user chooses one
+foreach (var (main, appendix) in new[]
+{
+    ("(#C1.#E1)", "(#CA.#E1)"), ("(#C1-#E1)", "(#CA-#E1)"), ("(#C1.#S1.#E1)", "(#CA.#S1.#E1)"), ("(#C1.#S1-#E1)", "(#CA.#S1-#E1)"),
+    ("(#E1)", "(#CA#E1)"), ("（#CI-#Ea）", "（#CA-#Ea）"), ("(#S1.#E1)", "(#CA.#E1)"), ("式#C1-#E1", "式#CA-#E1"),
+})
+    Same(NumberPattern.Of(main)!.ForAppendix().Text, appendix, $"the appendix's format for {main}");
 foreach (CounterStyle style in Enum.GetValues(typeof(CounterStyle)))
     Check(NumberPattern.StyleOf(NumberPattern.SwitchOf(style)) == style, $"the switch of {style} reads as {NumberPattern.StyleOf(NumberPattern.SwitchOf(style))}");
 
@@ -90,7 +97,8 @@ foreach (var (number, opening, closing) in new[]
 }
 
 // Which breaks a document lacks. C a chapter heading, S a section heading, t text, c a chapter break, s a section break;
-// a break text has pushed away from its heading is put back under it.
+// A the appendix's break (its format follows the main text's); a break text has pushed away from its heading is put back
+// under it.
 foreach (var (format, document, expected) in new[]
 {
     // chapter 1 begins at the document's start, every further chapter after its heading
@@ -112,19 +120,31 @@ foreach (var (format, document, expected) in new[]
     // by section alone the user places the breaks; without a chapter or section none are needed
     ("(#S1.#E1)", "CtCt", "cCtCt"),
     ("(#S1.#E1)", "CtsCt", "CtsCt"),
+    // the appendix: its break counts the heading right after it, or the one whose own break it follows, or (marked in the
+    // text) the first one after it; every further chapter has a break
+    ("(#C1.#E1)", "cCtCctACtCt", "cCtCctACtCct"),
+    ("(#C1.#E1)", "cCtCcAtCt", "cCtCcAtCct"),
+    ("(#C1.#E1)", "cCtAtCtCt", "cCtAtCtCct"),
+    ("(#C1.#E1)", "cCtCAtCt", "cCtCAtCct"),
+    ("(#C1.#E1)", "CtCtACt", "cCtCctACt"),
+    ("(#C1.#E1)", "cCtCtctACtCttct", "cCtCcttACtCcttt"),
+    ("(#C1.#S1.#E1)", "cCSttACStStCSt", "cCSttACStSstCcSt"),
+    ("(#E1)", "CtCtACtCt", "CtCtACtCct"),
+    ("(#S1.#E1)", "CtACtCt", "cCtACtCct"),
 })
 {
     const int width = 10;
     var breaks = new List<Break>();
     var headings = new List<Heading>();
+    int? appendix = document.IndexOf('A') is var at and >= 0 ? at * width : null;
     for (var k = 0; k < document.Length; k++)
     {
         var (start, end) = (k * width, (k + 1) * width);
-        if (document[k] is 'c' or 's') breaks.Add(new Break(start, end, document[k] == 'c'));
+        if (document[k] is 'c' or 's' or 'A') breaks.Add(new Break(start, end, document[k] != 's'));
         else if (document[k] is 'C' or 'S') headings.Add(new Heading(start, end, Math.Max(0, start - width), document[k] == 'C'));
     }
     var made = document.Select(letter => letter.ToString()).ToList();
-    foreach (var place in BreakPlaces.Missing(breaks, headings, NumberPattern.Of(format)!).OrderByDescending(place => place.Position))
+    foreach (var place in BreakPlaces.Missing(breaks, headings, new NumberFormats(NumberPattern.Of(format)!, appendix, null)).OrderByDescending(place => place.Position))
     {
         if (place.Astray is { } astray) made.RemoveAt(astray.Start / width);
         made.Insert(place.Position / width, place.Kind == BreakKind.Section ? "s" : "c");

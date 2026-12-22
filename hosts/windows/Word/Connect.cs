@@ -70,7 +70,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         dispatcher = new OfficeDispatcher();
         var hello = new Hello(Protocol.Version, OfficeHost.IsWps ? Host.WpsWriter : Host.Word, word.Version, Product.Version);
         settings = new SettingsCache(dispatcher, hello);
-        settings.Changed += () => ribbon?.Invalidate();
+        settings.Changed += InvalidateRibbon;
         var app = word;
         panelHost = new WordPanel(word, () => settings.Current);
         panel = new PanelSession(hello, dispatcher, panelHost, error => Feedback.Report(app, error),
@@ -81,7 +81,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         // connecting it; started from OnStartupComplete instead, the shortcut stayed unregistered in WPS, 12-07)
         dispatcher.Post(panel.Start);
         conversions = new ConversionCommands(word, dispatcher, hello);
-        numbering = new NumberingCommands(word, dispatcher, hello, () => ribbon?.Invalidate());
+        numbering = new NumberingCommands(word, new Renumbering(word, dispatcher, hello, InvalidateRibbon));
         word.DocumentChange += OnDocumentChange;
         word.WindowBeforeDoubleClick += OnWindowBeforeDoubleClick;
         if (OfficeHost.IsWps)
@@ -156,6 +156,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
                 case Ribbon.NumberSelectedButton: numbering!.NumberDisplay(wholeDocument: false, settings!.Current); break;
                 case Ribbon.NumberAllButton: numbering!.NumberDisplay(wholeDocument: true, settings!.Current); break;
                 case Ribbon.RemoveNumbersButton: numbering!.RemoveNumbers(settings!.Current); break;
+                case Ribbon.BeginAppendixButton: numbering!.BeginAppendix(settings!.Current); break;
+                case Ribbon.CancelAppendixButton: numbering!.CancelAppendix(settings!.Current); break;
                 case Ribbon.ChapterBreakButton: numbering!.InsertBreak(chapter: true, settings!.Current); break;
                 case Ribbon.SectionBreakButton: numbering!.InsertBreak(chapter: false, settings!.Current); break;
                 default:
@@ -176,21 +178,13 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     public bool GetPressed(IRibbonControl control)
     {
         if (RibbonXml.FormatOf(control.Id) is { } format) return settings?.Current.InsertFormat == format;
-        var preset = Ribbon.NumberFormatOf(control.Id);
-        if (preset is null && control.Id != Ribbon.CustomFormatToggle || word is null) return false;
-        // the active document's number format; none open: nothing pressed
+        if (Ribbon.FormatToggle(control.Id) is not var (appendix, preset) || word is null) return false;
+        // the active document's; none open: nothing pressed
         try
         {
-            var documents = word.Documents;
-            try { if (documents.Count == 0) return false; }
-            finally { ComObjects.Release(documents); }
-            var document = word.ActiveDocument;
-            try
-            {
-                var current = DocumentNumbering.Format(document, (settings?.Current ?? SettingsView.Default).NumberFormat).Text;
-                return preset is null ? NumberPattern.Presets.All(each => each.Text != current) : preset.Text == current;
-            }
-            finally { ComObjects.Release(document); }
+            if (ActiveFormats(word) is not { } formats || appendix && formats.AppendixStart is null) return false;
+            var current = (appendix ? formats.Appendix : formats.Main).Text;
+            return preset is null ? Ribbon.Presets(appendix).All(each => each.Text != current) : preset.Text == current;
         }
         catch (Exception)
         {
@@ -198,8 +192,20 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         }
     }
 
-    // Another document is active: the numbering menu shows its format.
-    private void OnDocumentChange() => ribbon?.Invalidate();
+    private NumberFormats? ActiveFormats(WordApplication app)
+    {
+        var documents = app.Documents;
+        try { if (documents.Count == 0) return null; }
+        finally { ComObjects.Release(documents); }
+        var document = app.ActiveDocument;
+        try { return NumberFormats.Of(document, (settings?.Current ?? SettingsView.Default).NumberFormat); }
+        finally { ComObjects.Release(document); }
+    }
+
+    // Another document is active: the numbering menu shows its formats.
+    private void OnDocumentChange() => InvalidateRibbon();
+
+    private void InvalidateRibbon() => ribbon?.Invalidate();
 
     // WPS: Word's equation numbers repaired once WPS has finished opening the document.
     private void OnDocumentOpen(Document document) => dispatcher?.Post(() => RepairNumbers(document, justOpened: true));
@@ -235,8 +241,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         RibbonXml.TextOf(Ribbon.Xml(OfficeHost.IsWps), control.Id, "title");
 
     // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it); the user's own
-    // number format is asked for first. A number format is the active document's: every number is rewritten in it, and the
-    // next document without numbers starts with it.
+    // number format is asked for first. A number format is the active document's, for its main text or its appendix: every
+    // number there is rewritten in it. The next document without numbers starts with the main text's.
     public void OnToggle(IRibbonControl control, bool pressed)
     {
         var app = word!;
@@ -244,17 +250,16 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             if (RibbonXml.FormatOf(control.Id) is { } format)
                 settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
-            else if ((control.Id == Ribbon.CustomFormatToggle ? numbering!.AskFormat(settings!.Current) : Ribbon.NumberFormatOf(control.Id)) is { } numberFormat)
-            {
-                numbering!.ChangeFormat(numberFormat, settings!.Current);
+            else if (Ribbon.FormatToggle(control.Id) is var (appendix, preset)
+                && (preset ?? numbering!.AskFormat(appendix, settings!.Current)) is { } numberFormat
+                && numbering!.ChangeFormat(numberFormat, appendix, settings!.Current) && !appendix)
                 settings!.SetNumberFormat(numberFormat, error => Feedback.Report(app, error));
-            }
         }
         catch (Exception error)
         {
             Feedback.Report(app, error);
         }
-        ribbon?.Invalidate();
+        InvalidateRibbon();
     }
 
     // The panel for the selected equation; none selected: the user is told.

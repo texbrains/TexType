@@ -50,6 +50,7 @@ public static class Texts
     public static string RemoveNumbers => Pick("删除所选编号", "Remove Selected Numbers");
     public static string NumberFormatTitle => Pick("编号格式", "Number Format");
     public static string CustomNumberFormat => Pick("自定义编号格式…", "Custom Number Format…");
+    public static string CustomFormat => Pick("自定义…", "Custom…");
     public static string ChapterCounter => Pick("章", "Chapter");
     public static string SectionCounter => Pick("节", "Section");
     public static string EquationCounter => Pick("序号", "Number");
@@ -63,6 +64,11 @@ public static class Texts
     public static string PatternCharacter => Pick("不能含有 \\ 或制表符。", "The format cannot contain \\ or a tab.");
     public static string PatternMathTypeShows(string shown) =>
         Pick($"MathType 会把这个格式显示为 {shown}。", $"MathType would show this format as {shown}.");
+    // (the commands' names are their undo entries' too)
+    public static string AppendixTitle => Pick("附录", "Appendix");
+    public static string BeginAppendix => Pick("附录从这里开始", "Begin Appendix Here");
+    public static string AppendixFormat => Pick("附录编号格式", "Appendix Number Format");
+    public static string CancelAppendix => Pick("取消附录", "Cancel Appendix");
     public static string BreaksTitle => Pick("章节", "Chapters");
     public static string ChapterBreak => Pick("插入章分隔符", "Insert Chapter Break");
     public static string SectionBreak => Pick("插入节分隔符", "Insert Section Break");
@@ -141,6 +147,9 @@ public static class Texts
     public static string SelectEquationsFirst => Pick("请先选中公式。", "Select the equations first.");
     public static string SkippedInTables(int count) => Pick($"表格中的 {count} 个行间公式不编号。", $"{count} display equation(s) in tables are not numbered.");
     public static string NoNumberInTable => Pick("表格中的行间公式不编号。", "Display equations in tables are not numbered.");
+    public static string CaretOutsideText => Pick("请先把光标放到正文里（现在在文本框、脚注或页眉页脚里）。", "Put the caret in the document's text first (it is in a text box, a note or a header).");
+    public static string NoAppendix => Pick("文档还没有附录。请把光标放在附录的开头，再选“附录从这里开始”。", "The document has no appendix. Put the caret where it begins and choose Begin Appendix Here.");
+    public static string AppendixHere => Pick("附录已经从这里开始。", "The appendix begins here already.");
     public static string NumbersUpdated => Pick("编号已更新。", "Numbers updated.");
     public static string WpsNumbersRepaired(int count) =>
         Pick($"已为 WPS 修正 Word 写入的 {count} 个公式编号。", $"{count} equation number(s) written by Word corrected for WPS.");
