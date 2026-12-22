@@ -130,9 +130,20 @@ internal sealed class WordPanel(WordApplication word, Func<SettingsView> setting
     // a paragraph with nothing but white space: a new formula there is a display one
     private static bool EmptyParagraph(Range caret)
     {
-        var paragraph = RangeQueries.ParagraphOf(caret);
-        try { return string.IsNullOrWhiteSpace(paragraph.Text); }
-        finally { ComObjects.Release(paragraph); }
+        // (where the formula goes: not into a hidden break before the text)
+        var place = caret.Duplicate;
+        Range? paragraph = null;
+        try
+        {
+            EquationBreaks.SkipBreaks(place, display: false);
+            paragraph = RangeQueries.ParagraphOf(place);
+            return string.IsNullOrWhiteSpace(paragraph.Text);
+        }
+        finally
+        {
+            ComObjects.Release(paragraph);
+            ComObjects.Release(place);
+        }
     }
 
     // The caret's line on the screen (WPS 12.1 gives it too, measured 2026-12-07); none where the host gives none (the
