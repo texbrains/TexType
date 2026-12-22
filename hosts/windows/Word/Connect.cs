@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Word;
 using TexType.Loader;
@@ -175,7 +176,8 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     public bool GetPressed(IRibbonControl control)
     {
         if (RibbonXml.FormatOf(control.Id) is { } format) return settings?.Current.InsertFormat == format;
-        if (Ribbon.NumberFormatOf(control.Id) is not { } numberFormat || word is null) return false;
+        var preset = Ribbon.NumberFormatOf(control.Id);
+        if (preset is null && control.Id != Ribbon.CustomFormatToggle || word is null) return false;
         // the active document's number format; none open: nothing pressed
         try
         {
@@ -183,7 +185,11 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
             try { if (documents.Count == 0) return false; }
             finally { ComObjects.Release(documents); }
             var document = word.ActiveDocument;
-            try { return DocumentNumbering.Format(document, (settings?.Current ?? SettingsView.Default).NumberFormat).Text == numberFormat.Text; }
+            try
+            {
+                var current = DocumentNumbering.Format(document, (settings?.Current ?? SettingsView.Default).NumberFormat).Text;
+                return preset is null ? NumberPattern.Presets.All(each => each.Text != current) : preset.Text == current;
+            }
             finally { ComObjects.Release(document); }
         }
         catch (Exception)
@@ -228,9 +234,9 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
     public string GetTitle(IRibbonControl control) =>
         RibbonXml.TextOf(Ribbon.Xml(OfficeHost.IsWps), control.Id, "title");
 
-    // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it). A number
-    // format is the active document's: every number is rewritten in it, and the next document without numbers starts
-    // with it.
+    // A toggle in a format menu: the one clicked becomes the format (clicking the current one keeps it); the user's own
+    // number format is asked for first. A number format is the active document's: every number is rewritten in it, and the
+    // next document without numbers starts with it.
     public void OnToggle(IRibbonControl control, bool pressed)
     {
         var app = word!;
@@ -238,7 +244,7 @@ public abstract class AddIn : IDTExtensibility2, IRibbonExtensibility, IRibbonCa
         {
             if (RibbonXml.FormatOf(control.Id) is { } format)
                 settings!.SetInsertFormat(format, error => Feedback.Report(app, error));
-            else if (Ribbon.NumberFormatOf(control.Id) is { } numberFormat)
+            else if ((control.Id == Ribbon.CustomFormatToggle ? numbering!.AskFormat(settings!.Current) : Ribbon.NumberFormatOf(control.Id)) is { } numberFormat)
             {
                 numbering!.ChangeFormat(numberFormat, settings!.Current);
                 settings!.SetNumberFormat(numberFormat, error => Feedback.Report(app, error));

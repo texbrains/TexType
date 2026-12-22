@@ -21,7 +21,7 @@ const PROCESS = WPP ? "wpp" : SLIDES ? "POWERPNT" : WPS ? "wps" : "WINWORD";
 const WPS_BUTTONS = { "公式": 1, "编辑公式": 2, "编号公式": 4, "插入引用": 5, "更新编号": 6 };
 const WPS_MENUS = {
   "插入为": [3, "Word 公式", "MathType"],
-  "编号": [7, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "插入章分隔符", "插入节分隔符"],
+  "编号": [7, "为所选行间公式编号", "为全文行间公式编号", "删除所选编号", "(1)", "(1.1)", "(1-1)", "(1.1.1)", "(1.1-1)", "自定义编号格式…", "插入章分隔符", "插入节分隔符"],
   "转换": [8, "转为 Word 公式", "转为 MathType", "全部转为 Word 公式", "全部转为 MathType"],
   "LaTeX": [9, "LaTeX 转公式", "公式转 LaTeX", "全部 LaTeX 转公式", "全部公式转 LaTeX"],
 };
@@ -65,7 +65,9 @@ export const eqs = async () => (await state()).equations.map((e) => ({ text: e.t
 // (PowerShell writes an empty list as nothing)
 export const numbers = async () => list(JSON.parse((await word(WPS ? "xnumbers" : "numbers")) || "[]")).map((n) => `${n.kind}:${list(n.parts).join(".")}`);
 export const pick = (n) => word(WPS ? "select-math" : "select-omath", { Index: n });
-export const popupList = async (press) => JSON.parse((await ps("popups.ps1", ["-Process", PROCESS, ...(press ? ["-Press", b64(press)] : [])])) || "[]");
+// the message boxes and dialogs; a button of one pressed, its text box filled first
+export const popupList = async (press, fill) => JSON.parse((await ps("popups.ps1",
+  ["-Process", PROCESS, ...(press ? ["-Press", b64(press)] : []), ...(fill ? ["-Fill", b64(fill)] : [])])) || "[]");
 // a TexType Ribbon button
 export async function press(button) {
   if (!WPS && !WPP) return ps("ribbon.ps1", ["-Name", b64(button), ...(SLIDES ? ["-App", "PowerPoint"] : [])]);
