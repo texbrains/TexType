@@ -4,7 +4,7 @@
 use super::align::glue;
 use super::symbols::{NFD_ACCENTED, OT1_ACCENTS, OT1_LETTERS};
 use super::tables::{fam, PT};
-use super::text::TextToken;
+use super::text::{typeset_text, TextToken};
 use super::{glue_item, noad_item, style_item, tg, Adapter};
 use crate::arith::{decimal_to_scaled, MAX_DIMEN};
 use crate::commands::Structure;
@@ -37,6 +37,10 @@ impl<'a> Adapter<'a> {
             tag,
         };
         self.group_noad(vec![MItem::Choice(Box::new(choice))], tag)
+    }
+
+    fn native_for(&self, f: &Font) -> Font {
+        self.eng.fallback(f.size)
     }
 
     /// The font of text styled as `style_of` (none: the defaults) at a size (0, 1, 2: the text, script and
@@ -98,6 +102,7 @@ impl<'a> Adapter<'a> {
         letters: bool,
         next: Option<&str>,
     ) -> Vec<Node> {
+        let fallback = self.native_for(f);
         let mut nodes: Vec<Node> = Vec::new();
         for part in parts {
             match part {
@@ -107,7 +112,7 @@ impl<'a> Adapter<'a> {
                     } else {
                         self.encode_text(tokens)
                     };
-                    nodes.extend(self.typeset_text(&tokens, f));
+                    nodes.extend(typeset_text(&tokens, f, 1000, Some(&fallback)));
                 }
                 Err(b) => nodes.push(Node::Box(b)),
             }
@@ -227,7 +232,8 @@ impl<'a> Adapter<'a> {
                 "n",
                 &self.eng.text.sizes[size],
             ));
-            let mut b = hpack_natural(self.typeset_text(&tokens, &f), tg(a));
+            let fallback = self.native_for(&f);
+            let mut b = hpack_natural(typeset_text(&tokens, &f, 1000, Some(&fallback)), tg(a));
             if let Some(&first) = atoms.first().filter(|&&x| self.is(x, AtomType::First)) {
                 b.first_tag = tg(first);
             }
@@ -366,7 +372,8 @@ impl<'a> Adapter<'a> {
             })
             .collect();
         let f = self.text_font(nfss_id);
-        hpack_natural(self.typeset_text(&tokens, &f), tag)
+        let fallback = self.native_for(&f);
+        hpack_natural(typeset_text(&tokens, &f, 1000, Some(&fallback)), tag)
     }
 
     /// \mathpalette: one variant per style, as a \mathchoice.

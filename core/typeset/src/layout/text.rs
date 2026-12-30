@@ -121,91 +121,68 @@ fn make_accent(f: &Font, accent: i64, code: i64, below: bool, tag: Tag) -> Vec<N
     ]
 }
 
-impl super::Adapter<'_> {
-    // TeX sees a shaped run as a single character so its advance participates in packing.
-    // The editor needs individual character tags for caret stops.
-    fn native_nodes(&self, run: &[(i64, Tag)], f: &Font, out: &mut Vec<Node>) {
-        if let Some(fonts) = self.fonts {
-            let text = run
-                .iter()
-                .map(|&(c, _)| char::from_u32(c as u32))
-                .collect::<Option<String>>();
-            let Some(text) = text else {
-                self.fail("Invalid native text character".into());
-                return;
-            };
-            let family = self.eng.fallback_family.borrow();
-            match fonts.shape(&family, &text, "") {
-                Ok(shaped) => {
-                    let face = crate::tfm::TexFont::shaped(&family, f.size, text, shaped);
-                    out.push(new_character(face, run[0].0, run[0].1));
-                }
-                Err(error) => self.fail(error),
+/// Typeset text tokens in one font, as TeX's main loop would in restricted horizontal mode: chars, ligature chars,
+/// kerns, glue. Characters the TeX font lacks go to the fallback (native) font, without ligatures.
+pub fn typeset_text(
+    tokens: &[TextToken],
+    f: &Font,
+    space_factor_start: i64,
+    fallback: Option<&Font>,
+) -> Vec<Node> {
+    let mut out: Vec<Node> = Vec::new();
+    let mut space_factor = space_factor_start;
+    let mut i = 0;
+    let in_font = |c: i64| c >= f.bc && c <= f.ec && f.char_info(c).exists;
+    while i < tokens.len() {
+        match &tokens[i] {
+            TextToken::Space { tag } => {
+                out.push(Node::Glue(new_glue(space_glue(f, space_factor), *tag)));
+                i += 1;
             }
-        } else {
-            let fb = self.eng.fallback(f.size);
-            for &(code, tag) in run {
-                if fb.char_info(code).exists {
-                    out.push(new_character(fb.clone(), code, tag));
+            TextToken::FixedSpace { tag } => {
+                out.push(Node::Glue(new_glue(space_glue(f, 1000), *tag)));
+                i += 1;
+            }
+            TextToken::Accent {
+                accent,
+                code,
+                composed,
+                below,
+                tag,
+            } => {
+                i += 1;
+                if in_font(*accent) && in_font(*code) {
+                    out.extend(make_accent(f, *accent, *code, *below, *tag));
+                } else if let Some(fb) = fallback.filter(|fb| fb.char_info(*composed).exists) {
+                    out.push(new_character(fb.clone(), *composed, *tag));
                 }
+                space_factor = 1000;
+            }
+            TextToken::Char { code, .. } => {
+                let native = !in_font(*code) && fallback.is_some();
+                let mut run: Vec<(i64, Tag)> = Vec::new();
+                while let Some(TextToken::Char { code, tag }) = tokens.get(i) {
+                    if fallback.is_some() && in_font(*code) == native {
+                        break;
+                    }
+                    run.push((*code, *tag));
+                    i += 1;
+                }
+                if native {
+                    let fb = fallback.expect("fallback");
+                    for (code, tag) in run {
+                        space_factor = adjust_space_factor(space_factor, code);
+                        if fb.char_info(code).exists {
+                            out.push(new_character(fb.clone(), code, tag));
+                        }
+                    }
+                    continue;
+                }
+                space_factor = lig_kern_run(&run, f, &mut out, space_factor);
             }
         }
     }
-
-    /// TeX's main loop for characters, ligatures, kerns and glue in one text font.
-    pub(super) fn typeset_text(&self, tokens: &[TextToken], f: &Font) -> Vec<Node> {
-        let mut out: Vec<Node> = Vec::new();
-        let mut space_factor = 1000;
-        let mut i = 0;
-        let in_font = |c: i64| c >= f.bc && c <= f.ec && f.char_info(c).exists;
-        while i < tokens.len() {
-            match &tokens[i] {
-                TextToken::Space { tag } => {
-                    out.push(Node::Glue(new_glue(space_glue(f, space_factor), *tag)));
-                    i += 1;
-                }
-                TextToken::FixedSpace { tag } => {
-                    out.push(Node::Glue(new_glue(space_glue(f, 1000), *tag)));
-                    i += 1;
-                }
-                TextToken::Accent {
-                    accent,
-                    code,
-                    composed,
-                    below,
-                    tag,
-                } => {
-                    i += 1;
-                    if in_font(*accent) && in_font(*code) {
-                        out.extend(make_accent(f, *accent, *code, *below, *tag));
-                    } else {
-                        self.native_nodes(&[(*composed, *tag)], f, &mut out);
-                    }
-                    space_factor = 1000;
-                }
-                TextToken::Char { code, .. } => {
-                    let native = !in_font(*code);
-                    let mut run: Vec<(i64, Tag)> = Vec::new();
-                    while let Some(TextToken::Char { code, tag }) = tokens.get(i) {
-                        if in_font(*code) == native {
-                            break;
-                        }
-                        run.push((*code, *tag));
-                        i += 1;
-                    }
-                    if native {
-                        for &(code, _) in &run {
-                            space_factor = adjust_space_factor(space_factor, code);
-                        }
-                        self.native_nodes(&run, f, &mut out);
-                        continue;
-                    }
-                    space_factor = lig_kern_run(&run, f, &mut out, space_factor);
-                }
-            }
-        }
-        out
-    }
+    out
 }
 
 fn adjust_space_factor(space_factor: i64, c: i64) -> i64 {

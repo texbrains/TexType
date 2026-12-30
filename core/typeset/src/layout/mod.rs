@@ -112,7 +112,6 @@ pub struct Adapter<'a> {
     pub array_params: RefCell<ArrayParams>,
     /// the formula is being edited (an empty slot gets an empty box); pictures are never edited
     pub editor: bool,
-    pub(crate) fonts: Option<&'a crate::fonts::Fonts>,
     runs: RefCell<Vec<Vec<AtomId>>>,
     error: RefCell<Option<String>>,
 }
@@ -125,7 +124,6 @@ impl<'a> Adapter<'a> {
             ovals: RefCell::new(Vec::new()),
             array_params: RefCell::new(ArrayParams::default()),
             editor: false,
-            fonts: None,
             runs: RefCell::new(Vec::new()),
             error: RefCell::new(None),
         }
