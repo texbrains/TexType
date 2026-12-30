@@ -8,7 +8,7 @@ use fontdb::{Database, Family, Query, Style, Weight};
 use harfrust::font::Blob;
 use harfrust::{unicode, Buffer, Script, ShapeOptions, ShaperFont};
 use skrifa::font::glyph::outline::{ControlBoundsSink, DrawOptions, PathSink};
-use skrifa::{DrawMemory, Font, FontRef, GlyphId, MetadataProvider};
+use skrifa::{raw::TableProvider, DrawMemory, Font, FontRef, GlyphId, MetadataProvider};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,6 +30,8 @@ pub struct Glyph {
     pub y: f64,
     pub scale: f64,
     pub face: FaceId,
+    /// Requested CSS weight. It identifies the instance together with the face.
+    pub weight: u16,
     pub id: u32,
     /// UTF-8 byte offset of the start of the source cluster in the input.
     pub cluster: usize,
@@ -44,7 +46,7 @@ pub struct Fonts {
 #[derive(Default)]
 struct Cache {
     files: HashMap<PathBuf, Blob>,
-    faces: HashMap<FaceId, Arc<Face>>,
+    faces: HashMap<(FaceId, u16), Arc<Face>>,
 }
 
 struct Face {
@@ -88,16 +90,16 @@ impl Fonts {
 
     /// Read the same bytes held by the shaper, including when the font on disk has changed.
     pub fn with_face_data<T>(&self, face: FaceId, f: impl FnOnce(&[u8], u32) -> T) -> Option<T> {
-        let loaded = self.face(face)?;
+        let loaded = self.face(face, Weight::NORMAL.0)?;
         let harfrust::font::Source::Blob(bytes) = loaded.font.source() else {
             unreachable!("fontdb supplies only byte buffers")
         };
         Some(f(bytes, self.db().face(face)?.index))
     }
 
-    fn face(&self, id: FaceId) -> Option<Arc<Face>> {
+    fn face(&self, id: FaceId, weight: u16) -> Option<Arc<Face>> {
         let mut cache = self.cache.lock().expect("font cache is not poisoned");
-        if let Some(face) = cache.faces.get(&id) {
+        if let Some(face) = cache.faces.get(&(id, weight)) {
             return Some(face.clone());
         }
         let (source, index) = self.db().face_source(id)?;
@@ -119,10 +121,13 @@ impl Fonts {
             }
         };
         let face = Arc::new(Face {
-            font: Font::new(bytes, index)?,
+            font: Font::new(bytes, index)?
+                .instance_builder()
+                .variations([("wght", f32::from(weight))])
+                .build(),
             outlines: Mutex::default(),
         });
-        cache.faces.insert(id, face.clone());
+        cache.faces.insert((id, weight), face.clone());
         Some(face)
     }
 
@@ -157,8 +162,13 @@ impl Fonts {
                 .find(|s| !matches!(*s, Script::COMMON | Script::INHERITED | Script::UNKNOWN));
             if let Some(prev) = last {
                 if id != prev || script.zip(next).is_some_and(|(a, b)| a != b) {
-                    right =
-                        right.max(self.append(&mut result, prev, &text[start..offset], start)?);
+                    right = right.max(self.append(
+                        &mut result,
+                        prev,
+                        query.weight.0,
+                        &text[start..offset],
+                        start,
+                    )?);
                     start = offset;
                     script = None;
                 }
@@ -167,7 +177,8 @@ impl Fonts {
             script = script.or(next);
         }
         if let Some(id) = last {
-            right = right.max(self.append(&mut result, id, &text[start..], start)?);
+            right =
+                right.max(self.append(&mut result, id, query.weight.0, &text[start..], start)?);
         }
         result.metrics.italic = (right - result.metrics.width).max(0.);
         Ok(result)
@@ -213,13 +224,20 @@ impl Fonts {
                 .filter(|id| !preferred.contains(id))
         });
         for id in preferred.iter().copied().chain(fallback) {
+            // LastResort maps unassigned code points to generic boxes on macOS.
+            if db
+                .face(id)
+                .is_some_and(|face| face.post_script_name == "LastResort")
+            {
+                continue;
+            }
             // Probe the character map without retaining every installed font on a miss.
             let loaded = self
                 .cache
                 .lock()
                 .expect("font cache is not poisoned")
                 .faces
-                .get(&id)
+                .get(&(id, query.weight.0))
                 .cloned();
             let face = if let Some(face) = loaded {
                 if face.font.charmap().map_unicode(first).is_none() {
@@ -229,13 +247,18 @@ impl Fonts {
             } else {
                 let glyph = db
                     .with_face_data(id, |data, index| {
-                        FontRef::from_index(data, index).ok()?.charmap().map(first)
+                        let font = FontRef::from_index(data, index).ok()?;
+                        // Bitmap strikes (e.g. Apple Color Emoji) can map to empty outlines.
+                        if font.sbix().is_ok() || font.cbdt().is_ok() {
+                            return None;
+                        }
+                        font.charmap().map(first)
                     })
                     .flatten();
                 if glyph.is_none() {
                     continue;
                 }
-                self.face(id)
+                self.face(id, query.weight.0)
                     .ok_or_else(|| format!("Cannot read font {id}."))?
             };
             // A mark can compose with its base even when it has no standalone glyph.
@@ -251,9 +274,16 @@ impl Fonts {
         Err(missing(cluster, offset))
     }
 
-    fn append(&self, run: &mut Run, id: FaceId, text: &str, start: usize) -> Result<f64, String> {
+    fn append(
+        &self,
+        run: &mut Run,
+        id: FaceId,
+        weight: u16,
+        text: &str,
+        start: usize,
+    ) -> Result<f64, String> {
         let face = self
-            .face(id)
+            .face(id, weight)
             .ok_or_else(|| format!("Cannot read font {id}."))?;
         let buffer = shape(&face.font, text)?;
         let scale = 1. / f64::from(face.font.units_per_em());
@@ -289,6 +319,7 @@ impl Fonts {
                 y,
                 scale,
                 face: id,
+                weight,
                 id: info.glyph_id,
                 cluster,
             });

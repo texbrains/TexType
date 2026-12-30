@@ -276,13 +276,19 @@ impl TexFont {
     }
 
     /// One unbreakable run with one TeX advance. Shipout keeps the original glyph positions.
-    pub(crate) fn shaped(family: &str, size: i64, text: String, run: crate::fonts::Run) -> Font {
+    pub(crate) fn shaped(
+        family: &str,
+        size: i64,
+        text: String,
+        run: crate::fonts::Run,
+        style: &str,
+    ) -> Font {
         let metrics = run.metrics;
         let mut font = Self::native(
             family,
             size,
             Rc::new(move |_, _, _| Some(metrics)),
-            "",
+            style,
             None,
         );
         let FontKind::Native(native) = &mut font.kind else {

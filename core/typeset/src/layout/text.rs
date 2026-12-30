@@ -126,21 +126,33 @@ impl super::Adapter<'_> {
     // The editor needs individual character tags for caret stops.
     fn native_nodes(&self, run: &[(i64, Tag)], f: &Font, out: &mut Vec<Node>) {
         if let Some(fonts) = self.fonts {
-            let text = run
-                .iter()
-                .map(|&(c, _)| char::from_u32(c as u32))
-                .collect::<Option<String>>();
-            let Some(text) = text else {
-                self.fail("Invalid native text character".into());
-                return;
-            };
             let family = self.eng.fallback_family.borrow();
-            match fonts.shape(&family, &text, "") {
-                Ok(shaped) => {
-                    let face = crate::tfm::TexFont::shaped(&family, f.size, text, shaped);
-                    out.push(new_character(face, run[0].0, run[0].1));
+            // A shaped run becomes one tagged TeX character, with a single ink and weight.
+            let attributes = |tag| {
+                let atom = Self::tag_atom(tag);
+                let color = atom.and_then(|a| self.color(a));
+                let series = atom.and_then(|a| self.style_str(a, "fontSeries"));
+                (color, matches!(series, Some("b" | "bx")))
+            };
+            for run in run.chunk_by(|a, b| attributes(a.1) == attributes(b.1)) {
+                let text = run
+                    .iter()
+                    .map(|&(c, _)| char::from_u32(c as u32))
+                    .collect::<Option<String>>();
+                let Some(text) = text else {
+                    self.fail("Invalid native text character".into());
+                    return;
+                };
+                let (code, tag) = run[0];
+                let style = if attributes(tag).1 { "bold" } else { "" };
+                match fonts.shape(&family, &text, style) {
+                    Ok(shaped) => {
+                        let face =
+                            crate::tfm::TexFont::shaped(&family, f.size, text, shaped, style);
+                        out.push(new_character(face, code, tag));
+                    }
+                    Err(error) => self.fail(error),
                 }
-                Err(error) => self.fail(error),
             }
         } else {
             let fb = self.eng.fallback(f.size);
