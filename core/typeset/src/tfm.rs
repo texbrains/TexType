@@ -75,7 +75,7 @@ pub struct LigKern {
 }
 
 /// Ink box of one character of a system font at 1em: advance width, ascent, descent.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct NativeMetrics {
     pub width: f64,
     pub ascent: f64,
@@ -91,6 +91,8 @@ pub type NativeMeasure = Rc<dyn Fn(&str, &str, &str) -> Option<NativeMetrics>>;
 
 /// A system font: metrics measured on demand by the host.
 pub struct NativeFont {
+    /// A run shaped as a unit before TeX packs it. The editor instead measures individual characters.
+    pub(crate) shaped: Option<(String, std::sync::Arc<crate::fonts::Run>)>,
     pub family: String,
     /// style words ("" for the regular face)
     pub style: String,
@@ -261,6 +263,7 @@ impl TexFont {
             Some(size),
         );
         f.kind = FontKind::Native(NativeFont {
+            shaped: None,
             family: family.to_string(),
             style: style.to_string(),
             covers,
@@ -270,6 +273,23 @@ impl TexFont {
             measured_space: Cell::new(None),
         });
         f
+    }
+
+    /// One unbreakable run with one TeX advance. Shipout keeps the original glyph positions.
+    pub(crate) fn shaped(family: &str, size: i64, text: String, run: crate::fonts::Run) -> Font {
+        let metrics = run.metrics;
+        let mut font = Self::native(
+            family,
+            size,
+            Rc::new(move |_, _, _| Some(metrics)),
+            "",
+            None,
+        );
+        let FontKind::Native(native) = &mut font.kind else {
+            unreachable!()
+        };
+        native.shaped = Some((text, std::sync::Arc::new(run)));
+        Rc::new(font)
     }
 
     /// Outline glyphs at `size` sp: `glyphs` are (code, outline, advance, height, depth, italic, list successor) in
