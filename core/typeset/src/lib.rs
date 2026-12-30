@@ -17,6 +17,7 @@
 
 pub mod arith;
 pub mod commands;
+pub mod fonts;
 pub mod geometry;
 pub mod latex;
 pub mod layout;

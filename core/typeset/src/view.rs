@@ -28,6 +28,8 @@ pub struct ViewOptions<'a, 'b> {
 /// One formula to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
+    /// Logical advance along the baseline, excluding ink overhangs.
+    pub advance: f64,
     /// how far the drawing reaches from the reference point, px: left (>= 0), right, above and below the baseline
     pub left: f64,
     pub right: f64,
@@ -60,8 +62,9 @@ pub enum Item {
         scale: f64,
         color: Colour,
     },
-    /// a character of a system font (Chinese in \text), its baseline origin at (x, y)
+    /// System text at baseline origin (x, y). A shaped run uses em coordinates relative to this point.
     Text {
+        run: Option<Arc<crate::fonts::Run>>,
         family: String,
         italic: bool,
         bold: bool,
@@ -306,12 +309,18 @@ pub fn view_of(b: &BoxNode, ship: &ShipResult, opts: &ViewOptions) -> View {
             FontKind::Native(n) => {
                 let style: Vec<&str> = n.style.split_whitespace().collect();
                 items.push(Item::Text {
+                    run: n.shaped.as_ref().map(|(_, run)| run.clone()),
                     family: n.family.clone(),
                     italic: style.contains(&"italic"),
                     bold: style.contains(&"bold"),
-                    text: char::from_u32(g.ch as u32)
-                        .map(|c| c.to_string())
-                        .unwrap_or_default(),
+                    text: n.shaped.as_ref().map_or_else(
+                        || {
+                            char::from_u32(g.ch as u32)
+                                .expect("measured native character")
+                                .to_string()
+                        },
+                        |(text, _)| text.clone(),
+                    ),
                     x,
                     y,
                     size: g.font.size as f64 * k,
@@ -353,6 +362,7 @@ pub fn view_of(b: &BoxNode, ship: &ShipResult, opts: &ViewOptions) -> View {
     let [ink_left, ink_right, ink_top, ink_bottom] =
         ink_overflow(ship, b.width, b.height, b.depth, opts.hide_glyph);
     View {
+        advance: b.width as f64 * k,
         left: ink_left.max(0) as f64 * k,
         right: (b.width + ink_right.max(0)) as f64 * k,
         ascent: (b.height + ink_top.max(0)) as f64 * k,

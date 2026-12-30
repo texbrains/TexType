@@ -225,6 +225,7 @@ pub fn formula_svg_body(b: &BoxNode, ship: &ShipResult, opts: &SvgOptions) -> Sv
                 y,
                 size,
                 color,
+                ..
             } => parts.push(format!(
                 "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\"{}{}{}>{}</text>",
                 fmt(*x),

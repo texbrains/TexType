@@ -218,7 +218,7 @@ pub fn editor_layout_tree<R>(
     opts: &EngineSvgOptions,
     then: impl FnOnce(&EditorLaid) -> R,
 ) -> Result<R, String> {
-    lay_out_tree(tree, opts, true, |l| {
+    lay_out_tree(tree, opts, true, None, |l| {
         let caret = caret_metrics(l.adapter.caret_fonts());
         let mut regions = compute_regions(l.ship, caret.strut_height, caret.strut_depth);
         let root = l.tree.root;
@@ -308,7 +308,7 @@ fn lay_out<R>(
     // an editor's formula is read as its field reads it, in display style; the layout sets an in-line one
     let display = opts.display_mode || editor;
     let tree = parse(latex, display)?;
-    lay_out_tree(&tree, opts, editor, then)
+    lay_out_tree(&tree, opts, editor, None, then)
 }
 
 /// Read a formula as the layout reads it (custom symbols expanded); an mhchem error fails it.
@@ -341,6 +341,7 @@ fn lay_out_tree<R>(
     tree: &Tree,
     opts: &EngineSvgOptions,
     editor: bool,
+    fonts: Option<&crate::fonts::Fonts>,
     then: impl FnOnce(&Laid) -> Result<R, String>,
 ) -> Result<R, String> {
     // the root's body, its `first` atom included (as the original's root.body); a root environment is itself
@@ -362,6 +363,7 @@ fn lay_out_tree<R>(
     let eng = &*eng;
     let mut adapter = Adapter::new(eng, tree);
     adapter.editor = editor;
+    adapter.fonts = fonts;
     let mut mlist = adapter.formula(&atoms, opts.display_mode);
     let hl = Typesetter::new(&eng.env).mlist_to_hlist(&mut mlist, crate::noads::TEXT_STYLE, false);
     let scales = eng.env.atom_scales.borrow().clone();
@@ -413,24 +415,38 @@ fn lay_out_tree<R>(
 
 /// Lay out `latex` as `render_engine_svg` does and return what it draws, for a window to draw. The same errors.
 pub fn layout_view(latex: &str, opts: &EngineSvgOptions) -> Result<View, String> {
-    with_layout(latex, opts, |l| {
-        let parts = Parts::of(l, opts);
-        let glyphs = |tfm: &str| data::glyph_table(parts.ntx, tfm);
-        let view = view_of(
-            l.b,
-            l.ship,
-            &ViewOptions {
-                px_per_em: opts.font_size_px,
-                glyphs: &glyphs,
-                atom_color: Some(&parts.atom_color),
-                hide_glyph: Some(&parts.hide),
-                ovals: &parts.ovals,
-                color: Some(&opts.color),
-            },
-        );
-        missing_outlines(&view.missing)?;
-        Ok(view)
-    })
+    with_layout(latex, opts, |l| drawing(l, opts))
+}
+
+/// Shape system text with the supplied fonts before TeX packs it. Each text item retains
+/// its exact run for consumers that draw or export outlines, without consulting a window.
+/// Missing glyphs are an error, even if other characters in the formula are visible.
+pub fn layout_with_fonts(
+    latex: &str,
+    opts: &EngineSvgOptions,
+    fonts: &crate::fonts::Fonts,
+) -> Result<View, String> {
+    let tree = parse(latex, opts.display_mode)?;
+    lay_out_tree(&tree, opts, false, Some(fonts), |l| drawing(l, opts))
+}
+
+fn drawing(l: &Laid, opts: &EngineSvgOptions) -> Result<View, String> {
+    let parts = Parts::of(l, opts);
+    let glyphs = |tfm: &str| data::glyph_table(parts.ntx, tfm);
+    let view = view_of(
+        l.b,
+        l.ship,
+        &ViewOptions {
+            px_per_em: opts.font_size_px,
+            glyphs: &glyphs,
+            atom_color: Some(&parts.atom_color),
+            hide_glyph: Some(&parts.hide),
+            ovals: &parts.ovals,
+            color: Some(&opts.color),
+        },
+    );
+    missing_outlines(&view.missing)?;
+    Ok(view)
 }
 
 fn missing_outlines(missing: &[String]) -> Result<(), String> {

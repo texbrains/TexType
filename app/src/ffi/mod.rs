@@ -211,6 +211,7 @@ pub(crate) fn tt_view_of(view: &View) -> TtView {
                 y,
                 size,
                 color,
+                ..
             } => TtItem {
                 x: *x,
                 y: *y,
