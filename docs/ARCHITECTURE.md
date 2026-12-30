@@ -97,7 +97,8 @@ entry, Mac LaunchAgent, as VisualTeX does); an add-in that finds it not running 
   fonts (Chinese in `\text`) with `core/convert`'s fonts. No web view takes part.
 - Drawing clients can pass a shared `fonts::Fonts` to `render::layout_with_fonts`. It shapes runs outside the TeX
   fonts before packing, reports missing characters and returns the advance and ink bounds in one `View`.
-  A native text item retains the source clusters, selected faces, positions and outlines of that run.
+  A native text item retains the source clusters, selected faces, weights, positions and outlines of that run.
+  Use the face, weight and glyph ID together when sharing outlines from a variable font.
   `Fonts::shape` supplies the same information for plain text. The client owns line breaking, rotation and export.
   Face and outline IDs belong to the live catalog and process. Keep source text in saved documents.
 - `core/typeset` is a port of the TypeScript editor's parser and layout engine, proven by identical output: every
